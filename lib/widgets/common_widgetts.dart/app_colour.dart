@@ -1,0 +1,1 @@
+export 'package:student_frontend/core/theme/app_colors.dart';
