@@ -71,9 +71,9 @@ class HeroSection extends StatelessWidget {
             SizedBox(height: isCompact ? 20 : 28),
 
             // Search bar
-            const SearchBarWidget(),
+           // const SearchBarWidget(),
 
-            SizedBox(height: isCompact ? 18 : 24),
+            //SizedBox(height: isCompact ? 18 : 24),
 
             // Action buttons (wrap)
             const ActionButtons(),
