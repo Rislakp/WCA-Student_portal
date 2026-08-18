@@ -8,6 +8,7 @@ import 'package:student_frontend/auth/widgets/custom_text_field.dart';
 import 'package:student_frontend/core/constants/api_constants.dart';
 import 'package:student_frontend/services/auth_service.dart';
 import 'package:student_frontend/pages/home/dashboard.dart';
+import 'package:student_frontend/widgets/dashboard/appbar.dart';
 import 'package:http/http.dart' as http;
 
 // IMPORTANT:
@@ -192,6 +193,9 @@ class _SignInModalCardState extends State<SignInModalCard> {
         message,
         isError: false,
       );
+
+      // Trigger AppBar auth state refresh
+      CustomAppBar.authNotifier.value++;
 
       // Close dialog if open as a popup modal
       Navigator.of(context).maybePop();

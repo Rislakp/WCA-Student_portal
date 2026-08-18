@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:http/http.dart' as http;
@@ -105,8 +104,6 @@ class StudentResultService {
             'Unable to load exam results. Please try again.';
         throw Exception(errorMessage);
       }
-    } on SocketException {
-      throw Exception('Unable to connect to server. Please check your internet connection.');
     } on http.ClientException catch (e) {
       if (e.message.contains('Failed to fetch') ||
           e.message.contains('SocketException')) {

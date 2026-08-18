@@ -33,6 +33,20 @@ class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
 
   /// Handles starting an active exam session by fetching questions and navigating.
   Future<void> _handleStartExam(StudentExamModel exam) async {
+    // Guard: Prevent re-attempting an already completed exam
+    if (exam.isAttempted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text(
+            'This exam has already been completed and cannot be attempted again.',
+          ),
+          backgroundColor: Theme.of(context).colorScheme.error,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
     // Show a modal loading indicator while fetching questions
     showDialog(
       context: context,
@@ -365,7 +379,8 @@ class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
               width: itemWidth,
               child: StudentExamCard(
                 exam: exam,
-                onActionPressed: () => _handleStartExam(exam),
+                onActionPressed:
+                    exam.isAttempted ? null : () => _handleStartExam(exam),
               ),
             );
           }).toList(),

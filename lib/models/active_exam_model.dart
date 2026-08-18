@@ -82,6 +82,7 @@ class ActiveExamModel {
   final String id;
   final String title;
   final double marksPerQuestion;
+  final double negativeMark;
   final int durationMinutes;
   final int totalQuestions;
   final List<SanitizedQuestionModel> questions;
@@ -90,6 +91,7 @@ class ActiveExamModel {
     required this.id,
     required this.title,
     required this.marksPerQuestion,
+    this.negativeMark = 0.0,
     required this.durationMinutes,
     required this.totalQuestions,
     required this.questions,
@@ -103,6 +105,10 @@ class ActiveExamModel {
       id: json['_id'] as String? ?? json['id'] as String? ?? '',
       title: json['title'] as String? ?? '',
       marksPerQuestion: (json['marksPerQuestion'] as num?)?.toDouble() ?? 0.0,
+      negativeMark: (json['negativeMark'] as num?)?.toDouble() ??
+          (json['negativeMarks'] as num?)?.toDouble() ??
+          (json['negativeMarksPerQuestion'] as num?)?.toDouble() ??
+          0.0,
       durationMinutes: (json['durationMinutes'] as num?)?.toInt() ?? 0,
       totalQuestions: (json['totalQuestions'] as num?)?.toInt() ?? questionList.length,
       questions: questionList
@@ -118,6 +124,7 @@ class ActiveExamModel {
       '_id': id,
       'title': title,
       'marksPerQuestion': marksPerQuestion,
+      'negativeMark': negativeMark,
       'durationMinutes': durationMinutes,
       'totalQuestions': totalQuestions,
       'questions': questions.map((q) => q.toJson()).toList(),
@@ -126,6 +133,6 @@ class ActiveExamModel {
 
   @override
   String toString() {
-    return 'ActiveExamModel(id: $id, title: $title, durationMinutes: $durationMinutes, questionsCount: ${questions.length})';
+    return 'ActiveExamModel(id: $id, title: $title, durationMinutes: $durationMinutes, negativeMark: $negativeMark, questionsCount: ${questions.length})';
   }
 }

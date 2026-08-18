@@ -5,6 +5,7 @@ import 'package:student_frontend/auth/sign_up_screen.dart';
 import 'package:student_frontend/auth/widgets/custom_text_field.dart';
 import 'package:student_frontend/services/auth_service.dart';
 import 'package:student_frontend/pages/home/dashboard.dart';
+import 'package:student_frontend/widgets/dashboard/appbar.dart';
 import 'package:http/http.dart' as http;
 
 /// Login Screen UI in Flutter that strictly follows the design system
@@ -138,6 +139,9 @@ class _LoginModalCardState extends State<LoginModalCard> {
             : 'Sign in successful! Welcome back.',
         isError: false,
       );
+
+      // Trigger AppBar auth state refresh
+      CustomAppBar.authNotifier.value++;
 
       // Close modal on success and navigate to student dashboard
       Navigator.of(context).maybePop();

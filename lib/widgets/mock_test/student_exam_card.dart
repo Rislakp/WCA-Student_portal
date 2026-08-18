@@ -282,13 +282,40 @@ class StudentExamCard extends StatelessWidget {
     );
   }
 
-  /// Builds the primary action button ("Retake / Continue >" or "Start Test >").
+  /// Builds the primary action button ("Start Test >" or disabled "Completed").
   Widget _buildActionButton(BuildContext context, bool isAttempted) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    final String buttonText =
-        isAttempted ? 'Retake / Continue >' : 'Start Test >';
+    if (isAttempted) {
+      return ElevatedButton.icon(
+        onPressed: null, // Disabled: exams can only be attempted once
+        icon: const Icon(Icons.check_circle_rounded, size: 15),
+        label: const Text('Completed'),
+        style: ElevatedButton.styleFrom(
+          elevation: 0,
+          disabledBackgroundColor:
+              colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
+          disabledForegroundColor:
+              colorScheme.onSurfaceVariant.withValues(alpha: 0.65),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: BorderSide(
+              color: colorScheme.outlineVariant.withValues(alpha: 0.5),
+              width: 1,
+            ),
+          ),
+          padding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 10,
+          ),
+          textStyle: theme.textTheme.labelMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+            fontSize: 13,
+          ),
+        ),
+      );
+    }
 
     return ElevatedButton(
       onPressed: onActionPressed ??
@@ -308,9 +335,10 @@ class StudentExamCard extends StatelessWidget {
         ),
         textStyle: theme.textTheme.labelMedium?.copyWith(
           fontWeight: FontWeight.w700,
+          fontSize: 13,
         ),
       ),
-      child: Text(buttonText),
+      child: const Text('Start Test >'),
     );
   }
 }

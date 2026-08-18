@@ -212,6 +212,9 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
             totalExamMarks: result.totalMarks > 0
                 ? result.totalMarks
                 : calculatedTotalMarks,
+            negativeMark: result.negativeMark > 0
+                ? result.negativeMark
+                : widget.activeExam.negativeMark,
           ),
         ),
       );

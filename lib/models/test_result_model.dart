@@ -10,6 +10,8 @@ class TestResultModel {
   final int totalWrong;
   final String status;
   final double percentage;
+  final double negativeMark;
+  final double? penalty;
 
   const TestResultModel({
     this.resultId,
@@ -22,7 +24,12 @@ class TestResultModel {
     required this.totalWrong,
     required this.status,
     required this.percentage,
+    this.negativeMark = 0.0,
+    this.penalty,
   });
+
+  /// Computed penalty value deducted for wrong answers.
+  double get calculatedPenalty => penalty ?? (totalWrong * negativeMark);
 
   /// Factory constructor to safely parse a [TestResultModel] from backend JSON response.
   factory TestResultModel.fromJson(Map<String, dynamic> json) {
@@ -57,6 +64,16 @@ class TestResultModel {
         (data['incorrect'] as num?)?.toInt() ??
         0;
 
+    final double negMark = (data['negativeMark'] as num?)?.toDouble() ??
+        (data['negativeMarks'] as num?)?.toDouble() ??
+        (data['negativeMarksPerQuestion'] as num?)?.toDouble() ??
+        (data['negativeScore'] as num?)?.toDouble() ??
+        0.0;
+
+    final double? penaltyVal = (data['penalty'] as num?)?.toDouble() ??
+        (data['negativeMarksDeducted'] as num?)?.toDouble() ??
+        (data['penaltyMarks'] as num?)?.toDouble();
+
     final double pct = (data['percentage'] as num?)?.toDouble() ??
         (totalM > 0 ? (scoreVal / totalM) * 100 : 0.0);
 
@@ -71,6 +88,8 @@ class TestResultModel {
       totalWrong: totalW,
       status: data['status'] as String? ?? 'Completed',
       percentage: pct,
+      negativeMark: negMark,
+      penalty: penaltyVal,
     );
   }
 
@@ -87,11 +106,13 @@ class TestResultModel {
       'totalWrong': totalWrong,
       'status': status,
       'percentage': percentage,
+      'negativeMark': negativeMark,
+      if (penalty != null) 'penalty': penalty,
     };
   }
 
   @override
   String toString() {
-    return 'TestResultModel(score: $score/$totalMarks, attempted: $totalAttempted, correct: $totalCorrect, wrong: $totalWrong)';
+    return 'TestResultModel(score: $score/$totalMarks, attempted: $totalAttempted, correct: $totalCorrect, wrong: $totalWrong, penalty: $calculatedPenalty)';
   }
 }

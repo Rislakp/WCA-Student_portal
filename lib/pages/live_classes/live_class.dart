@@ -121,7 +121,7 @@ class LiveClassesSection extends StatelessWidget {
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: sessions.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 24),
+              separatorBuilder: (context, index) => const SizedBox(width: 24),
               itemBuilder: (_, index) {
                 return LiveSessionCard(session: sessions[index]);
               },

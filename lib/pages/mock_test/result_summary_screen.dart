@@ -10,6 +10,7 @@ class ResultSummaryScreen extends StatefulWidget {
   final String? resultId;
   final TestResultModel? result;
   final int? totalExamMarks;
+  final double? negativeMark;
 
   const ResultSummaryScreen({
     super.key,
@@ -17,6 +18,7 @@ class ResultSummaryScreen extends StatefulWidget {
     this.resultId,
     this.result,
     this.totalExamMarks,
+    this.negativeMark,
   });
 
   @override
@@ -49,6 +51,14 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
     final minute = local.minute.toString().padLeft(2, '0');
     final ampm = local.hour >= 12 ? 'PM' : 'AM';
     return '$day $month $year, $hour:$minute $ampm';
+  }
+
+  String _formatPenalty(double penaltyVal) {
+    if (penaltyVal <= 0) return '0';
+    final formatted = penaltyVal == penaltyVal.roundToDouble()
+        ? penaltyVal.toInt().toString()
+        : penaltyVal.toStringAsFixed(2).replaceAll(RegExp(r'\.?0+$'), '');
+    return '-$formatted';
   }
 
   @override
@@ -143,6 +153,7 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                 id: fallback.examId ?? '',
                 title: fallback.examTitle ?? 'Grand Mock Test Result',
                 marksPerQuestion: 0,
+                negativeMark: fallback.negativeMark,
                 durationMinutes: 0,
                 totalQuestions: fallback.totalAttempted,
               ),
@@ -152,6 +163,8 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
               totalCorrect: fallback.totalCorrect,
               totalWrong: fallback.totalWrong,
               status: fallback.status,
+              negativeMark: fallback.negativeMark,
+              penalty: fallback.penalty,
               answers: const [],
               createdAt: DateTime.now(),
             );
@@ -213,6 +226,17 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
               activeResult.status.toLowerCase() == 'submitted';
 
           final String dateStr = _formatDate(activeResult.createdAt);
+
+          final double negativeMarkRate = widget.negativeMark ??
+              (activeResult.negativeMark > 0
+                  ? activeResult.negativeMark
+                  : (activeResult.exam.negativeMark > 0
+                      ? activeResult.exam.negativeMark
+                      : (widget.result?.negativeMark ?? 0.0)));
+
+          final double penaltyDeducted = activeResult.penalty != null
+              ? activeResult.penalty!
+              : (activeResult.totalWrong * negativeMarkRate);
 
           return Center(
             child: SingleChildScrollView(
@@ -289,7 +313,7 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                     // Dynamic Main Score Box
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.symmetric(vertical: 24),
+                      padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
                       decoration: BoxDecoration(
                         color: colorScheme.surfaceContainerHighest
                             .withValues(alpha: 0.3),
@@ -312,47 +336,101 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                               fontWeight: FontWeight.w500,
                             ),
                           ),
+                          if (penaltyDeducted > 0) ...[
+                            const SizedBox(height: 12),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.orange.shade50,
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(
+                                  color: Colors.orange.shade200,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.info_outline_rounded,
+                                    size: 15,
+                                    color: Colors.deepOrange.shade700,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      'Penalty: ${_formatPenalty(penaltyDeducted)} ${penaltyDeducted == 1 ? 'mark' : 'marks'} applied due to incorrect answers',
+                                      style: theme.textTheme.bodySmall?.copyWith(
+                                        color: Colors.deepOrange.shade900,
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 12,
+                                      ),
+                                      textAlign: TextAlign.center,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
                     const SizedBox(height: 24),
 
-                    // Dynamic Stats Row (Attempted, Correct, Wrong)
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _buildStatBox(
-                            context: context,
-                            icon: Icons.playlist_add_check_rounded,
-                            label: 'Attempted',
-                            value: activeResult.totalAttempted.toString(),
-                            bgColor: Colors.blue.shade50,
-                            iconColor: Colors.blue.shade600,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _buildStatBox(
-                            context: context,
-                            icon: Icons.check_circle_outline_rounded,
-                            label: 'Correct',
-                            value: activeResult.totalCorrect.toString(),
-                            bgColor: Colors.green.shade50,
-                            iconColor: Colors.green.shade600,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: _buildStatBox(
-                            context: context,
-                            icon: Icons.highlight_off_rounded,
-                            label: 'Wrong',
-                            value: activeResult.totalWrong.toString(),
-                            bgColor: Colors.red.shade50,
-                            iconColor: Colors.red.shade600,
-                          ),
-                        ),
-                      ],
+                    // Dynamic Stats Row (Attempted, Correct, Wrong, Penalty)
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final double spacing = constraints.maxWidth < 450 ? 6 : 10;
+                        return Row(
+                          children: [
+                            Expanded(
+                              child: _buildStatBox(
+                                context: context,
+                                icon: Icons.playlist_add_check_rounded,
+                                label: 'Attempted',
+                                value: activeResult!.totalAttempted.toString(),
+                                bgColor: Colors.blue.shade50,
+                                iconColor: Colors.blue.shade600,
+                              ),
+                            ),
+                            SizedBox(width: spacing),
+                            Expanded(
+                              child: _buildStatBox(
+                                context: context,
+                                icon: Icons.check_circle_outline_rounded,
+                                label: 'Correct',
+                                value: activeResult.totalCorrect.toString(),
+                                bgColor: Colors.green.shade50,
+                                iconColor: Colors.green.shade600,
+                              ),
+                            ),
+                            SizedBox(width: spacing),
+                            Expanded(
+                              child: _buildStatBox(
+                                context: context,
+                                icon: Icons.highlight_off_rounded,
+                                label: 'Wrong',
+                                value: activeResult.totalWrong.toString(),
+                                bgColor: Colors.red.shade50,
+                                iconColor: Colors.red.shade600,
+                              ),
+                            ),
+                            SizedBox(width: spacing),
+                            Expanded(
+                              child: _buildStatBox(
+                                context: context,
+                                icon: Icons.remove_circle_outline_rounded,
+                                label: 'Penalty',
+                                value: _formatPenalty(penaltyDeducted),
+                                bgColor: Colors.orange.shade50,
+                                iconColor: Colors.deepOrange.shade700,
+                              ),
+                            ),
+                          ],
+                        );
+                      },
                     ),
 
                     // Dynamic Question Breakdown (if available)
@@ -424,8 +502,8 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                                             fontSize: 11,
                                             fontWeight: FontWeight.bold,
                                             color: ans.isCorrect
-                                                ? Colors.green.shade700
-                                                : Colors.red.shade700,
+                                              ? Colors.green.shade700
+                                              : Colors.red.shade700,
                                           ),
                                         ),
                                       ),
@@ -469,7 +547,7 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
     );
   }
 
-  /// Helper method to build the 3 statistic boxes
+  /// Helper method to build the statistic boxes
   Widget _buildStatBox({
     required BuildContext context,
     required IconData icon,
@@ -478,8 +556,9 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
     required Color bgColor,
     required Color iconColor,
   }) {
+    final theme = Theme.of(context);
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
       decoration: BoxDecoration(
         color: bgColor,
         borderRadius: BorderRadius.circular(12),
@@ -488,26 +567,30 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, color: iconColor, size: 24),
-          const SizedBox(height: 12),
+          Icon(icon, color: iconColor, size: 22),
+          const SizedBox(height: 8),
           FittedBox(
             fit: BoxFit.scaleDown,
             child: Text(
               value,
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+              style: theme.textTheme.titleMedium?.copyWith(
                 color: iconColor,
                 fontWeight: FontWeight.bold,
               ),
             ),
           ),
           const SizedBox(height: 4),
-          Text(
-            label,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: iconColor.withValues(alpha: 0.8),
-              fontWeight: FontWeight.w600,
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: iconColor.withValues(alpha: 0.85),
+                fontWeight: FontWeight.w600,
+                fontSize: 11,
+              ),
+              textAlign: TextAlign.center,
             ),
-            textAlign: TextAlign.center,
           ),
         ],
       ),

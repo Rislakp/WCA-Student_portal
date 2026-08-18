@@ -1,10 +1,10 @@
 import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:student_frontend/core/constants/api_constants.dart';
+import 'package:student_frontend/models/auth_model.dart';
 
 /// Authentication Service managing student and admin login, registration,
 /// session persistence with Hive, and token storage in SharedPreferences.
@@ -166,9 +166,6 @@ class AuthService {
         }
         throw Exception(errorMessage);
       }
-    } on SocketException {
-      throw http.ClientException(
-          'Unable to reach the server. Please check your internet connection.');
     } on http.ClientException catch (e) {
       if (e.message.contains('Failed to fetch') ||
           e.message.contains('localhost') ||
@@ -336,9 +333,6 @@ class AuthService {
         }
         throw Exception(errorMessage);
       }
-    } on SocketException {
-      throw http.ClientException(
-          'Unable to reach the server. Please check your internet connection.');
     } on http.ClientException catch (e) {
       if (e.message.contains('Failed to fetch') ||
           e.message.contains('localhost') ||
@@ -449,5 +443,64 @@ class AuthService {
   Future<void> saveToken(String token) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_authTokenKey, token);
+  }
+
+  /// Checks if a valid session / student authentication token exists.
+  Future<bool> isLoggedIn() async {
+    final token = await getToken();
+    return token != null && token.trim().isNotEmpty;
+  }
+
+  /// Retrieves the current authenticated student/user profile from local storage.
+  Future<UserModel?> getCurrentUser() async {
+    try {
+      final Box authBox = await _getAuthBox();
+      final dynamic rawUser = authBox.get('user');
+
+      if (rawUser != null) {
+        if (rawUser is Map) {
+          return UserModel.fromJson(Map<String, dynamic>.from(rawUser));
+        } else if (rawUser is String && rawUser.trim().isNotEmpty) {
+          final decoded = json.decode(rawUser);
+          if (decoded is Map) {
+            return UserModel.fromJson(Map<String, dynamic>.from(decoded));
+          }
+        }
+      }
+
+      final prefs = await SharedPreferences.getInstance();
+      final String? userJson = prefs.getString(_userDataKey);
+      if (userJson != null && userJson.trim().isNotEmpty) {
+        final decoded = json.decode(userJson);
+        if (decoded is Map) {
+          return UserModel.fromJson(Map<String, dynamic>.from(decoded));
+        }
+      }
+
+      final String? token = await getToken();
+      if (token != null && token.isNotEmpty) {
+        final String? email = authBox.get('userEmail') ?? prefs.getString('userEmail');
+        final String? role = authBox.get('role') ?? prefs.getString(_userRoleKey);
+        final String? studentId = authBox.get('studentId') ?? prefs.getString('studentId');
+        
+        String derivedName = 'Student';
+        if (email != null && email.contains('@')) {
+          derivedName = email.split('@').first;
+          derivedName = derivedName[0].toUpperCase() + derivedName.substring(1);
+        }
+
+        return UserModel(
+          id: studentId ?? '',
+          name: derivedName,
+          email: email ?? '',
+          role: role ?? 'student',
+        );
+      }
+
+      return null;
+    } catch (e) {
+      debugPrint('AuthService.getCurrentUser error: $e');
+      return null;
+    }
   }
 }

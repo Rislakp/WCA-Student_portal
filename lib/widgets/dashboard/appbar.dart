@@ -3,14 +3,58 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:student_frontend/auth/login_screen.dart';
 import 'package:student_frontend/auth/sign_up_screen.dart';
 import 'package:student_frontend/core/theme/app_colors.dart';
+import 'package:student_frontend/models/auth_model.dart';
 import 'package:student_frontend/pages/mock_test/mock_test.dart';
 import 'package:student_frontend/responsive/extensions.dart';
+import 'package:student_frontend/services/auth_service.dart';
 
-class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
+class CustomAppBar extends StatefulWidget implements PreferredSizeWidget {
   const CustomAppBar({super.key});
+
+  /// Global notifier to trigger AppBar refresh across the application when auth changes
+  static final ValueNotifier<int> authNotifier = ValueNotifier<int>(0);
 
   static const Color primaryBlue = AppColors.primary;
   static const Color textDarkGrey = AppColors.textSecondary;
+
+  @override
+  State<CustomAppBar> createState() => _CustomAppBarState();
+
+  @override
+  Size get preferredSize => const Size.fromHeight(80);
+}
+
+class _CustomAppBarState extends State<CustomAppBar> {
+  final AuthService _authService = AuthService();
+  UserModel? _currentUser;
+  bool _isLoggedIn = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAuthState();
+    CustomAppBar.authNotifier.addListener(_loadAuthState);
+  }
+
+  @override
+  void dispose() {
+    CustomAppBar.authNotifier.removeListener(_loadAuthState);
+    super.dispose();
+  }
+
+  Future<void> _loadAuthState() async {
+    final bool loggedIn = await _authService.isLoggedIn();
+    UserModel? user;
+    if (loggedIn) {
+      user = await _authService.getCurrentUser();
+    }
+    if (mounted) {
+      setState(() {
+        _isLoggedIn = loggedIn;
+        _currentUser = user;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -41,13 +85,16 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
       titleSpacing: 0,
       title: _buildLogoSection(isMobile: true),
       actions: [
-        _buildSearchIcon(context),
+        //_buildSearchIcon(context),
         const SizedBox(width: 8),
-        IconButton(
-          icon: const Icon(Icons.login_rounded, color: AppColors.primary),
-          tooltip: 'Sign In',
-          onPressed: () => LoginScreen.show(context),
-        ),
+        if (_isLoggedIn && _currentUser != null)
+          _buildUserAvatarOnly(context, _currentUser!)
+        else
+          IconButton(
+            icon: const Icon(Icons.login_rounded, color: AppColors.primary),
+            tooltip: 'Sign In',
+            onPressed: () => LoginScreen.show(context),
+          ),
         const SizedBox(width: 8),
       ],
     );
@@ -71,7 +118,10 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
       actions: [
         _buildSearchIcon(context),
         const SizedBox(width: 10),
-        _buildStartLearningButton(context, isCompact: true),
+        if (_isLoggedIn && _currentUser != null)
+          _buildUserProfileCard(context, _currentUser!, isCompact: true)
+        else
+          _buildStartLearningButton(context, isCompact: true),
         const SizedBox(width: 16),
       ],
     );
@@ -107,13 +157,261 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
         ],
       ),
       actions: [
-        _buildSearchIcon(context),
+       // _buildSearchIcon(context),
         const SizedBox(width: 14),
-        _buildSignInButton(context),
-        const SizedBox(width: 14),
-        _buildStartLearningButton(context),
+        if (_isLoggedIn && _currentUser != null) ...[
+          _buildUserProfileCard(context, _currentUser!),
+        ] else ...[
+          _buildSignInButton(context),
+          const SizedBox(width: 14),
+          _buildStartLearningButton(context),
+        ],
         const SizedBox(width: 30),
       ],
+    );
+  }
+
+  // Widget: Clean Logged-in User Profile Card
+  Widget _buildUserProfileCard(
+    BuildContext context,
+    UserModel user, {
+    bool isCompact = false,
+  }) {
+    return PopupMenuButton<String>(
+      tooltip: 'Student Account',
+      offset: const Offset(0, 50),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: AppColors.border),
+      ),
+      onSelected: (value) async {
+        if (value == 'logout') {
+          await _authService.logout(context);
+          CustomAppBar.authNotifier.value++;
+        }
+      },
+      itemBuilder: (context) => [
+        PopupMenuItem(
+          enabled: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                user.name,
+                style: GoogleFonts.inter(
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.textPrimary,
+                  fontSize: 14,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                user.email.isNotEmpty ? user.email : user.displaySubtitle,
+                style: GoogleFonts.inter(
+                  color: AppColors.textSecondary,
+                  fontSize: 12,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const PopupMenuDivider(),
+        PopupMenuItem(
+          value: 'logout',
+          child: Row(
+            children: [
+              const Icon(Icons.logout_rounded, size: 18, color: Colors.red),
+              const SizedBox(width: 10),
+              Text(
+                'Logout',
+                style: GoogleFonts.inter(
+                  color: Colors.red,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Container(
+          padding: EdgeInsets.symmetric(
+            horizontal: isCompact ? 8 : 12,
+            vertical: 6,
+          ),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(30),
+            border: Border.all(color: AppColors.border),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.03),
+                blurRadius: 6,
+                offset: const Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Circular avatar badge with student initials and warm amber/orange gradient
+              Container(
+                width: 36,
+                height: 36,
+                decoration: const BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LinearGradient(
+                    colors: [
+                      Color(0xFFF59E0B), // Amber 500
+                      Color(0xFFD97706), // Amber 600
+                    ],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  user.initials,
+                  style: GoogleFonts.inter(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                    fontSize: 13,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              // Student Name & Subtitle column
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    user.name,
+                    style: GoogleFonts.inter(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                      color: AppColors.textPrimary,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    user.displaySubtitle,
+                    style: GoogleFonts.inter(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: AppColors.textSecondary,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+              const SizedBox(width: 4),
+              const Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 18,
+                color: AppColors.textSecondary,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // Widget: Mobile compact Avatar button
+  Widget _buildUserAvatarOnly(BuildContext context, UserModel user) {
+    return PopupMenuButton<String>(
+      tooltip: 'Student Account',
+      offset: const Offset(0, 44),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: AppColors.border),
+      ),
+      onSelected: (value) async {
+        if (value == 'logout') {
+          await _authService.logout(context);
+          CustomAppBar.authNotifier.value++;
+        }
+      },
+      itemBuilder: (context) => [
+        PopupMenuItem(
+          enabled: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                user.name,
+                style: GoogleFonts.inter(
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.textPrimary,
+                  fontSize: 14,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                user.displaySubtitle,
+                style: GoogleFonts.inter(
+                  color: AppColors.textSecondary,
+                  fontSize: 12,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const PopupMenuDivider(),
+        PopupMenuItem(
+          value: 'logout',
+          child: Row(
+            children: [
+              const Icon(Icons.logout_rounded, size: 18, color: Colors.red),
+              const SizedBox(width: 10),
+              Text(
+                'Logout',
+                style: GoogleFonts.inter(
+                  color: Colors.red,
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: Container(
+          width: 36,
+          height: 36,
+          decoration: const BoxDecoration(
+            shape: BoxShape.circle,
+            gradient: LinearGradient(
+              colors: [
+                Color(0xFFF59E0B),
+                Color(0xFFD97706),
+              ],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+          alignment: Alignment.center,
+          child: Text(
+            user.initials,
+            style: GoogleFonts.inter(
+              color: Colors.white,
+              fontWeight: FontWeight.bold,
+              fontSize: 13,
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -127,7 +425,7 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
           height: isMobile ? 36 : 46,
           width: isMobile ? 36 : 46,
           fit: BoxFit.contain,
-          errorBuilder: (_, _, _) => const Icon(
+          errorBuilder: (context, error, stackTrace) => const Icon(
             Icons.school_rounded,
             color: AppColors.primary,
             size: 32,
@@ -244,9 +542,6 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
       ),
     );
   }
-
-  @override
-  Size get preferredSize => const Size.fromHeight(80);
 }
 
 // Custom Navigation link with Web hover scaling and color shifts

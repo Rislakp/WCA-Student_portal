@@ -3,6 +3,7 @@ class StudentExamModel {
   final String id;
   final String title;
   final double marksPerQuestion;
+  final double negativeMark;
   final int durationMinutes;
   final int totalQuestions;
   final String status;
@@ -17,6 +18,7 @@ class StudentExamModel {
     required this.id,
     required this.title,
     required this.marksPerQuestion,
+    this.negativeMark = 0.0,
     required this.durationMinutes,
     required this.totalQuestions,
     required this.status,
@@ -28,14 +30,27 @@ class StudentExamModel {
     this.updatedAt,
   });
 
-  /// Helper getter to check if the student has attempted the exam.
-  bool get isAttempted =>
-      status.toLowerCase() == 'attempted' || previousScore != null;
+  /// Helper getter to check if the student has attempted or completed the exam.
+  bool get isAttempted {
+    final s = status.toLowerCase().trim();
+    return s == 'attempted' ||
+        s == 'completed' ||
+        s == 'submitted' ||
+        previousScore != null ||
+        resultId != null;
+  }
+
+  /// Alias for [isAttempted].
+  bool get isCompleted => isAttempted;
 
   /// Factory constructor to parse a [StudentExamModel] from JSON map.
   factory StudentExamModel.fromJson(Map<String, dynamic> json) {
     final double marksPerQ =
         (json['marksPerQuestion'] as num?)?.toDouble() ?? 0.0;
+    final double negMark = (json['negativeMark'] as num?)?.toDouble() ??
+        (json['negativeMarks'] as num?)?.toDouble() ??
+        (json['negativeMarksPerQuestion'] as num?)?.toDouble() ??
+        0.0;
     final int totalQ = (json['totalQuestions'] as num?)?.toInt() ?? 0;
     final int calculatedTotalMarks = (marksPerQ * totalQ).round();
 
@@ -43,6 +58,7 @@ class StudentExamModel {
       id: json['_id'] as String? ?? json['id'] as String? ?? '',
       title: json['title'] as String? ?? '',
       marksPerQuestion: marksPerQ,
+      negativeMark: negMark,
       durationMinutes: (json['durationMinutes'] as num?)?.toInt() ?? 0,
       totalQuestions: totalQ,
       status: json['status'] as String? ?? 'Not Started',
@@ -67,6 +83,7 @@ class StudentExamModel {
       '_id': id,
       'title': title,
       'marksPerQuestion': marksPerQuestion,
+      'negativeMark': negativeMark,
       'durationMinutes': durationMinutes,
       'totalQuestions': totalQuestions,
       'status': status,
@@ -82,6 +99,6 @@ class StudentExamModel {
 
   @override
   String toString() {
-    return 'StudentExamModel(id: $id, title: $title, status: $status, previousScore: $previousScore, totalMarks: $totalMarks)';
+    return 'StudentExamModel(id: $id, title: $title, status: $status, previousScore: $previousScore, totalMarks: $totalMarks, negativeMark: $negativeMark)';
   }
 }

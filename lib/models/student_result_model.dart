@@ -10,6 +10,8 @@ class StudentResult {
   final int totalWrong;
   final String status;
   final List<StudentAnswer> answers;
+  final double negativeMark;
+  final double? penalty;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -24,6 +26,8 @@ class StudentResult {
     required this.totalWrong,
     required this.status,
     required this.answers,
+    this.negativeMark = 0.0,
+    this.penalty,
     this.createdAt,
     this.updatedAt,
   });
@@ -31,6 +35,13 @@ class StudentResult {
   /// Calculates the percentage of total score safely.
   double get percentage =>
       totalMarks > 0 ? ((score / totalMarks) * 100).clamp(0.0, 100.0) : 0.0;
+
+  /// Computed penalty marks deducted
+  double get calculatedPenalty {
+    if (penalty != null) return penalty!;
+    final rate = negativeMark > 0 ? negativeMark : exam.negativeMark;
+    return totalWrong * rate;
+  }
 
   factory StudentResult.fromJson(Map<String, dynamic> json) {
     // Handle exam field (can be populated Map or plain string ID)
@@ -44,6 +55,7 @@ class StudentResult {
         id: json['examId'].toString(),
         title: json['examTitle']?.toString() ?? 'Grand Mock Test Result',
         marksPerQuestion: 0,
+        negativeMark: 0.0,
         durationMinutes: 0,
         totalQuestions: 0,
       );
@@ -52,6 +64,7 @@ class StudentResult {
         id: '',
         title: 'Grand Mock Test Result',
         marksPerQuestion: 0,
+        negativeMark: 0.0,
         durationMinutes: 0,
         totalQuestions: 0,
       );
@@ -76,6 +89,15 @@ class StudentResult {
       parsedUpdatedAt = DateTime.tryParse(json['updatedAt'].toString());
     }
 
+    final double negMark = (json['negativeMark'] as num?)?.toDouble() ??
+        (json['negativeMarks'] as num?)?.toDouble() ??
+        (json['negativeMarksPerQuestion'] as num?)?.toDouble() ??
+        examInfo.negativeMark;
+
+    final double? penaltyVal = (json['penalty'] as num?)?.toDouble() ??
+        (json['negativeMarksDeducted'] as num?)?.toDouble() ??
+        (json['penaltyMarks'] as num?)?.toDouble();
+
     return StudentResult(
       id: json['_id']?.toString() ?? json['id']?.toString() ?? '',
       studentId: json['studentId']?.toString() ?? '',
@@ -97,6 +119,8 @@ class StudentResult {
           0,
       status: json['status']?.toString() ?? 'Completed',
       answers: parsedAnswers,
+      negativeMark: negMark,
+      penalty: penaltyVal,
       createdAt: parsedCreatedAt,
       updatedAt: parsedUpdatedAt,
     );
@@ -113,6 +137,8 @@ class StudentResult {
       'totalCorrect': totalCorrect,
       'totalWrong': totalWrong,
       'status': status,
+      'negativeMark': negativeMark,
+      if (penalty != null) 'penalty': penalty,
       'answers': answers.map((a) => a.toJson()).toList(),
       if (createdAt != null) 'createdAt': createdAt!.toIso8601String(),
       if (updatedAt != null) 'updatedAt': updatedAt!.toIso8601String(),
@@ -125,6 +151,7 @@ class ExamResultInfo {
   final String id;
   final String title;
   final int marksPerQuestion;
+  final double negativeMark;
   final int durationMinutes;
   final int totalQuestions;
 
@@ -132,6 +159,7 @@ class ExamResultInfo {
     required this.id,
     required this.title,
     required this.marksPerQuestion,
+    this.negativeMark = 0.0,
     required this.durationMinutes,
     required this.totalQuestions,
   });
@@ -143,6 +171,10 @@ class ExamResultInfo {
           json['name']?.toString() ??
           'Grand Mock Test Result',
       marksPerQuestion: (json['marksPerQuestion'] as num?)?.toInt() ?? 0,
+      negativeMark: (json['negativeMark'] as num?)?.toDouble() ??
+          (json['negativeMarks'] as num?)?.toDouble() ??
+          (json['negativeMarksPerQuestion'] as num?)?.toDouble() ??
+          0.0,
       durationMinutes: (json['durationMinutes'] as num?)?.toInt() ?? 0,
       totalQuestions: (json['totalQuestions'] as num?)?.toInt() ?? 0,
     );
@@ -153,6 +185,7 @@ class ExamResultInfo {
       '_id': id,
       'title': title,
       'marksPerQuestion': marksPerQuestion,
+      'negativeMark': negativeMark,
       'durationMinutes': durationMinutes,
       'totalQuestions': totalQuestions,
     };

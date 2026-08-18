@@ -7,6 +7,8 @@ class UserModel {
   final String? contactNumber;
   final String? qualification;
   final String? dateOfBirth;
+  final String? course;
+  final String? enrolledCourse;
 
   const UserModel({
     required this.id,
@@ -17,10 +19,43 @@ class UserModel {
     this.contactNumber,
     this.qualification,
     this.dateOfBirth,
+    this.course,
+    this.enrolledCourse,
   });
 
   bool get isAdmin => role.toLowerCase() == 'admin' || role.toLowerCase() == 'superadmin';
   bool get isStudent => role.toLowerCase() == 'student';
+
+  /// Helper to derive student initials for the avatar badge (e.g. "Dr. Sarah" -> "DS", "Alex" -> "AL")
+  String get initials {
+    final cleanName = name.trim();
+    if (cleanName.isEmpty) return 'S';
+    final parts = cleanName.split(RegExp(r'\s+'));
+    if (parts.length >= 2) {
+      final first = parts[0].isNotEmpty ? parts[0][0] : '';
+      final second = parts[1].isNotEmpty ? parts[1][0] : '';
+      return '$first$second'.toUpperCase();
+    } else if (parts.isNotEmpty && parts[0].isNotEmpty) {
+      return parts[0].substring(0, parts[0].length >= 2 ? 2 : 1).toUpperCase();
+    }
+    return 'S';
+  }
+
+  /// Subtitle text to display below the student's name (e.g. Course or "Student")
+  String get displaySubtitle {
+    if (course != null && course!.trim().isNotEmpty) return course!.trim();
+    if (enrolledCourse != null && enrolledCourse!.trim().isNotEmpty) {
+      return enrolledCourse!.trim();
+    }
+    if (qualification != null && qualification!.trim().isNotEmpty) {
+      return qualification!.trim();
+    }
+    if (role.trim().isNotEmpty) {
+      final r = role.trim();
+      return r[0].toUpperCase() + r.substring(1).toLowerCase();
+    }
+    return 'Student';
+  }
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
     return UserModel(
@@ -32,6 +67,8 @@ class UserModel {
       contactNumber: (json['contactNumber'] ?? json['phone'])?.toString(),
       qualification: json['qualification']?.toString(),
       dateOfBirth: (json['dateOfBirth'] ?? json['dob'])?.toString(),
+      course: (json['course'] ?? json['enrolledCourse'] ?? json['courseName'])?.toString(),
+      enrolledCourse: (json['enrolledCourse'] ?? json['course'])?.toString(),
     );
   }
 
@@ -45,6 +82,8 @@ class UserModel {
       if (contactNumber != null) 'contactNumber': contactNumber,
       if (qualification != null) 'qualification': qualification,
       if (dateOfBirth != null) 'dateOfBirth': dateOfBirth,
+      if (course != null) 'course': course,
+      if (enrolledCourse != null) 'enrolledCourse': enrolledCourse,
     };
   }
 }

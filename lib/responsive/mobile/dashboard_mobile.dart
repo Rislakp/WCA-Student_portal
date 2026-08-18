@@ -34,7 +34,7 @@ class DashboardMobile extends StatelessWidget {
               "Mock Tests",
               const MockTest(),
             ),
-          /*  _drawerTile(
+            _drawerTile(
               context,
               Icons.menu_book_rounded,
               "Courses",
@@ -45,7 +45,8 @@ class DashboardMobile extends StatelessWidget {
               Icons.monetization_on_rounded,
               "Pricing",
               const PricingScreen(),
-            ),*/
+            ),
+
             const Divider(),
             ListTile(
               leading: const Icon(
@@ -92,7 +93,7 @@ class DashboardMobile extends StatelessWidget {
           height: 44,
           width: 44,
           fit: BoxFit.contain,
-          errorBuilder: (_, _, _) => const Icon(
+          errorBuilder: (context, error, stackTrace) => const Icon(
             Icons.school_rounded,
             color: Colors.white,
             size: 36,

@@ -52,6 +52,7 @@ class ExamDetailModel {
   final String id;
   final String title;
   final double marksPerQuestion;
+  final double negativeMark;
   final int durationMinutes;
   final int totalQuestions;
   final List<QuestionModel> questions;
@@ -63,6 +64,7 @@ class ExamDetailModel {
     required this.id,
     required this.title,
     required this.marksPerQuestion,
+    this.negativeMark = 0.0,
     required this.durationMinutes,
     required this.totalQuestions,
     required this.questions,
@@ -88,6 +90,10 @@ class ExamDetailModel {
       id: json['_id'] as String? ?? json['id'] as String? ?? '',
       title: json['title'] as String? ?? '',
       marksPerQuestion: (json['marksPerQuestion'] as num?)?.toDouble() ?? 0.0,
+      negativeMark: (json['negativeMark'] as num?)?.toDouble() ??
+          (json['negativeMarks'] as num?)?.toDouble() ??
+          (json['negativeMarksPerQuestion'] as num?)?.toDouble() ??
+          0.0,
       durationMinutes: (json['durationMinutes'] as num?)?.toInt() ?? 0,
       totalQuestions: (json['totalQuestions'] as num?)?.toInt() ?? parsedQuestions.length,
       questions: parsedQuestions,
@@ -107,6 +113,7 @@ class ExamDetailModel {
       '_id': id,
       'title': title,
       'marksPerQuestion': marksPerQuestion,
+      'negativeMark': negativeMark,
       'durationMinutes': durationMinutes,
       'totalQuestions': totalQuestions,
       'questions': questions.map((q) => q.toJson()).toList(),
