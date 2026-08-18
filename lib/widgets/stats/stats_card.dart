@@ -2,10 +2,12 @@ import 'package:student_frontend/widgets/common_widgetts.dart/import.dart';
 
 class StatsCard extends StatelessWidget {
   final StatsModel stat;
+  final bool isCompact;
 
   const StatsCard({
     super.key,
     required this.stat,
+    this.isCompact = false,
   });
 
   @override
@@ -13,24 +15,29 @@ class StatsCard extends StatelessWidget {
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        Text(
-          stat.count,
-          style: GoogleFonts.inter(
-            fontSize: 48,
-            fontWeight: FontWeight.w800,
-            color: AppColors.primary,
-            letterSpacing: -0.5,
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            stat.count,
+            style: GoogleFonts.inter(
+              fontSize: isCompact ? 32 : 48,
+              fontWeight: FontWeight.w800,
+              color: AppColors.primary,
+              letterSpacing: -0.5,
+            ),
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 4),
         Text(
           stat.title,
           style: GoogleFonts.inter(
-            fontSize: 16,
+            fontSize: isCompact ? 13 : 16,
             color: AppColors.textSecondary,
             fontWeight: FontWeight.w600,
           ),
           textAlign: TextAlign.center,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
         ),
       ],
     );

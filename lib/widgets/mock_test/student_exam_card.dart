@@ -89,9 +89,11 @@ class StudentExamCard extends StatelessWidget {
             // -----------------------------------------------------------
             // 5. Action Row: Status Badge & Primary Action Button
             // -----------------------------------------------------------
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: CrossAxisAlignment.center,
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 10,
               children: [
                 _buildStatusBadge(context, isAttempted),
                 _buildActionButton(context, isAttempted),

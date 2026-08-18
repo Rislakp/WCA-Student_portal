@@ -8,7 +8,7 @@ import 'provider/journey_provider.dart';
 import 'provider/pricing_provider.dart';
 import 'provider/stats_provider.dart';
 import 'provider/student_result_provider.dart';
-import 'provider/subscription/Subscription_Provider.dart';
+import 'provider/subscription/subscription_provider.dart';
 
 class WhiteCoatStudentPortal extends StatelessWidget {
   const WhiteCoatStudentPortal({super.key});

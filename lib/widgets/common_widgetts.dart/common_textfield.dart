@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 class CommonTextField extends StatelessWidget {
   final TextEditingController? controller;
-  final String? Text;
+  final String? text;
   final String? hintText;
   final double? width;
   final double? height;
@@ -18,7 +18,7 @@ class CommonTextField extends StatelessWidget {
   const CommonTextField({
     super.key,
     this.controller,
-    this.Text,
+    this.text,
     this.hintText,
     this.width,
     this.height,
@@ -45,6 +45,7 @@ class CommonTextField extends StatelessWidget {
         ),
         decoration: InputDecoration(
           hintText: hintText,
+          labelText: text,
           enabledBorder: OutlineInputBorder(
             borderSide: BorderSide(color: borderColor ?? Colors.grey),
           ),

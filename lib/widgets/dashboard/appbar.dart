@@ -4,6 +4,7 @@ import 'package:student_frontend/auth/login_screen.dart';
 import 'package:student_frontend/auth/sign_up_screen.dart';
 import 'package:student_frontend/core/theme/app_colors.dart';
 import 'package:student_frontend/pages/mock_test/mock_test.dart';
+import 'package:student_frontend/responsive/extensions.dart';
 
 class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
   const CustomAppBar({super.key});
@@ -13,11 +14,9 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
-    final double width = MediaQuery.of(context).size.width;
-
-    if (width < 600) {
+    if (context.isMobile) {
       return _buildMobileAppBar(context);
-    } else if (width < 1024) {
+    } else if (context.isTablet) {
       return _buildTabletAppBar(context);
     } else {
       return _buildDesktopAppBar(context);
@@ -30,7 +29,7 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
       backgroundColor: Colors.white,
       elevation: 0,
       scrolledUnderElevation: 0,
-      toolbarHeight: 80,
+      toolbarHeight: 70,
       leading: Builder(
         builder: (context) => IconButton(
           icon: const Icon(Icons.menu_rounded, color: AppColors.textPrimary),
@@ -39,8 +38,18 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
           },
         ),
       ),
-      title: _buildLogoSection(),
-      actions: [_buildSearchIcon(context), const SizedBox(width: 16)],
+      titleSpacing: 0,
+      title: _buildLogoSection(isMobile: true),
+      actions: [
+        _buildSearchIcon(context),
+        const SizedBox(width: 8),
+        IconButton(
+          icon: const Icon(Icons.login_rounded, color: AppColors.primary),
+          tooltip: 'Sign In',
+          onPressed: () => LoginScreen.show(context),
+        ),
+        const SizedBox(width: 8),
+      ],
     );
   }
 
@@ -50,23 +59,20 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
       backgroundColor: Colors.white,
       elevation: 0,
       scrolledUnderElevation: 0,
-      toolbarHeight: 80,
-      titleSpacing: 20,
+      toolbarHeight: 76,
+      titleSpacing: 16,
       title: Row(
         children: [
           _buildLogoSection(),
           const Spacer(),
-         // _NavMenuItem(title: "Courses", page: const CoursesScreen()),
-          _NavMenuItem(title: "Mock Tests", page: const MockTest()),
-        //  _NavMenuItem(title: "Faculty", page: const FacultyScreen()),
-        //  _NavMenuItem(title: "Pricing", page: const PricingScreen()),
+          const _NavMenuItem(title: "Mock Tests", page: MockTest()),
         ],
       ),
       actions: [
         _buildSearchIcon(context),
-        const SizedBox(width: 12),
-        _buildStartLearningButton(context),
-        const SizedBox(width: 20),
+        const SizedBox(width: 10),
+        _buildStartLearningButton(context, isCompact: true),
+        const SizedBox(width: 16),
       ],
     );
   }
@@ -91,11 +97,8 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
-                  children: [
-                    //const _NavMenuItem(title: "Courses", page: CoursesScreen()),
-                    const _NavMenuItem(title: "Mock Tests", page: MockTest()),
-                   // const _NavMenuItem(title: "Pricing", page: PricingScreen()),
-                   // _buildMoreDropdown(context),
+                  children: const [
+                    _NavMenuItem(title: "Mock Tests", page: MockTest()),
                   ],
                 ),
               ),
@@ -115,110 +118,58 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
   }
 
   // Widget: Logo Section
-  Widget _buildLogoSection() {
-  return Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      // Replaced the CircleAvatar & Icon with the WCA Logo
-      Image.asset(
-        'assets/images/WCA_LOGO.jpg',
-        height: 46,
-        width: 46,
-        fit: BoxFit.contain,
-      ),
-      const SizedBox(width: 10),
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Text(
-            "White Coat",
-            style: GoogleFonts.inter(
-              color: AppColors.textPrimary, // Ensure AppColors is imported
-              fontSize: 22,
-              fontWeight: FontWeight.bold,
-              height: 1.1,
-            ),
+  Widget _buildLogoSection({bool isMobile = false}) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Image.asset(
+          'assets/images/WCA_LOGO.jpg',
+          height: isMobile ? 36 : 46,
+          width: isMobile ? 36 : 46,
+          fit: BoxFit.contain,
+          errorBuilder: (_, _, _) => const Icon(
+            Icons.school_rounded,
+            color: AppColors.primary,
+            size: 32,
           ),
-          Text(
-            "ACADEMY",
-            style: GoogleFonts.inter(
-              color: AppColors.primary, // Ensure AppColors is imported
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
-              letterSpacing: 1.5,
-            ),
-          ),
-        ],
-      ),
-    ],
-  );
-}
-
-  // Widget: More Dropdown popup menu button with screens navigation
-  /*Widget _buildMoreDropdown(BuildContext context) {
-    return PopupMenuButton<Widget>(
-      offset: const Offset(0, 45),
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                "More",
-                style: GoogleFonts.inter(
-                  color: AppColors.textSecondary,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                ),
+        ),
+        const SizedBox(width: 8),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              "White Coat",
+              style: GoogleFonts.inter(
+                color: AppColors.textPrimary,
+                fontSize: isMobile ? 17 : 22,
+                fontWeight: FontWeight.bold,
+                height: 1.1,
               ),
-              const Icon(
-                Icons.keyboard_arrow_down_rounded,
-                color: AppColors.textSecondary,
-                size: 18,
+            ),
+            Text(
+              "ACADEMY",
+              style: GoogleFonts.inter(
+                color: AppColors.primary,
+                fontSize: isMobile ? 8 : 10,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.5,
               ),
-            ],
-          ),
-        ),
-      ),
-      itemBuilder: (context) => [
-        PopupMenuItem(
-          value: const UnaniScreen(),
-          child: Text(
-            "Unani",
-            style: GoogleFonts.inter(fontWeight: FontWeight.w500),
-          ),
-        ),
-        PopupMenuItem(
-          value: const ClinicalScreen(),
-          child: Text(
-            "Clinical Classes",
-            style: GoogleFonts.inter(fontWeight: FontWeight.w500),
-          ),
-        ),
-        PopupMenuItem(
-          value: const AIAPGETScreen(),
-          child: Text(
-            "AIAPGET",
-            style: GoogleFonts.inter(fontWeight: FontWeight.w500),
-          ),
+            ),
+          ],
         ),
       ],
-      onSelected: (screen) {
-        Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
-      },
     );
-  }*/
+  }
 
   // Widget: Search icon circular container
   Widget _buildSearchIcon(BuildContext context) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: Container(
-        height: 40,
-        width: 40,
+        height: 38,
+        width: 38,
         decoration: BoxDecoration(
           color: AppColors.background,
           shape: BoxShape.circle,
@@ -227,7 +178,7 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
         child: const Icon(
           Icons.search_rounded,
           color: AppColors.textPrimary,
-          size: 20,
+          size: 19,
         ),
       ),
     );
@@ -239,7 +190,7 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
       cursor: SystemMouseCursors.click,
       child: TextButton(
         onPressed: () {
-           LoginScreen.show(context);
+          LoginScreen.show(context);
         },
         style: TextButton.styleFrom(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -257,14 +208,17 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
   }
 
   // Widget: Primary Medical Blue Start Learning button
-  Widget _buildStartLearningButton(BuildContext context) {
+  Widget _buildStartLearningButton(BuildContext context, {bool isCompact = false}) {
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: ElevatedButton(
         style: ElevatedButton.styleFrom(
           backgroundColor: AppColors.primary,
           elevation: 0,
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+          padding: EdgeInsets.symmetric(
+            horizontal: isCompact ? 14 : 20,
+            vertical: isCompact ? 12 : 16,
+          ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(30),
           ),
@@ -275,13 +229,13 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.school, color: Colors.white, size: 18),
-            const SizedBox(width: 8),
+            const Icon(Icons.school, color: Colors.white, size: 17),
+            const SizedBox(width: 6),
             Text(
               "Start Learning",
               style: GoogleFonts.inter(
                 color: Colors.white,
-                fontSize: 14,
+                fontSize: isCompact ? 13 : 14,
                 fontWeight: FontWeight.bold,
               ),
             ),

@@ -139,32 +139,33 @@ class _DemoClassVideoState extends State<DemoClassVideo> {
 
   @override
   Widget build(BuildContext context) {
-    final width = MediaQuery.of(context).size.width;
+    final width = MediaQuery.sizeOf(context).width;
+    final isSmallMobile = width < 480;
     final isMobile = width < 768;
     final isTablet = width >= 768 && width < 1200;
 
     // Responsive configurations for height and viewport coverage
-    double sectionHeight = 620;
-    double sliderViewportFraction = 0.55;
-
-    if (isMobile) {
-      sectionHeight = 560;
-      sliderViewportFraction = 0.95;
+    double sectionHeight = 580;
+    if (isSmallMobile) {
+      sectionHeight = 510;
+    } else if (isMobile) {
+      sectionHeight = 540;
     } else if (isTablet) {
-      sectionHeight = 600;
-      sliderViewportFraction = 0.80;
+      sectionHeight = 570;
     }
 
     return Container(
       width: double.infinity,
       color: AppColors.background,
-      padding: const EdgeInsets.symmetric(vertical: 40),
+      padding: EdgeInsets.symmetric(
+        vertical: isMobile ? 24 : 40,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // 1. Title Block
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
+            padding: EdgeInsets.symmetric(horizontal: isMobile ? 16 : 24),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -173,13 +174,13 @@ class _DemoClassVideoState extends State<DemoClassVideo> {
                     const Icon(
                       Icons.smart_display_rounded,
                       color: AppColors.primary,
-                      size: 24,
+                      size: 22,
                     ),
                     const SizedBox(width: 8),
                     Text(
                       "FREE DEMO LECTURES",
                       style: GoogleFonts.outfit(
-                        fontSize: 12,
+                        fontSize: 11,
                         fontWeight: FontWeight.w800,
                         color: AppColors.primary,
                         letterSpacing: 1.5,
@@ -191,102 +192,82 @@ class _DemoClassVideoState extends State<DemoClassVideo> {
                 Text(
                   "Featured Demo Classes",
                   style: GoogleFonts.outfit(
-                    fontSize: isMobile ? 28 : 36,
+                    fontSize: isMobile ? 24 : 32,
                     fontWeight: FontWeight.w700,
                     color: AppColors.textPrimary,
                   ),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 6),
                 Text(
                   "Watch free demo sessions from our expert faculty before enrolling.",
                   style: GoogleFonts.outfit(
-                    fontSize: 15,
+                    fontSize: isMobile ? 13 : 15,
                     color: AppColors.textSecondary,
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 5.0),
+          const SizedBox(height: 12),
 
           // 2. Carousel Slider Viewport
           SizedBox(
             height: sectionHeight,
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                // Adjust viewport fraction dynamically in layout contexts
-                double activeViewport = sliderViewportFraction;
-                if (constraints.maxWidth < 600) {
-                  activeViewport = 0.95;
-                } else if (constraints.maxWidth < 1000) {
-                  activeViewport = 0.78;
-                }
+            child: Listener(
+              onPointerDown: (_) {
+                setState(() {
+                  _isUserInteracting = true;
+                });
+              },
+              onPointerUp: (_) {
+                setState(() {
+                  _isUserInteracting = false;
+                  _resetTimer();
+                });
+              },
+              child: PageView.builder(
+                controller: _pageController,
+                onPageChanged: (index) {
+                  setState(() {
+                    _virtualIndex = index;
+                  });
+                },
+                itemBuilder: (context, index) {
+                  final itemIndex = index % _items.length;
+                  final item = _items[itemIndex];
 
-                if (_pageController.viewportFraction != activeViewport) {
-                  // Re-initialize controller with new fraction
-                  _pageController = PageController(
-                    initialPage: _virtualIndex,
-                    viewportFraction: activeViewport,
-                  );
-                }
-
-                return Listener(
-                  onPointerDown: (_) {
-                    setState(() {
-                      _isUserInteracting = true;
-                    });
-                  },
-                  onPointerUp: (_) {
-                    setState(() {
-                      _isUserInteracting = false;
-                      _resetTimer();
-                    });
-                  },
-                  child: PageView.builder(
-                    controller: _pageController,
-                    onPageChanged: (index) {
-                      setState(() {
-                        _virtualIndex = index;
-                      });
-                    },
-                    itemBuilder: (context, index) {
-                      final itemIndex = index % _items.length;
-                      final item = _items[itemIndex];
-
-                      return AnimatedBuilder(
-                        animation: _pageController,
-                        builder: (context, child) {
-                          double value = 1.0;
-                          if (_pageController.position.haveDimensions) {
-                            value = _pageController.page! - index;
-                            value = (1 - (value.abs() * 0.08)).clamp(0.0, 1.0);
-                          } else {
-                            if (index != _virtualIndex) {
-                              value = 0.92;
-                            }
-                          }
-                          return Center(
-                            child: Transform.scale(
-                              scale: value,
-                              child: Opacity(
-                                opacity: value.clamp(0.5, 1.0),
-                                child: child,
-                              ),
-                            ),
-                          );
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                          child: _CarouselCard(item: item),
+                  return AnimatedBuilder(
+                    animation: _pageController,
+                    builder: (context, child) {
+                      double value = 1.0;
+                      if (_pageController.position.haveDimensions) {
+                        value = _pageController.page! - index;
+                        value = (1 - (value.abs() * 0.08)).clamp(0.0, 1.0);
+                      } else {
+                        if (index != _virtualIndex) {
+                          value = 0.92;
+                        }
+                      }
+                      return Center(
+                        child: Transform.scale(
+                          scale: value,
+                          child: Opacity(
+                            opacity: value.clamp(0.5, 1.0),
+                            child: child,
+                          ),
                         ),
                       );
                     },
-                  ),
-                );
-              },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                      child: _CarouselCard(item: item),
+                    ),
+                  );
+                },
+              ),
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
 
           // 3. Staggered Animated Page Indicators
           Center(
@@ -296,9 +277,9 @@ class _DemoClassVideoState extends State<DemoClassVideo> {
                 final isSelected = (_virtualIndex % _items.length) == index;
                 return AnimatedContainer(
                   duration: const Duration(milliseconds: 300),
-                  margin: const EdgeInsets.symmetric(horizontal: 4),
-                  height: 8,
-                  width: isSelected ? 24 : 8,
+                  margin: const EdgeInsets.symmetric(horizontal: 3),
+                  height: 6,
+                  width: isSelected ? 20 : 6,
                   decoration: BoxDecoration(
                     color: isSelected ? AppColors.primary : AppColors.border,
                     borderRadius: BorderRadius.circular(100),

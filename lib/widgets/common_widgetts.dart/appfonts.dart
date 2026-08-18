@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:student_frontend/core/theme/app_colors.dart';
+import 'package:student_frontend/responsive/extensions.dart';
 
 /// Font helper styles referencing the central Medical Blue palette.
 class AppFonts {
@@ -25,6 +26,50 @@ class AppFonts {
     fontWeight: FontWeight.w500,
     color: AppColors.textSecondary,
   );
+
+  // Responsive large helpers
+  static TextStyle responsiveHeroTitle(BuildContext context) {
+    final double size = context.responsiveValue(
+      mobile: context.isSmallMobile ? 28.0 : 34.0,
+      tablet: 44.0,
+      desktop: 56.0,
+    );
+    return GoogleFonts.inter(
+      fontSize: size,
+      fontWeight: FontWeight.w800,
+      color: AppColors.primaryDark,
+      letterSpacing: -0.5,
+      height: 1.12,
+    );
+  }
+
+  static TextStyle responsiveHeroSubtitle(BuildContext context) {
+    final double size = context.responsiveValue(
+      mobile: context.isSmallMobile ? 26.0 : 30.0,
+      tablet: 38.0,
+      desktop: 48.0,
+    );
+    return GoogleFonts.inter(
+      fontSize: size,
+      fontWeight: FontWeight.w700,
+      color: AppColors.textPrimary,
+      height: 1.15,
+    );
+  }
+
+  static TextStyle responsiveBody(BuildContext context) {
+    final double size = context.responsiveValue(
+      mobile: 14.0,
+      tablet: 16.0,
+      desktop: 18.0,
+    );
+    return GoogleFonts.inter(
+      fontSize: size,
+      fontWeight: FontWeight.w500,
+      color: AppColors.textSecondary,
+      height: 1.5,
+    );
+  }
 
   // Medium
   static TextStyle mediumBold = GoogleFonts.inter(

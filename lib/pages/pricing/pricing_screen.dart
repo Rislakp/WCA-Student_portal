@@ -51,21 +51,24 @@ class _PricingScreenContent extends StatelessWidget {
                 builder: (context, provider, child) {
                   return LayoutBuilder(
                     builder: (context, constraints) {
+                      final double gridWidth = constraints.maxWidth;
                       int columns = 5;
-                      double cardHeight = 440;
+                      double cardHeight = 450;
 
-                      if (isMobile) {
+                      if (gridWidth < 640) {
                         columns = 1;
-                        cardHeight = 390;
-                      } else if (isTablet) {
-                        columns = 2;
                         cardHeight = 410;
+                      } else if (gridWidth < 980) {
+                        columns = 2;
+                        cardHeight = 430;
+                      } else if (gridWidth < 1300) {
+                        columns = 3;
+                        cardHeight = 440;
                       }
 
-                      final double gridWidth = constraints.maxWidth;
                       final double gap = 20.0;
                       final double cardWidth = (gridWidth - (gap * (columns - 1))) / columns;
-                      final double childAspectRatio = cardWidth / cardHeight;
+                      final double childAspectRatio = (cardWidth / cardHeight).clamp(0.4, 2.5);
 
                       return Center(
                         child: ConstrainedBox(

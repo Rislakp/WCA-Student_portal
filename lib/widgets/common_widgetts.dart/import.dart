@@ -48,7 +48,7 @@ export 'package:student_frontend/provider/category_provider.dart';
 export 'package:student_frontend/provider/stats_provider.dart';
 export 'package:student_frontend/provider/course_provider.dart';
 export 'package:student_frontend/provider/faculty_provider.dart';
-export 'package:student_frontend/provider/subscription/Subscription_Provider.dart';
+export 'package:student_frontend/provider/subscription/subscription_provider.dart';
 
 //pages
 export 'package:student_frontend/pages/blog/blog_screen.dart';

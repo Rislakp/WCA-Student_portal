@@ -10,10 +10,6 @@ class CourseGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final double width = MediaQuery.of(context).size.width;
-    final bool isMobile = width < 600;
-    final bool isTablet = width >= 600 && width < 1024;
-
     return Consumer<CourseProvider>(
       builder: (context, provider, child) {
         final filteredCourses = provider.courses;
@@ -29,19 +25,21 @@ class CourseGrid extends StatelessWidget {
           builder: (context, constraints) {
             int columns = 4;
             const double imageAspectRatio = 16 / 9;
-            const double cardHeightText = 245.0; // Height bounds for text, details, pricing, and enroll action
-
-            if (isMobile) {
-              columns = 1;
-            } else if (isTablet) {
-              columns = 2;
-            }
+            const double cardHeightText = 250.0;
 
             final double gridWidth = constraints.maxWidth;
-            const double gap = 24.0;
+            if (gridWidth < 640) {
+              columns = 1;
+            } else if (gridWidth < 960) {
+              columns = 2;
+            } else if (gridWidth < 1280) {
+              columns = 3;
+            }
+
+            const double gap = 20.0;
             final double cardWidth = (gridWidth - (gap * (columns - 1))) / columns;
             final double cardHeight = (cardWidth / imageAspectRatio) + cardHeightText;
-            final double childAspectRatio = cardWidth / cardHeight;
+            final double childAspectRatio = (cardWidth / cardHeight).clamp(0.4, 2.0);
 
             return GridView.builder(
               shrinkWrap: true,

@@ -62,7 +62,7 @@ class CategoryScreenContent extends StatelessWidget {
                 crossAxisCount: crossAxisCount,
                 crossAxisSpacing: 16,
                 mainAxisSpacing: 16,
-                mainAxisExtent: 160,
+                mainAxisExtent: constraints.maxWidth < 600 ? 185 : 190,
               ),
               itemBuilder: (context, index) {
                 return CategoryCard(

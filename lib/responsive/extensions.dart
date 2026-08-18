@@ -3,8 +3,8 @@ import 'responsive_constants.dart';
 import 'screen_type.dart';
 
 extension ResponsiveContext on BuildContext {
-  double get screenWidth => MediaQuery.of(this).size.width;
-  double get screenHeight => MediaQuery.of(this).size.height;
+  double get screenWidth => MediaQuery.sizeOf(this).width;
+  double get screenHeight => MediaQuery.sizeOf(this).height;
 
   ScreenType get screenType {
     final double width = screenWidth;
@@ -17,9 +17,19 @@ extension ResponsiveContext on BuildContext {
     }
   }
 
+  bool get isSmallMobile => screenWidth <= ResponsiveConstants.smallMobileMax;
   bool get isMobile => screenType == ScreenType.mobile;
   bool get isTablet => screenType == ScreenType.tablet;
   bool get isDesktop => screenType == ScreenType.desktop;
+  bool get isLargeDesktop => screenWidth >= ResponsiveConstants.largeDesktopMin;
+
+  double get responsiveHorizontalPadding {
+    if (isSmallMobile) return 12.0;
+    if (isMobile) return 16.0;
+    if (isTablet) return 24.0;
+    if (isLargeDesktop) return 48.0;
+    return 36.0;
+  }
 
   T responsiveValue<T>({
     required T mobile,

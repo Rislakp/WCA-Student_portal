@@ -6,6 +6,10 @@ class AIAPGETScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final double width = MediaQuery.sizeOf(context).width;
+    final bool isMobile = width < 600;
+    final double hPadding = isMobile ? 16 : (width < 1024 ? 24 : 40);
+
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -16,7 +20,7 @@ class AIAPGETScreen extends StatelessWidget {
           onPressed: () => Navigator.pop(context),
         ),
         title: const Text(
-          "AIAPGET Coaching",
+          "AIAPGET Homeopathy",
           style: TextStyle(
             color: AppColors.textPrimary,
             fontWeight: FontWeight.bold,
@@ -47,7 +51,7 @@ class AIAPGETScreen extends StatelessWidget {
                   end: Alignment.bottomRight,
                 ),
               ),
-              padding: const EdgeInsets.symmetric(horizontal: 40, vertical: 50),
+              padding: EdgeInsets.symmetric(horizontal: hPadding, vertical: isMobile ? 32 : 50),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -67,10 +71,10 @@ class AIAPGETScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 20),
-                  const Text(
+                  Text(
                     "AIAPGET Homeopathy Master Course",
                     style: TextStyle(
-                      fontSize: 36,
+                      fontSize: isMobile ? 26 : 36,
                       fontWeight: FontWeight.bold,
                       color: AppColors.textPrimary,
                       height: 1.2,
@@ -122,7 +126,7 @@ class AIAPGETScreen extends StatelessWidget {
 
             // Highlights
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 40),
+              padding: EdgeInsets.symmetric(horizontal: hPadding),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -161,7 +165,7 @@ class AIAPGETScreen extends StatelessWidget {
 
             // Modules Overview
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 40),
+              padding: EdgeInsets.symmetric(horizontal: hPadding),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [

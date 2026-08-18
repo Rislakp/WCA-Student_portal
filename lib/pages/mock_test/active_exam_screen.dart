@@ -492,8 +492,11 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
       color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
       child: Column(
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
             children: [
               Text(
                 'Question ${_currentIndex + 1} / $totalQuestions',
@@ -503,7 +506,8 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
                 ),
               ),
               Wrap(
-                spacing: 12,
+                spacing: 8,
+                runSpacing: 4,
                 children: [
                   _buildStatBadge(
                     context,

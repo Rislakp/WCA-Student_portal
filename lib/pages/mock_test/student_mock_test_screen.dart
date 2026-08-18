@@ -278,9 +278,11 @@ class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
         const SizedBox(height: 24),
 
         // Section Header Row: "AVAILABLE TESTS" & "Result History"
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          crossAxisAlignment: CrossAxisAlignment.center,
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 8,
           children: [
             Text(
               'AVAILABLE TESTS',
@@ -292,6 +294,7 @@ class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
               ),
             ),
             Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 IconButton(
                   icon: Icon(Icons.refresh_rounded, size: 20, color: colorScheme.primary),
