@@ -20,31 +20,38 @@ class ActionButtons extends StatelessWidget {
           style: ElevatedButton.styleFrom(
             backgroundColor: AppColors.primary,
             foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+            elevation: 2,
+            shadowColor: AppColors.primary.withValues(alpha: 0.3),
+            padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(30),
             ),
           ),
           icon: const Icon(Icons.arrow_forward_rounded, size: 18),
-          label: const Text(
+          label: Text(
             "Explore Courses",
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+            style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 14),
           ),
         ),
         OutlinedButton.icon(
-          onPressed: () {},
+          onPressed: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const MockTest()),
+            );
+          },
           style: OutlinedButton.styleFrom(
-            foregroundColor: AppColors.primary,
-            side: const BorderSide(color: AppColors.primary, width: 1.5),
+            foregroundColor: const Color(0xFF5F0515), // Deep Wine
+            side: const BorderSide(color: Color(0xFF5F0515), width: 1.5),
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(30),
             ),
           ),
-          icon: const Icon(Icons.play_arrow_rounded, size: 20),
-          label: const Text(
-            "Watch Demo",
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+          icon: const Icon(Icons.quiz_outlined, size: 18),
+          label: Text(
+            "Attend Mock Test",
+            style: GoogleFonts.inter(fontWeight: FontWeight.bold, fontSize: 14),
           ),
         ),
       ],

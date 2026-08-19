@@ -6,6 +6,7 @@ import 'widgets/hero_section.dart';
 import 'widgets/search_bar.dart';
 import 'widgets/category_filter.dart';
 import 'widgets/course_grid.dart';
+import 'package:student_frontend/widgets/dashboard/footer/app_footer.dart';
 
 class CoursesScreen extends StatelessWidget {
   const CoursesScreen({super.key});
@@ -58,7 +59,8 @@ class _CoursesScreenContent extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(height: 80),
+            const SizedBox(height: 60),
+            const AppFooter(),
           ],
         ),
       ),

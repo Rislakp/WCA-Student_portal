@@ -17,28 +17,30 @@ class SectionHeader extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const _FeaturedBadge(),
-                const SizedBox(height: 12),
-                Text(
-                  'Popular Courses',
-                  style: GoogleFonts.inter(
-                    fontSize: isMobile ? 24 : 32,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.textPrimary,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const _FeaturedBadge(),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Popular Courses',
+                    style: GoogleFonts.inter(
+                      fontSize: isMobile ? 24 : 32,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.textPrimary,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Explore top-rated medical entrance preparation courses',
-                  style: GoogleFonts.inter(
-                    fontSize: isMobile ? 13 : 15,
-                    color: AppColors.textSecondary,
+                  const SizedBox(height: 6),
+                  Text(
+                    'Explore top-rated medical entrance preparation courses',
+                    style: GoogleFonts.inter(
+                      fontSize: isMobile ? 13 : 15,
+                      color: AppColors.textSecondary,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
             if (!isMobile)
               OutlinedButton.icon(

@@ -1,0 +1,693 @@
+import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:student_frontend/auth/login_screen.dart';
+import 'package:student_frontend/auth/sign_up_screen.dart';
+import 'package:student_frontend/core/theme/app_colors.dart';
+import 'package:student_frontend/models/active_exam_model.dart';
+import 'package:student_frontend/models/student_exam_model.dart';
+import 'package:student_frontend/pages/mock_test/active_exam_screen.dart';
+import 'package:student_frontend/pages/mock_test/student_mock_test_screen.dart';
+import 'package:student_frontend/services/auth_service.dart';
+import 'package:student_frontend/services/student_exam_service.dart';
+import 'package:student_frontend/widgets/dashboard/appbar.dart';
+
+class MockTestSection extends StatefulWidget {
+  const MockTestSection({super.key});
+
+  @override
+  State<MockTestSection> createState() => _MockTestSectionState();
+}
+
+class _MockTestSectionState extends State<MockTestSection> {
+  final StudentExamService _examService = StudentExamService();
+  final AuthService _authService = AuthService();
+
+  bool _isLoggedIn = false;
+  bool _isLoading = true;
+  List<StudentExamModel> _exams = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _checkAuthAndFetchExams();
+    CustomAppBar.authNotifier.addListener(_onAuthChanged);
+  }
+
+  @override
+  void dispose() {
+    CustomAppBar.authNotifier.removeListener(_onAuthChanged);
+    super.dispose();
+  }
+
+  void _onAuthChanged() {
+    if (mounted) {
+      _checkAuthAndFetchExams();
+    }
+  }
+
+  Future<void> _checkAuthAndFetchExams() async {
+    setState(() {
+      _isLoading = true;
+    });
+
+    final bool loggedIn = await _authService.isLoggedIn();
+    if (!mounted) return;
+
+    setState(() {
+      _isLoggedIn = loggedIn;
+    });
+
+    if (loggedIn) {
+      try {
+        final List<StudentExamModel> apiExams =
+            await _examService.getAvailableExams();
+        if (!mounted) return;
+
+        setState(() {
+          _exams = apiExams.isNotEmpty ? apiExams : _getFallbackMockExams();
+          _isLoading = false;
+        });
+      } catch (e) {
+        if (!mounted) return;
+        debugPrint("Error loading student exams from API: $e");
+        setState(() {
+          // Fall back to structured preview mock tests
+          _exams = _getFallbackMockExams();
+          _isLoading = false;
+        });
+      }
+    } else {
+      // Guest mode: display official flagship entrance exam simulations
+      setState(() {
+        _exams = _getFallbackMockExams();
+        _isLoading = false;
+      });
+    }
+  }
+
+  /// High-yield preview entrance mock tests representing actual examination patterns
+  List<StudentExamModel> _getFallbackMockExams() {
+    return const [
+      StudentExamModel(
+        id: 'aiapget-grand-mock-1',
+        title: 'AIAPGET (Homeopathy) All-India Grand Mock',
+        marksPerQuestion: 4.0,
+        negativeMark: 1.0,
+        durationMinutes: 120,
+        totalQuestions: 120,
+        totalMarks: 480,
+        status: 'Not Started',
+      ),
+      StudentExamModel(
+        id: 'neet-pg-full-simulation-1',
+        title: 'NEET PG Full-Length Medical Simulation',
+        marksPerQuestion: 4.0,
+        negativeMark: 1.0,
+        durationMinutes: 180,
+        totalQuestions: 200,
+        totalMarks: 800,
+        status: 'Not Started',
+      ),
+      StudentExamModel(
+        id: 'upsc-mo-comprehensive-1',
+        title: 'UPSC & State PSC (MO) Comprehensive Test',
+        marksPerQuestion: 2.0,
+        negativeMark: 0.66,
+        durationMinutes: 120,
+        totalQuestions: 150,
+        totalMarks: 300,
+        status: 'Not Started',
+      ),
+    ];
+  }
+
+  /// Handles starting an exam for authenticated students
+  Future<void> _handleStartExam(StudentExamModel exam) async {
+    if (!_isLoggedIn) {
+      SignupScreen.show(context);
+      return;
+    }
+
+    if (exam.isAttempted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'This exam has already been completed and cannot be re-attempted.',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    // Show modal loading indicator
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => const Center(
+        child: CircularProgressIndicator(color: AppColors.primary),
+      ),
+    );
+
+    try {
+      final ActiveExamModel activeExam =
+          await _examService.startExam(exam.id);
+
+      if (!mounted) return;
+      Navigator.of(context).pop(); // Close loading dialog
+
+      // Navigate to existing ActiveExamScreen
+      Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (context) => ActiveExamScreen(activeExam: activeExam),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      Navigator.of(context).pop(); // Close loading dialog
+
+      final String err = e.toString().replaceAll('Exception: ', '').trim();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            err.isNotEmpty
+                ? err
+                : 'Unable to start exam session. Please try again.',
+          ),
+          backgroundColor: const Color(0xFF5F0515),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  void _navigateToAllMockTests() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const StudentMockTestScreen()),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final double width = constraints.maxWidth;
+        final bool isMobile = width < 640;
+
+        int columns = 3;
+        if (width < 640) {
+          columns = 1;
+        } else if (width < 1080) {
+          columns = 2;
+        }
+
+        return Container(
+          width: double.infinity,
+          color: Colors.white,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // =============================================================
+              // 1. SECTION HEADER
+              // =============================================================
+              _buildSectionHeader(isMobile),
+              const SizedBox(height: 32),
+
+              // =============================================================
+              // 2. MOCK TESTS GRID OR LOADING
+              // =============================================================
+              if (_isLoading)
+                const Center(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 60),
+                    child: CircularProgressIndicator(color: AppColors.primary),
+                  ),
+                )
+              else if (_exams.isEmpty)
+                Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 40),
+                    child: Text(
+                      'No mock tests available at the moment.',
+                      style: GoogleFonts.inter(
+                        fontSize: 15,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ),
+                )
+              else
+                GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: _exams.length.clamp(0, 6),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: columns,
+                    crossAxisSpacing: 24,
+                    mainAxisSpacing: 24,
+                    mainAxisExtent: isMobile ? 380 : 360,
+                  ),
+                  itemBuilder: (context, index) {
+                    final exam = _exams[index];
+                    return _MockTestCard(
+                      exam: exam,
+                      isLoggedIn: _isLoggedIn,
+                      onStartExam: () => _handleStartExam(exam),
+                      onAuthRequired: () => SignupScreen.show(context),
+                      onLoginRequired: () => LoginScreen.show(context),
+                    );
+                  },
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildSectionHeader(bool isMobile) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Top Badge Chip
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          decoration: BoxDecoration(
+            color: AppColors.primaryLight,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppColors.primaryBorder),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: const [
+              Icon(Icons.circle, size: 8, color: AppColors.primary),
+              SizedBox(width: 8),
+              Text(
+                'MOCK TESTS',
+                style: TextStyle(
+                  color: AppColors.primaryDark,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
+                  letterSpacing: 1.0,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // Heading + "View All" Action
+        if (isMobile) ...[
+          Text(
+            "Test Your Preparation",
+            style: GoogleFonts.inter(
+              fontSize: 26,
+              fontWeight: FontWeight.w800,
+              color: AppColors.textPrimary,
+              height: 1.2,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            "Attempt realistic medical entrance mock tests and measure your preparation with confidence.",
+            style: GoogleFonts.inter(
+              fontSize: 14,
+              color: AppColors.textSecondary,
+              height: 1.5,
+            ),
+          ),
+          const SizedBox(height: 14),
+          OutlinedButton.icon(
+            onPressed: _navigateToAllMockTests,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.primary,
+              side: const BorderSide(color: AppColors.border),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(30),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            ),
+            label: const Text('View All Mock Tests'),
+            icon: const Icon(Icons.arrow_forward_rounded, size: 16),
+            iconAlignment: IconAlignment.end,
+          ),
+        ] else ...[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      "Test Your Preparation",
+                      style: GoogleFonts.inter(
+                        fontSize: 34,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textPrimary,
+                        letterSpacing: -0.5,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      "Attempt realistic medical entrance mock tests and measure your preparation with confidence.",
+                      style: GoogleFonts.inter(
+                        fontSize: 15,
+                        color: AppColors.textSecondary,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 20),
+              OutlinedButton.icon(
+                onPressed: _navigateToAllMockTests,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.primary,
+                  side: const BorderSide(color: AppColors.border),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(30),
+                  ),
+                ),
+                label: const Text(
+                  'View All Mock Tests →',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Premium Medical Entrance Mock Test Card
+// -----------------------------------------------------------------------------
+class _MockTestCard extends StatefulWidget {
+  final StudentExamModel exam;
+  final bool isLoggedIn;
+  final VoidCallback onStartExam;
+  final VoidCallback onAuthRequired;
+  final VoidCallback onLoginRequired;
+
+  const _MockTestCard({
+    required this.exam,
+    required this.isLoggedIn,
+    required this.onStartExam,
+    required this.onAuthRequired,
+    required this.onLoginRequired,
+  });
+
+  @override
+  State<_MockTestCard> createState() => _MockTestCardState();
+}
+
+class _MockTestCardState extends State<_MockTestCard> {
+  bool _isHovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final exam = widget.exam;
+    final bool isCompleted = exam.isAttempted;
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _isHovered = true),
+      onExit: (_) => setState(() => _isHovered = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: _isHovered ? AppColors.primary : AppColors.border,
+            width: _isHovered ? 1.5 : 1.0,
+          ),
+          boxShadow: _isHovered ? AppColors.hoverShadow : AppColors.softShadow,
+        ),
+        padding: const EdgeInsets.all(22),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // 1. Top Badges Row: Exam Pattern Tag & Status
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: AppColors.primaryLight,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: AppColors.primaryBorder),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: const [
+                      Icon(Icons.quiz_rounded,
+                          size: 14, color: AppColors.primary),
+                      SizedBox(width: 5),
+                      Text(
+                        'FULL SIMULATION',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.primaryDark,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (widget.isLoggedIn && isCompleted)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFDCFCE7),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: const Text(
+                      'COMPLETED',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFF15803D),
+                      ),
+                    ),
+                  )
+                else
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: const Text(
+                      'TIMED EXAM',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF64748B),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 14),
+
+            // 2. Exam Title
+            Text(
+              exam.title.isNotEmpty ? exam.title : 'Grand Mock Test',
+              style: GoogleFonts.inter(
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+                color: AppColors.textPrimary,
+                height: 1.25,
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 6),
+
+            // 3. Short Description
+            Text(
+              'Full-length examination simulation designed to evaluate your national entrance rank.',
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                color: AppColors.textSecondary,
+                height: 1.4,
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 14),
+
+            // 4. Metric Stats Box (200 Questions, 800 Marks, 180 Mins, Marking)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _buildMetricItem(
+                      icon: Icons.help_outline_rounded,
+                      label: 'Questions',
+                      value: '${exam.totalQuestions}',
+                    ),
+                  ),
+                  Container(width: 1, height: 28, color: const Color(0xFFCBD5E1)),
+                  Expanded(
+                    child: _buildMetricItem(
+                      icon: Icons.emoji_events_outlined,
+                      label: 'Marks',
+                      value: '${exam.totalMarks}',
+                    ),
+                  ),
+                  Container(width: 1, height: 28, color: const Color(0xFFCBD5E1)),
+                  Expanded(
+                    child: _buildMetricItem(
+                      icon: Icons.timer_outlined,
+                      label: 'Duration',
+                      value: '${exam.durationMinutes}m',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            const Spacer(),
+
+            // 5. Access Control & CTA Button
+            if (!widget.isLoggedIn) ...[
+              // Logged-out access state
+              Row(
+                children: const [
+                  Icon(Icons.lock_outline_rounded,
+                      size: 13, color: Color(0xFF64748B)),
+                  SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Registration required to attend the mock test.',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFF64748B),
+                        fontWeight: FontWeight.w500,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                height: 44,
+                child: ElevatedButton.icon(
+                  onPressed: widget.onAuthRequired,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF5F0515), // Deep Wine
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
+                  label: Text(
+                    'Sign Up to Attend',
+                    style: GoogleFonts.inter(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
+            ] else ...[
+              // Logged-in student action
+              SizedBox(
+                width: double.infinity,
+                height: 44,
+                child: ElevatedButton.icon(
+                  onPressed: widget.onStartExam,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: isCompleted
+                        ? const Color(0xFFF1F5F9)
+                        : AppColors.primary,
+                    foregroundColor: isCompleted
+                        ? const Color(0xFF334155)
+                        : Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: Icon(
+                    isCompleted
+                        ? Icons.check_circle_outline_rounded
+                        : Icons.play_circle_fill_rounded,
+                    size: 16,
+                  ),
+                  label: Text(
+                    isCompleted ? 'Attempted' : 'Start Mock Test',
+                    style: GoogleFonts.inter(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMetricItem({
+    required IconData icon,
+    required String label,
+    required String value,
+  }) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 13, color: AppColors.primary),
+            const SizedBox(width: 4),
+            Text(
+              value,
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF0F172A),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          style: GoogleFonts.inter(
+            fontSize: 10,
+            color: const Color(0xFF64748B),
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ],
+    );
+  }
+}

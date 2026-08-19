@@ -39,6 +39,8 @@ export 'package:student_frontend/widgets/dashboard/appbar.dart';
 export 'package:student_frontend/widgets/dashboard/categories/category_section.dart';
 export 'package:student_frontend/widgets/hero_section.dart';
 export 'package:student_frontend/widgets/demo_video/demo_video.dart';
+export 'package:student_frontend/widgets/dashboard/mock_test/mock_test_section.dart';
+export 'package:student_frontend/widgets/dashboard/footer/app_footer.dart';
 export 'package:student_frontend/widgets/common_widgetts.dart/appfonts.dart';
 
 // provider

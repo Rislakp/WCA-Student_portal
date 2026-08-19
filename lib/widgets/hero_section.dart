@@ -12,115 +12,153 @@ class HeroSection extends StatelessWidget {
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
           children: [
-            // Top Badge
+            // 1. Top Badge
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
               decoration: BoxDecoration(
                 color: AppColors.primaryLight,
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(color: AppColors.primaryBorder),
               ),
-              child: Text(
-                "India's #1 Medical Education Platform",
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.stars_rounded,
+                    size: 16,
+                    color: AppColors.primary,
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    "INDIA'S #1 MEDICAL ENTRANCE ACADEMY",
+                    style: GoogleFonts.inter(
+                      color: AppColors.primaryDark,
+                      fontWeight: FontWeight.w700,
+                      fontSize: isCompact ? 11 : 12,
+                      letterSpacing: 0.8,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 20),
+
+            // 2. Main Heading (Fixed typography, line-height & crisp left alignment)
+            RichText(
+              textAlign: TextAlign.left,
+              text: TextSpan(
                 style: GoogleFonts.inter(
-                  color: AppColors.primaryDark,
-                  fontWeight: FontWeight.w600,
-                  fontSize: isCompact ? 12 : 13,
+                  fontSize: isCompact ? 32 : (width < 800 ? 40 : 48),
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.textPrimary,
+                  height: 1.15,
+                  letterSpacing: -0.8,
                 ),
+                children: const [
+                  TextSpan(text: "Master Medicine.\n"),
+                  TextSpan(
+                    text: "Clear Every Exam.",
+                    style: TextStyle(
+                      color: AppColors.primary,
+                    ),
+                  ),
+                ],
               ),
             ),
 
-            SizedBox(height: isCompact ? 16 : 24),
+            const SizedBox(height: 18),
 
-            // Hero Main Titles with responsive font sizes
+            // 3. Subtitle Description (High readability, perfect left alignment)
             Text(
-              "Master Medicine.",
+              "Live classes, timed grand mock test series and personal mentorship from India's top medical faculty — for AIAPGET, NEET PG, NTET, Exit Exam, UPSC and State PSC aspirants.",
               style: GoogleFonts.inter(
-                fontSize: isCompact ? 30 : (width < 800 ? 40 : 48),
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
-                height: 1.15,
+                fontSize: isCompact ? 14 : 15,
+                fontWeight: FontWeight.w400,
+                color: const Color(0xFF475569), // Slate 600
+                height: 1.6,
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              "Clear Every Exam.",
-              style: GoogleFonts.inter(
-                fontSize: isCompact ? 32 : (width < 800 ? 44 : 56),
-                fontWeight: FontWeight.w800,
-                color: AppColors.primaryDark,
-                letterSpacing: -0.5,
-                height: 1.12,
-              ),
+              textAlign: TextAlign.left,
             ),
 
-            SizedBox(height: isCompact ? 14 : 20),
+            const SizedBox(height: 28),
 
-            // Subtitle Description
-            Text(
-              "Live classes, mock tests and personal mentorship from India's top medical faculty — for AIAPGET, NHM/NAAM, PG, Clinical Sessions, NTET, Exit Exam, UPSC and PSC aspirants.",
-              style: GoogleFonts.inter(
-                fontSize: isCompact ? 14 : 16,
-                fontWeight: FontWeight.w500,
-                color: AppColors.textSecondary,
-                height: 1.5,
-              ),
-            ),
-
-            SizedBox(height: isCompact ? 20 : 28),
-
-            // Search bar
-           // const SearchBarWidget(),
-
-            //SizedBox(height: isCompact ? 18 : 24),
-
-            // Action buttons (wrap)
+            // 4. Action Buttons
             const ActionButtons(),
 
-            SizedBox(height: isCompact ? 18 : 24),
+            const SizedBox(height: 28),
 
-            // Learners Trust Banner
-            Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: const [
-                    CircleAvatar(
-                      radius: 14,
-                      backgroundColor: AppColors.primaryLight,
-                      child: Icon(Icons.person, size: 14, color: AppColors.primary),
-                    ),
-                    SizedBox(width: 4),
-                    CircleAvatar(
-                      radius: 14,
-                      backgroundColor: AppColors.primaryLight,
-                      child: Icon(Icons.person, size: 14, color: AppColors.primaryDark),
-                    ),
-                    SizedBox(width: 4),
-                    CircleAvatar(
-                      radius: 14,
-                      backgroundColor: AppColors.primary,
-                      child: Icon(Icons.star, size: 13, color: Colors.white),
-                    ),
-                  ],
-                ),
-                Text(
-                  "1,20,000+ medical aspirants enrolled",
-                  style: GoogleFonts.inter(
-                    fontWeight: FontWeight.w600,
-                    fontSize: isCompact ? 13 : 14,
-                    color: AppColors.textPrimary,
+            // 5. Learners Trust & Social Proof Indicator at bottom baseline
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: Wrap(
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                runSpacing: 8,
+                children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _buildAvatarBadge(Icons.person, AppColors.primaryLight, AppColors.primary),
+                      _buildAvatarBadge(Icons.school, const Color(0xFFFAEBED), const Color(0xFF5F0515)),
+                      _buildAvatarBadge(Icons.star, AppColors.primaryLight, AppColors.primaryDark),
+                    ],
                   ),
-                ),
-              ],
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.star_rounded, size: 18, color: Color(0xFFFFB300)),
+                      const SizedBox(width: 4),
+                      Text(
+                        "4.9/5 Rating",
+                        style: GoogleFonts.inter(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13,
+                          color: AppColors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(width: 4, height: 4, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF94A3B8))),
+                      const SizedBox(width: 8),
+                      Text(
+                        "1,20,000+ Enrolled Aspirants",
+                        style: GoogleFonts.inter(
+                          fontWeight: FontWeight.w500,
+                          fontSize: 13,
+                          color: const Color(0xFF64748B),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ],
         );
       },
+    );
+  }
+
+  Widget _buildAvatarBadge(IconData icon, Color bgColor, Color iconColor) {
+    return Container(
+      margin: const EdgeInsets.only(right: 4),
+      width: 26,
+      height: 26,
+      decoration: BoxDecoration(
+        color: bgColor,
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white, width: 1.5),
+      ),
+      child: Center(
+        child: Icon(icon, size: 14, color: iconColor),
+      ),
     );
   }
 }

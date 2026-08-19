@@ -12,6 +12,8 @@ class FacultySection extends StatelessWidget {
             final double width = constraints.maxWidth;
             final bool isMobile = width < 640;
 
+            final displayFaculties = facultyProvider.faculties.take(8).toList();
+
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -23,9 +25,9 @@ class FacultySection extends StatelessWidget {
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(color: AppColors.primaryBorder),
                   ),
-                  child: Row(
+                  child: const Row(
                     mainAxisSize: MainAxisSize.min,
-                    children: const [
+                    children: [
                       Icon(Icons.circle, size: 8, color: AppColors.primary),
                       SizedBox(width: 8),
                       Text(
@@ -54,14 +56,19 @@ class FacultySection extends StatelessWidget {
                   ),
                   const SizedBox(height: 14),
                   OutlinedButton.icon(
-                    onPressed: () {},
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const FacultyScreen()),
+                      );
+                    },
                     style: OutlinedButton.styleFrom(
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
                       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
                       side: const BorderSide(color: AppColors.border),
                       foregroundColor: AppColors.primary,
                     ),
-                    label: const Text('Meet all faculty'),
+                    label: const Text('Meet all faculty (34)'),
                     icon: const Icon(Icons.arrow_forward_rounded, size: 16),
                     iconAlignment: IconAlignment.end,
                   ),
@@ -81,14 +88,19 @@ class FacultySection extends StatelessWidget {
                         ),
                       ),
                       OutlinedButton.icon(
-                        onPressed: () {},
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(builder: (_) => const FacultyScreen()),
+                          );
+                        },
                         style: OutlinedButton.styleFrom(
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
                           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
                           side: const BorderSide(color: AppColors.border),
                           foregroundColor: AppColors.primary,
                         ),
-                        label: const Text('Meet all faculty'),
+                        label: const Text('Meet all faculty (34)'),
                         icon: const Icon(Icons.arrow_forward_rounded, size: 18),
                         iconAlignment: IconAlignment.end,
                       ),
@@ -101,7 +113,7 @@ class FacultySection extends StatelessWidget {
                   const Center(
                     child: Padding(
                       padding: EdgeInsets.symmetric(vertical: 60),
-                      child: CircularProgressIndicator(),
+                      child: CircularProgressIndicator(color: AppColors.primary),
                     ),
                   )
                 else if (facultyProvider.error != null)
@@ -138,19 +150,53 @@ class FacultySection extends StatelessWidget {
                       crossAxisCount = 3;
                     }
 
-                    return GridView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      itemCount: facultyProvider.faculties.length,
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: crossAxisCount,
-                        crossAxisSpacing: 20,
-                        mainAxisSpacing: 20,
-                        childAspectRatio: isMobile ? 1.05 : 0.74,
-                      ),
-                      itemBuilder: (context, index) {
-                        return FacultyCard(faculty: facultyProvider.faculties[index]);
-                      },
+                    return Column(
+                      children: [
+                        GridView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: displayFaculties.length,
+                          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: crossAxisCount,
+                            crossAxisSpacing: 20,
+                            mainAxisSpacing: 20,
+                            mainAxisExtent: 310,
+                          ),
+                          itemBuilder: (context, index) {
+                            return FacultyCard(faculty: displayFaculties[index]);
+                          },
+                        ),
+                        if (facultyProvider.faculties.length > 8) ...[
+                          const SizedBox(height: 28),
+                          Center(
+                            child: ElevatedButton.icon(
+                              onPressed: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(builder: (_) => const FacultyScreen()),
+                                );
+                              },
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF5F0515), // Deep Wine
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(30),
+                                ),
+                                elevation: 2,
+                              ),
+                              icon: const Icon(Icons.group_rounded, size: 18),
+                              label: Text(
+                                "View All ${facultyProvider.faculties.length} Faculty Members",
+                                style: GoogleFonts.inter(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 14,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
                     );
                   }(),
               ],

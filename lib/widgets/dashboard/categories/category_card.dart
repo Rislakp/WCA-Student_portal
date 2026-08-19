@@ -4,18 +4,6 @@ import 'package:provider/provider.dart';
 import 'package:student_frontend/core/theme/app_colors.dart';
 import 'category_model.dart';
 import 'category_provider.dart';
-import 'screens/aiapget_screen.dart';
-import 'screens/neet_pg_screen.dart';
-import 'screens/ntet_screen.dart';
-import 'screens/exit_exam_screen.dart';
-import 'screens/upsc_psc_screen.dart';
-import 'screens/materia_medica_screen.dart';
-import 'screens/organon_screen.dart';
-import 'screens/repertory_screen.dart';
-import 'screens/clinical_screen.dart';
-import 'screens/pathology_screen.dart';
-import 'screens/research_methodology_screen.dart';
-import 'screens/mcq_test_series_screen.dart';
 
 class CategoryCard extends StatelessWidget {
   final CategoryModel category;
@@ -64,56 +52,56 @@ class CategoryCard extends StatelessWidget {
                 child: InkWell(
                   borderRadius: BorderRadius.circular(18),
                   onTap: () {
-                    provider.selectCategory(category.id);
+                    // provider.selectCategory(category.id);
 
-                    Widget screen;
-                    switch (category.id) {
-                      case 0:
-                        screen = const AIAPGETScreen();
-                        break;
-                      case 1:
-                        screen = const NeetPGScreen();
-                        break;
-                      case 2:
-                        screen = const NTETScreen();
-                        break;
-                      case 3:
-                        screen = const ExitExamScreen();
-                        break;
-                      case 4:
-                        screen = const UPSCPSCScreen();
-                        break;
-                      case 5:
-                        screen = const MateriaMedicaScreen();
-                        break;
-                      case 6:
-                        screen = const OrganonScreen();
-                        break;
-                      case 7:
-                        screen = const RepertoryScreen();
-                        break;
-                      case 8:
-                        screen = const ClinicalScreen();
-                        break;
-                      case 9:
-                        screen = const PathologyScreen();
-                        break;
-                      case 10:
-                        screen = const ResearchMethodologyScreen();
-                        break;
-                      case 11:
-                        screen = const MCQTestSeriesScreen();
-                        break;
-                      default:
-                        screen = const Scaffold(
-                          body: Center(child: Text("Coming Soon")),
-                        );
-                    }
+                    // Widget screen;
+                    // switch (category.id) {
+                    //   case 0:
+                    //     screen = const AIAPGETScreen();
+                    //     break;
+                    //   case 1:
+                    //     screen = const NeetPGScreen();
+                    //     break;
+                    //   case 2:
+                    //     screen = const NTETScreen();
+                    //     break;
+                    //   case 3:
+                    //     screen = const ExitExamScreen();
+                    //     break;
+                    //   case 4:
+                    //     screen = const UPSCPSCScreen();
+                    //     break;
+                    //   case 5:
+                    //     screen = const MateriaMedicaScreen();
+                    //     break;
+                    //   case 6:
+                    //     screen = const OrganonScreen();
+                    //     break;
+                    //   case 7:
+                    //     screen = const RepertoryScreen();
+                    //     break;
+                    //   case 8:
+                    //     screen = const ClinicalScreen();
+                    //     break;
+                    //   case 9:
+                    //     screen = const PathologyScreen();
+                    //     break;
+                    //   case 10:
+                    //     screen = const ResearchMethodologyScreen();
+                    //     break;
+                    //   case 11:
+                    //     screen = const MCQTestSeriesScreen();
+                    //     break;
+                    //   default:
+                    //     screen = const Scaffold(
+                    //       body: Center(child: Text("Coming Soon")),
+                    //     );
+                    // }
 
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => screen),
-                    );
+                    // Navigator.push(
+                    //   context,
+                    //   MaterialPageRoute(builder: (_) => screen),
+                    // );
                   },
                   child: Padding(
                     padding: const EdgeInsets.all(18),

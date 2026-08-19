@@ -14,7 +14,7 @@ class PricingCard extends StatelessWidget {
       alignment: Alignment.topCenter,
       children: [
         Container(
-          width: 370,
+          width: double.infinity,
           margin: const EdgeInsets.only(top: 15),
           padding: const EdgeInsets.all(28),
           decoration: BoxDecoration(

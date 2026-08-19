@@ -4,6 +4,8 @@ import 'package:student_frontend/auth/login_screen.dart';
 import 'package:student_frontend/auth/sign_up_screen.dart';
 import 'package:student_frontend/core/theme/app_colors.dart';
 import 'package:student_frontend/models/auth_model.dart';
+import 'package:student_frontend/pages/courses/courses_screen.dart';
+import 'package:student_frontend/pages/faculty/faculty.dart';
 import 'package:student_frontend/pages/mock_test/mock_test.dart';
 import 'package:student_frontend/responsive/extensions.dart';
 import 'package:student_frontend/services/auth_service.dart';
@@ -113,6 +115,8 @@ class _CustomAppBarState extends State<CustomAppBar> {
           _buildLogoSection(),
           const Spacer(),
           const _NavMenuItem(title: "Mock Tests", page: MockTest()),
+          const _NavMenuItem(title: "Courses", page: CoursesScreen()),
+          const _NavMenuItem(title: "Faculty", page: FacultyScreen()),
         ],
       ),
       actions: [
@@ -149,6 +153,10 @@ class _CustomAppBarState extends State<CustomAppBar> {
                   mainAxisSize: MainAxisSize.min,
                   children: const [
                     _NavMenuItem(title: "Mock Tests", page: MockTest()),
+                    SizedBox(width: 8),
+                    _NavMenuItem(title: "Courses", page: CoursesScreen()),
+                    SizedBox(width: 8),
+                    _NavMenuItem(title: "Faculty", page: FacultyScreen()),
                   ],
                 ),
               ),

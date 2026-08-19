@@ -64,7 +64,7 @@ class JourneySection extends StatelessWidget {
                     crossAxisCount: crossAxisCount,
                     crossAxisSpacing: 20,
                     mainAxisSpacing: 20,
-                    childAspectRatio: isMobile ? 1.4 : 0.88,
+                    mainAxisExtent: isMobile ? (width < 380 ? 250 : 220) : (width < 1080 ? 240 : 250),
                   ),
                   itemBuilder: (_, index) {
                     return JourneyCard(step: provider.steps[index]);

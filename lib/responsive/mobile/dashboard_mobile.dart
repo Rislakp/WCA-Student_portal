@@ -42,6 +42,12 @@ class DashboardMobile extends StatelessWidget {
             ),
             _drawerTile(
               context,
+              Icons.people_alt_rounded,
+              "Faculty",
+              const FacultyScreen(),
+            ),
+            _drawerTile(
+              context,
               Icons.monetization_on_rounded,
               "Pricing",
               const PricingScreen(),
@@ -69,16 +75,34 @@ class DashboardMobile extends StatelessWidget {
         ),
       ),
       body: SingleChildScrollView(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: const [
-              HeroSection(),
-              SizedBox(height: 28),
-              DemoClassVideo(),
-            ],
-          ),
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: const [
+                  HeroSection(),
+                  SizedBox(height: 32),
+                  DemoClassVideo(),
+                  SizedBox(height: 48),
+                  CategoryScreen(),
+                  SizedBox(height: 48),
+                  MockTestSection(),
+                  SizedBox(height: 48),
+                  FacultySection(),
+                  SizedBox(height: 24),
+                  JourneySection(),
+                  SizedBox(height: 48),
+                  StatsSection(),
+                  SizedBox(height: 40),
+                  PricingSection(),
+                  SizedBox(height: 20),
+                ],
+              ),
+            ),
+            const AppFooter(),
+          ],
         ),
       ),
     );

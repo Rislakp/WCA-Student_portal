@@ -31,7 +31,8 @@ class CourseCard extends StatelessWidget {
                 children: [
                   Text(
                     course.instructor,
-                    style: GoogleFonts.inter(color: AppColors.textMuted, fontSize: 13),
+                    style: GoogleFonts.inter(
+                        color: AppColors.textMuted, fontSize: 13),
                   ),
                   AppSpacing.h4,
                   Text(
@@ -59,6 +60,7 @@ class CourseCard extends StatelessWidget {
     );
   }
 }
+
 
 class _CardImage extends StatelessWidget {
   final Course course;
@@ -107,7 +109,8 @@ class _CardImage extends StatelessWidget {
               child: CircleAvatar(
                 radius: 24,
                 backgroundColor: Colors.white,
-                child: Icon(Icons.play_arrow_rounded, color: AppColors.primary, size: 28),
+                child: Icon(Icons.play_arrow_rounded,
+                    color: AppColors.primary, size: 28),
               ),
             ),
         ],
@@ -155,14 +158,16 @@ class _CardStats extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        const Icon(Icons.access_time_rounded, size: 15, color: AppColors.textMuted),
+        const Icon(Icons.access_time_rounded,
+            size: 15, color: AppColors.textMuted),
         const SizedBox(width: 4),
         Text(
           course.duration ?? '',
           style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
         ),
         const SizedBox(width: 12),
-        const Icon(Icons.people_outline_rounded, size: 15, color: AppColors.textMuted),
+        const Icon(Icons.people_outline_rounded,
+            size: 15, color: AppColors.textMuted),
         const SizedBox(width: 4),
         Text(
           course.studentsCount ?? '',
@@ -173,7 +178,10 @@ class _CardStats extends StatelessWidget {
         const SizedBox(width: 2),
         Text(
           '${course.rating ?? 4.8}',
-          style: const TextStyle(color: AppColors.textSecondary, fontSize: 12, fontWeight: FontWeight.bold),
+          style: const TextStyle(
+              color: AppColors.textSecondary,
+              fontSize: 12,
+              fontWeight: FontWeight.bold),
         ),
       ],
     );
@@ -226,7 +234,9 @@ class _CardPriceRow extends StatelessWidget {
             ),
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           ),
-          icon: Icon(enrolled ? Icons.check_rounded : Icons.arrow_forward_rounded, size: 16),
+          icon: Icon(
+              enrolled ? Icons.check_rounded : Icons.arrow_forward_rounded,
+              size: 16),
           label: Text(enrolled ? 'Enrolled' : 'Enroll'),
         ),
       ],

@@ -1,11 +1,8 @@
 import 'dart:async';
-import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:student_frontend/widgets/common_widgetts.dart/app_colour.dart' show AppColors;
-
-
-
+import 'package:student_frontend/core/theme/app_colors.dart';
+import 'package:student_frontend/pages/courses/courses_screen.dart';
 
 class DemoItem {
   final String title;
@@ -39,7 +36,7 @@ class DemoClassVideo extends StatefulWidget {
 class _DemoClassVideoState extends State<DemoClassVideo> {
   final List<DemoItem> _items = const [
     DemoItem(
-      title: 'AIAPGET Crash Course',
+      title: 'AIAPGET Crash Course · Organon Marathon',
       faculty: 'Dr. Aditya Sharma (AIR 3)',
       duration: '1.5 Hours Preview',
       rating: 4.9,
@@ -49,16 +46,16 @@ class _DemoClassVideoState extends State<DemoClassVideo> {
       isLive: true,
     ),
     DemoItem(
-      title: 'Clinical Medicine',
-      faculty: 'Dr. Sanjay Sen',
+      title: 'Clinical Practice of Medicine & Therapeutics',
+      faculty: 'Dr. Sanjay Sen (MD)',
       duration: '2.0 Hours Preview',
       rating: 4.8,
       studentsCount: 980,
       imagePath: 'assets/demo/demo2.jpg',
-      gradientColors: [Color(0xFF5F0515), Color(0xFF45030E)],
+      gradientColors: [Color(0xFF5F0515), Color(0xFF2C070E)],
     ),
     DemoItem(
-      title: 'Organon Masterclass',
+      title: 'Materia Medica High-Yield Drug Pictures',
       faculty: 'Dr. Priya Ramachandran',
       duration: '1.0 Hour Preview',
       rating: 4.9,
@@ -68,7 +65,7 @@ class _DemoClassVideoState extends State<DemoClassVideo> {
       isLive: true,
     ),
     DemoItem(
-      title: 'Materia Medica Revision',
+      title: 'Repertory & Case Analysis Masterclass',
       faculty: 'Dr. Vivek Kumar (MD)',
       duration: '2.5 Hours Preview',
       rating: 4.7,
@@ -77,7 +74,7 @@ class _DemoClassVideoState extends State<DemoClassVideo> {
       gradientColors: [Color(0xFF8D6211), Color(0xFF5F0515)],
     ),
     DemoItem(
-      title: 'Anatomy Foundation',
+      title: 'Anatomy & Physiology Entrance Foundation',
       faculty: 'Dr. Amit Trivedi',
       duration: '1.5 Hours Preview',
       rating: 4.6,
@@ -85,30 +82,20 @@ class _DemoClassVideoState extends State<DemoClassVideo> {
       imagePath: 'assets/demo/demo5.jpg',
       gradientColors: [Color(0xFF5F0515), Color(0xFF750A1C)],
     ),
-    DemoItem(
-      title: 'Repertory Essentials',
-      faculty: 'Dr. Kiran Patel',
-      duration: '1.2 Hours Preview',
-      rating: 4.8,
-      studentsCount: 720,
-      imagePath: 'assets/demo/demo6.jpg',
-      gradientColors: [Color(0xFFBD851E), Color(0xFF750A1C)],
-    ),
   ];
 
   late PageController _pageController;
-  int _virtualIndex = 0;
+  int _currentIndex = 0;
   Timer? _autoPlayTimer;
   bool _isUserInteracting = false;
 
   @override
   void initState() {
     super.initState();
-    // Large start number to support pseudo-infinite backward scrolling
-    _virtualIndex = _items.length * 1000;
+    // Use viewportFraction: 1.0 to ensure only ONE main video card is fully visible
     _pageController = PageController(
-      initialPage: _virtualIndex,
-      viewportFraction: 0.85,
+      initialPage: 0,
+      viewportFraction: 1.0,
     );
     _startTimer();
   }
@@ -117,17 +104,33 @@ class _DemoClassVideoState extends State<DemoClassVideo> {
     _autoPlayTimer?.cancel();
     _autoPlayTimer = Timer.periodic(const Duration(seconds: 6), (timer) {
       if (!mounted || _isUserInteracting) return;
-      if (_pageController.hasClients) {
-        _pageController.nextPage(
-          duration: const Duration(milliseconds: 800),
+      if (_pageController.hasClients && _pageController.page != null) {
+        final int next = (_currentIndex + 1) % _items.length;
+        _pageController.animateToPage(
+          next,
+          duration: const Duration(milliseconds: 500),
           curve: Curves.easeInOutCubic,
         );
       }
     });
   }
 
-  void _resetTimer() {
-    _startTimer();
+  void _nextPage() {
+    final int next = (_currentIndex + 1) % _items.length;
+    _pageController.animateToPage(
+      next,
+      duration: const Duration(milliseconds: 400),
+      curve: Curves.easeInOutCubic,
+    );
+  }
+
+  void _previousPage() {
+    final int prev = (_currentIndex - 1 + _items.length) % _items.length;
+    _pageController.animateToPage(
+      prev,
+      duration: const Duration(milliseconds: 400),
+      curve: Curves.easeInOutCubic,
+    );
   }
 
   @override
@@ -137,152 +140,289 @@ class _DemoClassVideoState extends State<DemoClassVideo> {
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final width = MediaQuery.sizeOf(context).width;
-    final isSmallMobile = width < 480;
-    final isMobile = width < 768;
-    final isTablet = width >= 768 && width < 1200;
-
-    // Responsive configurations for height and viewport coverage
-    double sectionHeight = 580;
-    if (isSmallMobile) {
-      sectionHeight = 510;
-    } else if (isMobile) {
-      sectionHeight = 540;
-    } else if (isTablet) {
-      sectionHeight = 570;
-    }
-
-    return Container(
-      width: double.infinity,
-      color: AppColors.background,
-      padding: EdgeInsets.symmetric(
-        vertical: isMobile ? 24 : 40,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // 1. Title Block
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: isMobile ? 16 : 24),
+  void _showVideoPlayerModal(BuildContext context, DemoItem item) {
+    showDialog(
+      context: context,
+      builder: (context) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 800),
+          child: Container(
+            decoration: BoxDecoration(
+              color: const Color(0xFF0F172A),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: const Color(0xFF334155)),
+            ),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.smart_display_rounded,
-                      color: AppColors.primary,
-                      size: 22,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      "FREE DEMO LECTURES",
-                      style: GoogleFonts.outfit(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.primary,
-                        letterSpacing: 1.5,
+                // Modal Top Bar
+                Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          item.title,
+                          style: GoogleFonts.inter(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  "Featured Demo Classes",
-                  style: GoogleFonts.outfit(
-                    fontSize: isMobile ? 24 : 32,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded,
+                            color: Colors.white70),
+                        onPressed: () => Navigator.pop(context),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  "Watch free demo sessions from our expert faculty before enrolling.",
-                  style: GoogleFonts.outfit(
-                    fontSize: isMobile ? 13 : 15,
-                    color: AppColors.textSecondary,
+
+                // Video Screen Preview Box
+                AspectRatio(
+                  aspectRatio: 16 / 9,
+                  child: Container(
+                    color: Colors.black,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Container(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: item.gradientColors,
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                            ),
+                          ),
+                          child: Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.play_circle_fill_rounded,
+                                  size: 64,
+                                  color: Colors.white,
+                                ),
+                                const SizedBox(height: 12),
+                                Text(
+                                  "Demo Lecture Preview",
+                                  style: GoogleFonts.inter(
+                                    color: Colors.white,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  item.faculty,
+                                  style: GoogleFonts.inter(
+                                    color: Colors.white70,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+                // Modal Footer
+                Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Row(
+                        children: [
+                          const Icon(Icons.timer_outlined,
+                              size: 16, color: Color(0xFFBD851E)),
+                          const SizedBox(width: 6),
+                          Text(
+                            item.duration,
+                            style: GoogleFonts.inter(
+                                color: Colors.white70, fontSize: 13),
+                          ),
+                        ],
+                      ),
+                      ElevatedButton(
+                        onPressed: () {
+                          Navigator.pop(context);
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                                builder: (_) => const CoursesScreen()),
+                          );
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFFBD851E),
+                          foregroundColor: Colors.white,
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10)),
+                        ),
+                        child: const Text("Enroll in Full Course",
+                            style: TextStyle(fontWeight: FontWeight.bold)),
+                      ),
+                    ],
                   ),
                 ),
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final isSmallMobile = width < 480;
+    final isMobile = width < 768;
+    final isTablet = width >= 768 && width < 1024;
+
+    // Generous, safe height to completely prevent any RenderFlex bottom overflow
+    final double cardHeight = isSmallMobile
+        ? 430
+        : isMobile
+            ? 450
+            : isTablet
+                ? 470
+                : 500;
+    return Container(
+      width: double.infinity,
+      color: Colors.white,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // 1. Clean Section Header with Navigation Controls
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: AppColors.primaryLight,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: AppColors.primaryBorder),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: const [
+                        Icon(Icons.play_circle_outline_rounded,
+                            size: 13, color: AppColors.primaryDark),
+                        SizedBox(width: 5),
+                        Text(
+                          "FREE DEMO PREVIEW",
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.primaryDark,
+                            letterSpacing: 0.8,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              // Previous / Next Arrow Controls
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _NavCircleButton(
+                    icon: Icons.chevron_left_rounded,
+                    onTap: _previousPage,
+                  ),
+                  const SizedBox(width: 6),
+                  _NavCircleButton(
+                    icon: Icons.chevron_right_rounded,
+                    onTap: _nextPage,
+                  ),
+                ],
+              ),
+            ],
+          ),
+
           const SizedBox(height: 12),
 
-          // 2. Carousel Slider Viewport
+          // 2. Focused Single-Card PageView (viewportFraction: 1.0)
           SizedBox(
-            height: sectionHeight,
+            height: cardHeight,
             child: Listener(
-              onPointerDown: (_) {
-                setState(() {
-                  _isUserInteracting = true;
-                });
-              },
+              onPointerDown: (_) => setState(() => _isUserInteracting = true),
               onPointerUp: (_) {
-                setState(() {
-                  _isUserInteracting = false;
-                  _resetTimer();
-                });
+                setState(() => _isUserInteracting = false);
+                _startTimer();
               },
               child: PageView.builder(
                 controller: _pageController,
+                itemCount: _items.length,
                 onPageChanged: (index) {
                   setState(() {
-                    _virtualIndex = index;
+                    _currentIndex = index;
                   });
                 },
                 itemBuilder: (context, index) {
-                  final itemIndex = index % _items.length;
-                  final item = _items[itemIndex];
-
-                  return AnimatedBuilder(
-                    animation: _pageController,
-                    builder: (context, child) {
-                      double value = 1.0;
-                      if (_pageController.position.haveDimensions) {
-                        value = _pageController.page! - index;
-                        value = (1 - (value.abs() * 0.08)).clamp(0.0, 1.0);
-                      } else {
-                        if (index != _virtualIndex) {
-                          value = 0.92;
-                        }
-                      }
-                      return Center(
-                        child: Transform.scale(
-                          scale: value,
-                          child: Opacity(
-                            opacity: value.clamp(0.5, 1.0),
-                            child: child,
-                          ),
-                        ),
+                  final item = _items[index];
+                  return _SingleDemoCard(
+                    item: item,
+                    onPlay: () => _showVideoPlayerModal(context, item),
+                    onViewCourse: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                            builder: (_) => const CoursesScreen()),
                       );
                     },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-                      child: _CarouselCard(item: item),
-                    ),
                   );
                 },
               ),
             ),
           ),
-          const SizedBox(height: 16),
 
-          // 3. Staggered Animated Page Indicators
+          const SizedBox(height: 12),
+
+          // 3. Compact Bottom Carousel Indicator Dots
           Center(
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: List.generate(_items.length, (index) {
-                final isSelected = (_virtualIndex % _items.length) == index;
-                return AnimatedContainer(
-                  duration: const Duration(milliseconds: 300),
-                  margin: const EdgeInsets.symmetric(horizontal: 3),
-                  height: 6,
-                  width: isSelected ? 20 : 6,
-                  decoration: BoxDecoration(
-                    color: isSelected ? AppColors.primary : AppColors.border,
-                    borderRadius: BorderRadius.circular(100),
+                final isSelected = _currentIndex == index;
+                return GestureDetector(
+                  onTap: () {
+                    _pageController.animateToPage(
+                      index,
+                      duration: const Duration(milliseconds: 350),
+                      curve: Curves.easeInOutCubic,
+                    );
+                  },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 250),
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    height: 5,
+                    width: isSelected ? 22 : 6,
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? AppColors.primary
+                          : const Color(0xFFCBD5E1),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
                 );
               }),
@@ -294,499 +434,414 @@ class _DemoClassVideoState extends State<DemoClassVideo> {
   }
 }
 
-class _CarouselCard extends StatefulWidget {
-  final DemoItem item;
+// -----------------------------------------------------------------------------
+// Helper: Compact Circular Navigation Arrow Button
+// -----------------------------------------------------------------------------
+class _NavCircleButton extends StatefulWidget {
+  final IconData icon;
+  final VoidCallback onTap;
 
-  const _CarouselCard({required this.item});
+  const _NavCircleButton({required this.icon, required this.onTap});
 
   @override
-  State<_CarouselCard> createState() => _CarouselCardState();
+  State<_NavCircleButton> createState() => _NavCircleButtonState();
 }
 
-class _CarouselCardState extends State<_CarouselCard> {
+class _NavCircleButtonState extends State<_NavCircleButton> {
   bool _isHovered = false;
 
   @override
   Widget build(BuildContext context) {
     return MouseRegion(
+      cursor: SystemMouseCursors.click,
       onEnter: (_) => setState(() => _isHovered = true),
       onExit: (_) => setState(() => _isHovered = false),
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 150),
+          width: 32,
+          height: 32,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: _isHovered ? AppColors.primary : Colors.white,
+            border: Border.all(
+              color: _isHovered ? AppColors.primary : AppColors.border,
+            ),
+            boxShadow: AppColors.softShadow,
+          ),
+          child: Icon(
+            widget.icon,
+            size: 18,
+            color: _isHovered ? Colors.white : AppColors.textPrimary,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Card: Single Featured Video Preview Card
+// -----------------------------------------------------------------------------
+class _SingleDemoCard extends StatefulWidget {
+  final DemoItem item;
+  final VoidCallback onPlay;
+  final VoidCallback onViewCourse;
+
+  const _SingleDemoCard({
+    required this.item,
+    required this.onPlay,
+    required this.onViewCourse,
+  });
+
+  @override
+  State<_SingleDemoCard> createState() => _SingleDemoCardState();
+}
+
+class _SingleDemoCardState extends State<_SingleDemoCard> {
+  bool _isHovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+
+    return MouseRegion(
       cursor: SystemMouseCursors.click,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOutCubic,
-        transform: Matrix4.translationValues(0.0, _isHovered ? -8.0 : 0.0, 0.0),
+      onEnter: (_) => setState(() => _isHovered = true),
+      onExit: (_) => setState(() => _isHovered = false),
+      child: Container(
         decoration: BoxDecoration(
           color: Colors.white,
-          borderRadius: BorderRadius.circular(24),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: _isHovered ? 0.12 : 0.05),
-              blurRadius: _isHovered ? 30 : 15,
-              offset: Offset(0, _isHovered ? 12 : 6),
-            ),
-          ],
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: _isHovered ? AppColors.primary : AppColors.border,
+            width: _isHovered ? 1.5 : 1.3,
+          ),
+          boxShadow: _isHovered ? AppColors.hoverShadow : AppColors.softShadow,
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: BorderRadius.circular(20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
             children: [
-              // A. Netflix/Udemy Style Video Preview Area
-              AspectRatio(
-                aspectRatio: 16 / 9,
-                child: ClipRRect(
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(24),
-                    topRight: Radius.circular(24),
-                  ),
-                  child: Stack(
-                    children: [
-                      // Video Thumbnail with hover zoom animation
-                      Positioned.fill(
-                        child: AnimatedScale(
-                          scale: _isHovered ? 1.05 : 1.0,
-                          duration: const Duration(milliseconds: 300),
-                          curve: Curves.easeOutCubic,
-                          child: Image.asset(
-                            widget.item.imagePath,
-                            fit: BoxFit.cover,
-                            errorBuilder: (context, error, stackTrace) {
-                              return Container(
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    colors: widget.item.gradientColors,
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
-                                  ),
-                                ),
-                                child: Center(
-                                  child: Icon(
-                                    Icons.spa_outlined,
-                                    size: 56,
-                                    color: Colors.white.withValues(alpha: 0.3),
-                                  ),
-                                ),
-                              );
-                            },
+              // A. Video Thumbnail Area (Bounded AspectRatio with max height to avoid squeezing body)
+// A. Fixed Video Thumbnail Area
+              SizedBox(
+                width: double.infinity,
+                height: 240,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    // Gradient Backdrop
+                    Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: item.gradientColors,
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                      ),
+                      child: Center(
+                        child: Icon(
+                          Icons.school_rounded,
+                          size: 48,
+                          color: Colors.white.withValues(alpha: 0.15),
+                        ),
+                      ),
+                    ),
+
+                    // Dark Overlay
+                    Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            Colors.black.withValues(alpha: 0.2),
+                            Colors.transparent,
+                            Colors.black.withValues(alpha: 0.7),
+                          ],
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                        ),
+                      ),
+                    ),
+
+                    // Preview Badge
+                    Positioned(
+                      top: 12,
+                      left: 12,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.6),
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: Colors.white24),
+                        ),
+                        child: Text(
+                          "FREE PREVIEW",
+                          style: GoogleFonts.inter(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                            letterSpacing: 0.5,
                           ),
                         ),
                       ),
+                    ),
 
-                      // Dark cinematic gradient overlay
-                      Positioned.fill(
-                        child: Container(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [
-                                Colors.black.withValues(alpha: 0.4),
-                                Colors.transparent,
-                                Colors.black.withValues(alpha: 0.7),
-                              ],
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                            ),
-                          ),
-                        ),
-                      ),
-
-                      // Floating top badges
+                    // Popular Badge
+                    if (item.isLive)
                       Positioned(
-                        top: 14,
-                        left: 14,
-                        child: _GlassmorphicBadge(
-                          child: Text(
-                            "FREE DEMO",
-                            style: GoogleFonts.outfit(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w800,
-                              color: Colors.white,
-                              letterSpacing: 0.8,
-                            ),
+                        top: 12,
+                        right: 12,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF5F0515),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: const [
+                              Icon(
+                                Icons.circle,
+                                size: 6,
+                                color: Colors.white,
+                              ),
+                              SizedBox(width: 4),
+                              Text(
+                                "POPULAR",
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
 
-                      if (widget.item.isLive)
-                        Positioned(
-                          top: 14,
-                          right: 14,
-                          child: _PulseLiveBadge(),
-                        ),
-
-                      // Centered Play Button (Glows/scales on hover)
-                      Center(
+                    // Play Button
+                    Center(
+                      child: GestureDetector(
+                        onTap: widget.onPlay,
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 200),
-                          padding: EdgeInsets.all(_isHovered ? 16 : 12),
+                          padding: EdgeInsets.all(
+                            _isHovered ? 14 : 12,
+                          ),
                           decoration: BoxDecoration(
-                            color: AppColors.primary.withValues(alpha: 0.95),
+                            color: AppColors.primary,
                             shape: BoxShape.circle,
                             boxShadow: [
                               BoxShadow(
                                 color: AppColors.primary.withValues(alpha: 0.4),
-                                blurRadius: _isHovered ? 25 : 10,
-                                spreadRadius: _isHovered ? 6 : 2,
+                                blurRadius: _isHovered ? 20 : 10,
+                                spreadRadius: _isHovered ? 4 : 1,
                               ),
                             ],
                           ),
                           child: const Icon(
                             Icons.play_arrow_rounded,
                             color: Colors.white,
-                            size: 32,
+                            size: 30,
                           ),
                         ),
                       ),
+                    ),
 
-                      // Bottom-left preview label
-                      Positioned(
-                        bottom: 12,
-                        left: 12,
+                    // Duration
+                    Positioned(
+                      bottom: 10,
+                      right: 10,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.7),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
                         child: Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
                             const Icon(
-                              Icons.visibility,
-                              color: Colors.white70,
-                              size: 14,
+                              Icons.timer_outlined,
+                              size: 12,
+                              color: Colors.white,
                             ),
-                            const SizedBox(width: 6),
+                            const SizedBox(width: 4),
                             Text(
-                              "Preview Session",
-                              style: GoogleFonts.outfit(
+                              item.duration,
+                              style: GoogleFonts.inter(
                                 fontSize: 11,
-                                color: Colors.white70,
                                 fontWeight: FontWeight.w600,
+                                color: Colors.white,
                               ),
                             ),
                           ],
                         ),
                       ),
+                    ),
+                  ],
+                ),
+              ),
 
-                      // Bottom-right duration chip
-                      Positioned(
-                        bottom: 12,
-                        right: 12,
-                        child: _GlassmorphicBadge(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                          child: Text(
-                            widget.item.duration,
-                            style: GoogleFonts.outfit(
-                              fontSize: 10,
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700,
+              // B. Card Body Details
+              Expanded(
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Title
+                      Text(
+                        item.title,
+                        style: GoogleFonts.inter(
+                          fontSize: 15,
+                          fontWeight: FontWeight.bold,
+                          color: AppColors.textPrimary,
+                          height: 1.25,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 4),
+
+                      // Faculty Name
+                      Text(
+                        item.faculty,
+                        style: GoogleFonts.inter(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.textSecondary,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+
+                      const Spacer(),
+
+                      // Rating & Enrolled Row
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(Icons.star_rounded,
+                                  size: 16, color: Color(0xFFFFB300)),
+                              const SizedBox(width: 4),
+                              Text(
+                                "${item.rating}",
+                                style: GoogleFonts.inter(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: AppColors.textPrimary,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                "(${item.studentsCount}+ attended)",
+                                style: GoogleFonts.inter(
+                                  fontSize: 11,
+                                  color: AppColors.textMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFDCFCE7),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: const Text(
+                              "FREE",
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF15803D),
+                              ),
                             ),
                           ),
-                        ),
+                        ],
+                      ),
+
+                      const SizedBox(height: 10),
+
+                      // C. Action Buttons (Fully contained within card body with bottom padding)
+                      Row(
+                        children: [
+                          Expanded(
+                            child: SizedBox(
+                              height: 38,
+                              child: ElevatedButton.icon(
+                                onPressed: widget.onPlay,
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: AppColors.primary,
+                                  foregroundColor: Colors.white,
+                                  elevation: 0,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 8),
+                                ),
+                                icon: const Icon(Icons.play_arrow_rounded,
+                                    size: 16),
+                                label: Text(
+                                  "Watch Demo",
+                                  style: GoogleFonts.inter(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: SizedBox(
+                              height: 38,
+                              child: OutlinedButton(
+                                onPressed: widget.onViewCourse,
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: const Color(0xFF5F0515),
+                                  side: const BorderSide(
+                                      color: Color(0xFF5F0515)),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  padding:
+                                      const EdgeInsets.symmetric(horizontal: 8),
+                                ),
+                                child: Text(
+                                  "View Courses",
+                                  style: GoogleFonts.inter(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
                   ),
                 ),
               ),
-
-              // B. Details Block (Padding: 16)
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Course Title
-                    Text(
-                      widget.item.title,
-                      style: GoogleFonts.outfit(
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.textPrimary,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 4),
-
-                    // Faculty Name
-                    Text(
-                      widget.item.faculty,
-                      style: GoogleFonts.outfit(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.textSecondary,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 10),
-
-                    // Rating & Enrolled Row
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        // Star Ratings
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.star_rounded,
-                              color: Color(0xFFFFB300),
-                              size: 18,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              widget.item.rating.toString(),
-                              style: GoogleFonts.outfit(
-                                fontSize: 13,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.textPrimary,
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              "(5-star reviews)",
-                              style: GoogleFonts.outfit(
-                                fontSize: 11,
-                                color: AppColors.textLight,
-                              ),
-                            ),
-                          ],
-                        ),
-
-                        // Enrolled Students
-                        Text(
-                          "${widget.item.studentsCount} Students",
-                          style: GoogleFonts.outfit(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-
-                    const Divider(color: AppColors.border, height: 1, thickness: 1),
-                    const SizedBox(height: 10),
-
-                    // Metadata details (Duration / Language)
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            const Icon(
-                              Icons.play_circle_outline_rounded,
-                              color: AppColors.textSecondary,
-                              size: 16,
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              widget.item.duration,
-                              style: GoogleFonts.outfit(
-                                fontSize: 12,
-                                color: AppColors.textSecondary,
-                                fontWeight: FontWeight.w500,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-
-                    // C. Action Buttons
-                    Row(
-                      children: [
-                        // Watch Demo (Primary Green)
-                        Expanded(
-                          child: _InteractiveActionButton(
-                            text: "Watch Demo",
-                            isPrimary: true,
-                            onTap: () {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text('Starting Free Demo of ${widget.item.title}...'),
-                                  behavior: SnackBarBehavior.floating,
-                                  backgroundColor: AppColors.primaryGreen,
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-
-                        // View Course (Outline secondary)
-                        Expanded(
-                          child: _InteractiveActionButton(
-                            text: "View Course",
-                            isPrimary: false,
-                            onTap: () {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text('Opening details for ${widget.item.title}...'),
-                                  behavior: SnackBarBehavior.floating,
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _GlassmorphicBadge extends StatelessWidget {
-  final Widget child;
-  final EdgeInsetsGeometry padding;
-
-  const _GlassmorphicBadge({
-    required this.child,
-    this.padding = const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(30),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
-        child: Container(
-          padding: padding,
-          decoration: BoxDecoration(
-            color: Colors.black.withValues(alpha: 0.25),
-            borderRadius: BorderRadius.circular(30),
-            border: Border.all(
-              color: Colors.white.withValues(alpha: 0.15),
-              width: 0.8,
-            ),
-          ),
-          child: child,
-        ),
-      ),
-    );
-  }
-}
-
-class _PulseLiveBadge extends StatelessWidget {
-  @override
-  Widget build(BuildContext context) {
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(begin: 0.4, end: 1.0),
-      duration: const Duration(seconds: 1),
-      curve: Curves.easeInOut,
-      builder: (context, value, child) {
-        return Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-          decoration: BoxDecoration(
-            color: const Color(0xFFEF4444).withValues(alpha: value),
-            borderRadius: BorderRadius.circular(100),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFFEF4444).withValues(alpha: 0.4),
-                blurRadius: 10 * (1 - value + 0.4),
-                spreadRadius: 2,
-              )
-            ],
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 6,
-                height: 6,
-                decoration: const BoxDecoration(
-                  color: Colors.white,
-                  shape: BoxShape.circle,
-                ),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                "LIVE",
-                style: GoogleFonts.outfit(
-                  fontSize: 9,
-                  fontWeight: FontWeight.w900,
-                  color: Colors.white,
-                  letterSpacing: 0.5,
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-      child: const SizedBox.shrink(),
-    );
-  }
-}
-
-class _InteractiveActionButton extends StatefulWidget {
-  final String text;
-  final bool isPrimary;
-  final VoidCallback onTap;
-
-  const _InteractiveActionButton({
-    required this.text,
-    required this.isPrimary,
-    required this.onTap,
-  });
-
-  @override
-  State<_InteractiveActionButton> createState() => _InteractiveActionButtonState();
-}
-
-class _InteractiveActionButtonState extends State<_InteractiveActionButton> {
-  bool _isHovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    return MouseRegion(
-      onEnter: (_) => setState(() => _isHovered = true),
-      onExit: (_) => setState(() => _isHovered = false),
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedScale(
-          scale: _isHovered ? 1.03 : 1.0,
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOutCubic,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            height: 48,
-            decoration: BoxDecoration(
-              color: widget.isPrimary
-                  ? (_isHovered ? AppColors.primaryHover : AppColors.primary)
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(12),
-              border: widget.isPrimary
-                  ? null
-                  : Border.all(
-                      color: _isHovered ? AppColors.primaryHover : AppColors.border,
-                      width: 1.5,
-                    ),
-              boxShadow: [
-                if (widget.isPrimary && _isHovered)
-                  BoxShadow(
-                    color: AppColors.primary.withValues(alpha: 0.3),
-                    blurRadius: 12,
-                    offset: const Offset(0, 6),
-                  ),
-              ],
-            ),
-            child: Center(
-              child: Text(
-                widget.text,
-                style: GoogleFonts.outfit(
-                  fontSize: 14,
-                  fontWeight: FontWeight.bold,
-                  color: widget.isPrimary
-                      ? Colors.white
-                      : (_isHovered ? AppColors.primaryHover : AppColors.textPrimary),
-                ),
-              ),
-            ),
           ),
         ),
       ),

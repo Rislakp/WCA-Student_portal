@@ -13,27 +13,45 @@ class DashboardTablet extends StatelessWidget {
           final bool isWideTablet = constraints.maxWidth >= 850;
 
           return SingleChildScrollView(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (isWideTablet)
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: const [
-                        Expanded(flex: 5, child: HeroSection()),
-                        SizedBox(width: 24),
-                        Expanded(flex: 5, child: DemoClassVideo()),
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (isWideTablet)
+                        const Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(flex: 5, child: HeroSection()),
+                            SizedBox(width: 24),
+                            Expanded(flex: 5, child: DemoClassVideo()),
+                          ],
+                        )
+                      else ...[
+                        const HeroSection(),
+                        const SizedBox(height: 32),
+                        const DemoClassVideo(),
                       ],
-                    )
-                  else ...[
-                    const HeroSection(),
-                    const SizedBox(height: 32),
-                    const DemoClassVideo(),
-                  ],
-                ],
-              ),
+                      const SizedBox(height: 60),
+                      const CategoryScreen(),
+                      const SizedBox(height: 60),
+                      const MockTestSection(),
+                      const SizedBox(height: 60),
+                      const FacultySection(),
+                      const SizedBox(height: 30),
+                      const JourneySection(),
+                      const SizedBox(height: 60),
+                      const StatsSection(),
+                      const SizedBox(height: 60),
+                      const PricingSection(),
+                      const SizedBox(height: 40),
+                    ],
+                  ),
+                ),
+                const AppFooter(),
+              ],
             ),
           );
         },

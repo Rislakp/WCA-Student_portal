@@ -27,13 +27,16 @@ class CategoryScreenContent extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) {
+        final double availableWidth = constraints.maxWidth.isFinite
+            ? constraints.maxWidth
+            : MediaQuery.of(context).size.width;
         int crossAxisCount = 4;
 
-        if (constraints.maxWidth < 600) {
+        if (availableWidth < 520) {
           crossAxisCount = 1;
-        } else if (constraints.maxWidth < 1000) {
+        } else if (availableWidth < 960) {
           crossAxisCount = 2;
-        } else if (constraints.maxWidth < 1400) {
+        } else if (availableWidth < 1360) {
           crossAxisCount = 3;
         }
 
@@ -47,28 +50,31 @@ class CategoryScreenContent extends StatelessWidget {
               child: Text(
                 "Learn What you love. Master What \nyou need",
                 style: GoogleFonts.inter(
-                  fontSize: constraints.maxWidth < 600 ? 26 : 34,
+                  fontSize: availableWidth < 600 ? 26 : 34,
                   fontWeight: FontWeight.w800,
                   height: 1.15,
                   color: AppColors.textPrimary,
                 ),
               ),
             ),
-            GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              itemCount: categories.length,
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: crossAxisCount,
-                crossAxisSpacing: 16,
-                mainAxisSpacing: 16,
-                mainAxisExtent: constraints.maxWidth < 600 ? 185 : 190,
+            SizedBox(
+              width: availableWidth,
+              child: GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                itemCount: categories.length,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: crossAxisCount,
+                  crossAxisSpacing: 16,
+                  mainAxisSpacing: 16,
+                  mainAxisExtent: availableWidth < 600 ? 185 : 190,
+                ),
+                itemBuilder: (context, index) {
+                  return CategoryCard(
+                    category: categories[index],
+                  );
+                },
               ),
-              itemBuilder: (context, index) {
-                return CategoryCard(
-                  category: categories[index],
-                );
-              },
             ),
           ],
         );
