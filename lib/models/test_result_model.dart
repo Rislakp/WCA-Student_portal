@@ -67,12 +67,19 @@ class TestResultModel {
     final double negMark = (data['negativeMark'] as num?)?.toDouble() ??
         (data['negativeMarks'] as num?)?.toDouble() ??
         (data['negativeMarksPerQuestion'] as num?)?.toDouble() ??
+        (data['negativeMarkPerQuestion'] as num?)?.toDouble() ??
+        (data['negative_mark'] as num?)?.toDouble() ??
+        (data['negative_marks'] as num?)?.toDouble() ??
+        (data['negMark'] as num?)?.toDouble() ??
+        (data['penaltyPerWrong'] as num?)?.toDouble() ??
+        (data['negative'] as num?)?.toDouble() ??
         (data['negativeScore'] as num?)?.toDouble() ??
         0.0;
 
-    final double? penaltyVal = (data['penalty'] as num?)?.toDouble() ??
-        (data['negativeMarksDeducted'] as num?)?.toDouble() ??
-        (data['penaltyMarks'] as num?)?.toDouble();
+    final double? penaltyVal = (data['penalty'] as num?)?.abs().toDouble() ??
+        (data['negativeMarksDeducted'] as num?)?.abs().toDouble() ??
+        (data['penaltyMarks'] as num?)?.abs().toDouble() ??
+        (data['penaltyDeducted'] as num?)?.abs().toDouble();
 
     final double pct = (data['percentage'] as num?)?.toDouble() ??
         (totalM > 0 ? (scoreVal / totalM) * 100 : 0.0);

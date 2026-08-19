@@ -215,6 +215,8 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
             negativeMark: result.negativeMark > 0
                 ? result.negativeMark
                 : widget.activeExam.negativeMark,
+            questions: widget.activeExam.questions,
+            selectedAnswers: submissionAnswers,
           ),
         ),
       );

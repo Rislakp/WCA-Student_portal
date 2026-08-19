@@ -4,11 +4,15 @@ class SanitizedQuestionModel {
   final String id;
   final String questionText;
   final Map<String, String> options;
+  final String? correctAnswer;
+  final String? explanation;
 
   const SanitizedQuestionModel({
     required this.id,
     required this.questionText,
     required this.options,
+    this.correctAnswer,
+    this.explanation,
   });
 
   /// Factory constructor to parse a [SanitizedQuestionModel] from JSON.
@@ -55,10 +59,51 @@ class SanitizedQuestionModel {
         json['questionId'] as String? ??
         '';
 
+    String? correct;
+    final rawCorrect = json['correctAnswer'] ??
+        json['correctOption'] ??
+        json['correct_answer'] ??
+        json['correct_option'] ??
+        json['correct'] ??
+        json['answerKey'] ??
+        json['answer'];
+
+    if (rawCorrect != null) {
+      final str = rawCorrect.toString().trim();
+      if (str.isNotEmpty) {
+        correct = str;
+      }
+    }
+
+    if (correct == null) {
+      final rawIndex = json['correctIndex'] ??
+          json['correctAnswerIndex'] ??
+          json['correctOptionIndex'];
+      if (rawIndex != null) {
+        final idx = int.tryParse(rawIndex.toString());
+        if (idx != null) {
+          const letters = ['A', 'B', 'C', 'D'];
+          if (idx >= 0 && idx < letters.length) {
+            correct = letters[idx];
+          }
+        }
+      }
+    }
+
+    final rawExpl = json['explanation'] ??
+        json['rationale'] ??
+        json['solution'] ??
+        json['description'];
+    final String? explanation = (rawExpl != null && rawExpl.toString().trim().isNotEmpty)
+        ? rawExpl.toString().trim()
+        : null;
+
     return SanitizedQuestionModel(
       id: parsedId,
       questionText: json['questionText'] as String? ?? json['question'] as String? ?? '',
       options: parsedOptions,
+      correctAnswer: correct,
+      explanation: explanation,
     );
   }
 
@@ -68,6 +113,8 @@ class SanitizedQuestionModel {
       '_id': id,
       'questionText': questionText,
       'options': options,
+      if (correctAnswer != null) 'correctAnswer': correctAnswer,
+      if (explanation != null) 'explanation': explanation,
     };
   }
 

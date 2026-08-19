@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:student_frontend/models/active_exam_model.dart';
 import 'package:student_frontend/models/test_result_model.dart';
 import 'package:student_frontend/models/student_result_model.dart';
 import 'package:student_frontend/provider/student_result_provider.dart';
+import 'package:student_frontend/widgets/mock_test/answer_key_dialog.dart';
 
 /// Screen displaying the dynamically fetched exam result summary for the authenticated student.
 class ResultSummaryScreen extends StatefulWidget {
@@ -11,6 +13,8 @@ class ResultSummaryScreen extends StatefulWidget {
   final TestResultModel? result;
   final int? totalExamMarks;
   final double? negativeMark;
+  final List<SanitizedQuestionModel>? questions;
+  final Map<String, String>? selectedAnswers;
 
   const ResultSummaryScreen({
     super.key,
@@ -19,6 +23,8 @@ class ResultSummaryScreen extends StatefulWidget {
     this.result,
     this.totalExamMarks,
     this.negativeMark,
+    this.questions,
+    this.selectedAnswers,
   });
 
   @override
@@ -53,11 +59,16 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
     return '$day $month $year, $hour:$minute $ampm';
   }
 
+  String _formatNumber(num val) {
+    if (val == val.roundToDouble()) {
+      return val.toInt().toString();
+    }
+    return val.toStringAsFixed(2).replaceAll(RegExp(r'\.?0+$'), '');
+  }
+
   String _formatPenalty(double penaltyVal) {
     if (penaltyVal <= 0) return '0';
-    final formatted = penaltyVal == penaltyVal.roundToDouble()
-        ? penaltyVal.toInt().toString()
-        : penaltyVal.toStringAsFixed(2).replaceAll(RegExp(r'\.?0+$'), '');
+    final formatted = _formatNumber(penaltyVal.abs());
     return '-$formatted';
   }
 
@@ -157,7 +168,7 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                 durationMinutes: 0,
                 totalQuestions: fallback.totalAttempted,
               ),
-              score: fallback.score.toInt(),
+              score: fallback.score.toDouble(),
               totalMarks: widget.totalExamMarks ?? fallback.totalMarks,
               totalAttempted: fallback.totalAttempted,
               totalCorrect: fallback.totalCorrect,
@@ -212,7 +223,7 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
               ? activeResult.exam.title
               : 'Grand Mock Test Result';
 
-          final int score = activeResult.score;
+          final double score = activeResult.score;
           final int totalMarks = activeResult.totalMarks > 0
               ? activeResult.totalMarks
               : (widget.totalExamMarks ?? 0);
@@ -227,16 +238,33 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
 
           final String dateStr = _formatDate(activeResult.createdAt);
 
-          final double negativeMarkRate = widget.negativeMark ??
-              (activeResult.negativeMark > 0
+          // Resolve designated negative marking weight per question from all available sources
+          final double negativeMarkRate = (widget.negativeMark != null && widget.negativeMark! > 0)
+              ? widget.negativeMark!
+              : (activeResult.negativeMark > 0
                   ? activeResult.negativeMark
                   : (activeResult.exam.negativeMark > 0
                       ? activeResult.exam.negativeMark
-                      : (widget.result?.negativeMark ?? 0.0)));
+                      : (widget.result?.negativeMark != null && widget.result!.negativeMark > 0
+                          ? widget.result!.negativeMark
+                          : 0.0)));
 
-          final double penaltyDeducted = activeResult.penalty != null
-              ? activeResult.penalty!
-              : (activeResult.totalWrong * negativeMarkRate);
+          // Calculate penalty score
+          double penaltyDeducted = 0.0;
+          if (activeResult.penalty != null && activeResult.penalty! > 0) {
+            if (negativeMarkRate > 0 &&
+                (activeResult.penalty == activeResult.totalWrong.toDouble()) &&
+                negativeMarkRate != 1.0) {
+              penaltyDeducted = activeResult.totalWrong * negativeMarkRate;
+            } else {
+              penaltyDeducted = activeResult.penalty!.abs();
+            }
+          } else if (negativeMarkRate > 0) {
+            penaltyDeducted = (activeResult.totalWrong * negativeMarkRate).abs();
+          }
+
+          final String formattedScore = _formatNumber(score);
+          final String formattedTotalMarks = _formatNumber(totalMarks);
 
           return Center(
             child: SingleChildScrollView(
@@ -322,7 +350,7 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                       child: Column(
                         children: [
                           Text(
-                            '$score / $totalMarks',
+                            '$formattedScore / $formattedTotalMarks',
                             style: theme.textTheme.displaySmall?.copyWith(
                               color: colorScheme.primary,
                               fontWeight: FontWeight.bold,
@@ -361,7 +389,9 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                                   const SizedBox(width: 6),
                                   Flexible(
                                     child: Text(
-                                      'Penalty: ${_formatPenalty(penaltyDeducted)} ${penaltyDeducted == 1 ? 'mark' : 'marks'} applied due to incorrect answers',
+                                      negativeMarkRate > 0
+                                          ? 'Penalty: ${_formatPenalty(penaltyDeducted)} marks (${_formatNumber(negativeMarkRate)} mark/wrong answer) applied'
+                                          : 'Penalty: ${_formatPenalty(penaltyDeducted)} ${penaltyDeducted == 1 ? 'mark' : 'marks'} applied due to incorrect answers',
                                       style: theme.textTheme.bodySmall?.copyWith(
                                         color: Colors.deepOrange.shade900,
                                         fontWeight: FontWeight.w600,
@@ -436,16 +466,40 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                     // Dynamic Question Breakdown (if available)
                     if (activeResult.answers.isNotEmpty) ...[
                       const SizedBox(height: 28),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          'Question Breakdown',
-                          style: theme.textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.bold,
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Question Breakdown',
+                            style: theme.textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
-                        ),
+                          TextButton.icon(
+                            onPressed: () {
+                              final items = buildAnswerKeyItems(
+                                result: activeResult,
+                                questions: widget.questions,
+                                selectedAnswers: widget.selectedAnswers,
+                              );
+                              showAnswerKeyModal(
+                                context: context,
+                                examTitle: examTitle,
+                                items: items,
+                                totalCorrect: activeResult?.totalCorrect,
+                                totalWrong: activeResult?.totalWrong,
+                              );
+                            },
+                            icon: const Icon(Icons.fact_check_outlined, size: 16),
+                            label: const Text('View Answer Key'),
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 8),
                       Container(
                         decoration: BoxDecoration(
                           border: Border.all(color: colorScheme.outlineVariant),
@@ -459,57 +513,86 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                               Divider(height: 1, color: colorScheme.outlineVariant),
                           itemBuilder: (context, idx) {
                             final ans = activeResult!.answers[idx];
-                            return Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 12,
-                              ),
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    'Question ${idx + 1}',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                  Row(
-                                    children: [
-                                      Text(
-                                        'Selected: ${ans.selectedOption}',
-                                        style: TextStyle(
-                                          fontSize: 13,
-                                          color: colorScheme.onSurfaceVariant,
-                                        ),
+                            return InkWell(
+                              onTap: () {
+                                final items = buildAnswerKeyItems(
+                                  result: activeResult,
+                                  questions: widget.questions,
+                                  selectedAnswers: widget.selectedAnswers,
+                                );
+                                showAnswerKeyModal(
+                                  context: context,
+                                  examTitle: examTitle,
+                                  items: items,
+                                  totalCorrect: activeResult?.totalCorrect,
+                                  totalWrong: activeResult?.totalWrong,
+                                );
+                              },
+                              borderRadius: idx == 0
+                                  ? const BorderRadius.vertical(top: Radius.circular(10))
+                                  : (idx == activeResult.answers.length - 1
+                                      ? const BorderRadius.vertical(bottom: Radius.circular(10))
+                                      : BorderRadius.zero),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 12,
+                                ),
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      'Question ${idx + 1}',
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 13,
                                       ),
-                                      const SizedBox(width: 10),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 8,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: ans.isCorrect
-                                              ? Colors.green.shade50
-                                              : Colors.red.shade50,
-                                          borderRadius: BorderRadius.circular(4),
-                                        ),
-                                        child: Text(
-                                          ans.isCorrect ? 'Correct' : 'Wrong',
+                                    ),
+                                    Row(
+                                      children: [
+                                        Text(
+                                          ans.selectedOption.isNotEmpty
+                                              ? 'Selected: ${ans.selectedOption}'
+                                              : 'Unanswered',
                                           style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.bold,
-                                            color: ans.isCorrect
-                                              ? Colors.green.shade700
-                                              : Colors.red.shade700,
+                                            fontSize: 13,
+                                            color: colorScheme.onSurfaceVariant,
                                           ),
                                         ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
+                                        const SizedBox(width: 10),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: ans.isCorrect
+                                                ? Colors.green.shade50
+                                                : Colors.red.shade50,
+                                            borderRadius: BorderRadius.circular(4),
+                                          ),
+                                          child: Text(
+                                            ans.isCorrect ? 'Correct' : 'Wrong',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold,
+                                              color: ans.isCorrect
+                                                  ? Colors.green.shade700
+                                                  : Colors.red.shade700,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Icon(
+                                          Icons.chevron_right_rounded,
+                                          size: 18,
+                                          color: colorScheme.onSurfaceVariant,
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
                               ),
                             );
                           },
@@ -518,6 +601,44 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                     ],
 
                     const SizedBox(height: 32),
+
+                    // Action Buttons (Answer Key & Back to Dashboard)
+                    SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          final items = buildAnswerKeyItems(
+                            result: activeResult,
+                            questions: widget.questions,
+                            selectedAnswers: widget.selectedAnswers,
+                          );
+                          showAnswerKeyModal(
+                            context: context,
+                            examTitle: examTitle,
+                            items: items,
+                            totalCorrect: activeResult?.totalCorrect,
+                            totalWrong: activeResult?.totalWrong,
+                          );
+                        },
+                        icon: const Icon(Icons.fact_check_outlined, size: 20),
+                        label: const Text(
+                          'Answer Key',
+                          style: TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          side: BorderSide(
+                            color: colorScheme.primary,
+                            width: 1.5,
+                          ),
+                          foregroundColor: colorScheme.primary,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
 
                     // Back to Dashboard Action Button
                     SizedBox(
