@@ -564,7 +564,7 @@ class _AppFooterState extends State<AppFooter> {
         const SizedBox(height: 20),
         _buildContactRow(Icons.location_on_outlined, "Kerala, India"),
         const SizedBox(height: 8),
-        _buildContactRow(Icons.email_outlined, "support@whitecoatacademy.in"),
+        _buildContactRow(Icons.email_outlined, "Whitecoatacademy8@gmail.com"),
         const SizedBox(height: 8),
         _buildContactRow(Icons.phone_in_talk_outlined, "+91 7012178283"),
       ],
