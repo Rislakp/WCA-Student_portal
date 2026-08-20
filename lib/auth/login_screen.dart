@@ -69,7 +69,7 @@ class LoginDialog extends StatelessWidget {
   }
 }
 
-/// Modal Card containing the complete Login UI form and interactive state.
+/// Modal Card containing the Login UI form and in-place Password Reset section.
 class LoginModalCard extends StatefulWidget {
   const LoginModalCard({super.key});
 
@@ -79,18 +79,27 @@ class LoginModalCard extends StatefulWidget {
 
 class _LoginModalCardState extends State<LoginModalCard> {
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
+
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
+  final TextEditingController _newPasswordController = TextEditingController();
+  final TextEditingController _confirmPasswordController =
+      TextEditingController();
 
   final AuthService _authService = AuthService();
 
+  bool _isResetPasswordMode = false;
   bool _isLoading = false;
   bool _obscurePassword = true;
+  bool _obscureNewPassword = true;
+  bool _obscureConfirmPassword = true;
 
   @override
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
+    _newPasswordController.dispose();
+    _confirmPasswordController.dispose();
     super.dispose();
   }
 
@@ -99,7 +108,6 @@ class _LoginModalCardState extends State<LoginModalCard> {
   // ============================================================
 
   Future<void> _handleSignIn() async {
-    // Validate form inputs (ensures email and password are not empty)
     if (!_formKey.currentState!.validate()) {
       return;
     }
@@ -122,7 +130,6 @@ class _LoginModalCardState extends State<LoginModalCard> {
     });
 
     try {
-      // Call AuthService login (universal) API to authenticate and get user role
       final res = await _authService.login(
         email: email,
         password: password,
@@ -162,7 +169,6 @@ class _LoginModalCardState extends State<LoginModalCard> {
     } catch (e) {
       if (!mounted) return;
 
-      // Extract error message (handles 401 "Invalid email or password" and 403 "Invalid role: Student access only")
       final String errorMessage =
           e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
 
@@ -182,14 +188,106 @@ class _LoginModalCardState extends State<LoginModalCard> {
   }
 
   // ============================================================
-  // FORGOT PASSWORD HANDLER
+  // RESET PASSWORD SUBMIT HANDLER (DIRECT - NO OTP)
   // ============================================================
 
-  void _handleForgotPassword() {
-    _showSnackBar(
-      message: 'Password reset link sent to your email (if registered).',
-      isError: false,
-    );
+  Future<void> _handleResetPassword() async {
+    if (!_formKey.currentState!.validate()) {
+      return;
+    }
+
+    final String email = _emailController.text.trim();
+    final String newPassword = _newPasswordController.text;
+    final String confirmPassword = _confirmPasswordController.text;
+
+    if (newPassword != confirmPassword) {
+      _showSnackBar(
+        message: 'Passwords do not match. Please verify.',
+        isError: true,
+      );
+      return;
+    }
+
+    FocusScope.of(context).unfocus();
+
+    setState(() {
+      _isLoading = true;
+    });
+
+    try {
+      final res = await _authService.resetPassword(
+        email: email,
+        newPassword: newPassword,
+        confirmPassword: confirmPassword,
+      );
+
+      if (!mounted) return;
+
+      final String message = res['message']?.toString() ??
+          res['msg']?.toString() ??
+          'Password updated successfully! Please sign in with your new password.';
+
+      _showSnackBar(
+        message: message,
+        isError: false,
+      );
+
+      // Clear reset password fields and return to Sign-in view
+      _newPasswordController.clear();
+      _confirmPasswordController.clear();
+      _passwordController.clear();
+
+      setState(() {
+        _isResetPasswordMode = false;
+      });
+    } on http.ClientException catch (e) {
+      if (!mounted) return;
+      _showSnackBar(
+        message: e.message.startsWith('Network error') ||
+                e.message.startsWith('Unable to')
+            ? e.message
+            : 'Network error: ${e.message}',
+        isError: true,
+      );
+    } catch (e) {
+      if (!mounted) return;
+
+      final String errorMessage =
+          e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
+
+      _showSnackBar(
+        message: errorMessage.isEmpty
+            ? 'Password reset failed. Please check your email and try again.'
+            : errorMessage,
+        isError: true,
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
+  }
+
+  // ============================================================
+  // SWITCH VIEW MODES
+  // ============================================================
+
+  void _switchToResetPasswordMode() {
+    _formKey.currentState?.reset();
+    setState(() {
+      _isResetPasswordMode = true;
+    });
+  }
+
+  void _switchToSignInMode() {
+    _formKey.currentState?.reset();
+    setState(() {
+      _isResetPasswordMode = false;
+      _newPasswordController.clear();
+      _confirmPasswordController.clear();
+    });
   }
 
   // ============================================================
@@ -271,12 +369,12 @@ class _LoginModalCardState extends State<LoginModalCard> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 // ==================================================
-                // HEADER SECTION
+                // HEADER SECTION (Dynamic based on mode)
                 // ==================================================
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Solid dark blue circular icon with white profile silhouette
+                    // Solid dark burgundy circular icon
                     Container(
                       width: isSmallScreen ? 40 : 46,
                       height: isSmallScreen ? 40 : 46,
@@ -285,7 +383,9 @@ class _LoginModalCardState extends State<LoginModalCard> {
                         shape: BoxShape.circle,
                       ),
                       child: Icon(
-                        Icons.person,
+                        _isResetPasswordMode
+                            ? Icons.lock_reset_rounded
+                            : Icons.person,
                         color: Colors.white,
                         size: isSmallScreen ? 22 : 26,
                       ),
@@ -299,7 +399,9 @@ class _LoginModalCardState extends State<LoginModalCard> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Sign in',
+                            _isResetPasswordMode
+                                ? 'Reset Password'
+                                : 'Sign in',
                             style: GoogleFonts.inter(
                               fontSize: isSmallScreen ? 20 : 22,
                               fontWeight: FontWeight.w700,
@@ -308,7 +410,9 @@ class _LoginModalCardState extends State<LoginModalCard> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            'Welcome back to your account.',
+                            _isResetPasswordMode
+                                ? 'Enter your email and create a new password.'
+                                : 'Welcome back to your account.',
                             style: GoogleFonts.inter(
                               fontSize: isSmallScreen ? 13 : 14,
                               color: const Color(0xFF64748B),
@@ -342,169 +446,350 @@ class _LoginModalCardState extends State<LoginModalCard> {
                 ),
 
                 // ==================================================
-                // FORM INPUT FIELDS
+                // FORM INPUT FIELDS (Dynamic based on mode)
                 // ==================================================
-
-                // 1. Email ID Field
-                CustomTextField(
-                  label: 'Email ID',
-                  controller: _emailController,
-                  hintText: 'Enter your email',
-                  prefixIcon: Icons.mail_outline,
-                  keyboardType: TextInputType.emailAddress,
-                  isSmallScreen: isSmallScreen,
-                  borderRadius: 8.0,
-                  validator: (value) {
-                    if (value == null || value.trim().isEmpty) {
-                      return 'Please enter your email';
-                    }
-                    final emailRegex = RegExp(
-                      r'^[\w\.-]+@([\w-]+\.)+[\w-]{2,4}$',
-                    );
-                    if (!emailRegex.hasMatch(value.trim())) {
-                      return 'Please enter a valid email address';
-                    }
-                    return null;
-                  },
-                ),
-
-                const SizedBox(height: 16),
-
-                // 2. Password Field
-                CustomTextField(
-                  label: 'Password',
-                  controller: _passwordController,
-                  hintText: 'Enter your password',
-                  prefixIcon: Icons.lock_outline,
-                  keyboardType: TextInputType.visiblePassword,
-                  isPassword: true,
-                  obscureText: _obscurePassword,
-                  trailingIcon: _obscurePassword
-                      ? Icons.visibility_off_outlined
-                      : Icons.visibility_outlined,
-                  onTrailingTap: () {
-                    setState(() {
-                      _obscurePassword = !_obscurePassword;
-                    });
-                  },
-                  isSmallScreen: isSmallScreen,
-                  borderRadius: 8.0,
-                  validator: (value) {
-                    if (value == null || value.isEmpty) {
-                      return 'Please enter your password';
-                    }
-                    return null;
-                  },
-                ),
-
-                const SizedBox(height: 8),
-
-                // 3. Forgot Password Link
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: _handleForgotPassword,
-                    style: TextButton.styleFrom(
-                      padding: EdgeInsets.zero,
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: Text(
-                      'Forgot Password?',
-                      style: GoogleFonts.inter(
-                        fontSize: isSmallScreen ? 12 : 13,
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFFBD851E),
-                      ),
-                    ),
-                  ),
-                ),
-
-                SizedBox(
-                  height: isSmallScreen ? 20 : 24,
-                ),
-
-                // ==================================================
-                // ACTION BUTTON (Sign In)
-                // ==================================================
-
-                SizedBox(
-                  height: isSmallScreen ? 46 : 50,
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: _isLoading ? null : _handleSignIn,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFBD851E),
-                      foregroundColor: Colors.white,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    child: _isLoading
-                        ? const SizedBox(
-                            height: 22,
-                            width: 22,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.5,
-                              valueColor: AlwaysStoppedAnimation<Color>(
-                                Colors.white,
-                              ),
-                            ),
-                          )
-                        : Text(
-                            'Sign In',
-                            style: GoogleFonts.inter(
-                              fontSize: isSmallScreen ? 15 : 16,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                  ),
-                ),
-
-                SizedBox(
-                  height: isSmallScreen ? 16 : 20,
-                ),
-
-                // ==================================================
-                // FOOTER (Don't have an account? Sign up)
-                // ==================================================
-
-                Center(
-                  child: RichText(
-                    textAlign: TextAlign.center,
-                    text: TextSpan(
-                      style: GoogleFonts.inter(
-                        fontSize: isSmallScreen ? 12 : 13,
-                        color: const Color(0xFF64748B),
-                        height: 1.4,
-                      ),
-                      children: [
-                        const TextSpan(
-                          text: "Don't have an account? ",
-                        ),
-                        TextSpan(
-                          text: 'Sign up',
-                          style: GoogleFonts.inter(
-                            color: const Color(0xFFBD851E),
-                            fontWeight: FontWeight.w600,
-                            decoration: TextDecoration.underline,
-                          ),
-                          recognizer: TapGestureRecognizer()
-                            ..onTap = () {
-                              Navigator.of(context).maybePop();
-                              SignupScreen.show(context);
-                            },
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+                if (!_isResetPasswordMode)
+                  _buildSignInFields(isSmallScreen)
+                else
+                  _buildResetPasswordFields(isSmallScreen),
               ],
             ),
           ),
         ),
       ),
+    );
+  }
+
+  // ============================================================
+  // SIGN IN VIEW FIELDS & ACTIONS
+  // ============================================================
+
+  Widget _buildSignInFields(bool isSmallScreen) {
+    return Column(
+      key: const ValueKey('sign_in_view'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // 1. Email ID Field
+        CustomTextField(
+          label: 'Email ID',
+          controller: _emailController,
+          hintText: 'Enter your email',
+          prefixIcon: Icons.mail_outline,
+          keyboardType: TextInputType.emailAddress,
+          isSmallScreen: isSmallScreen,
+          borderRadius: 8.0,
+          validator: (value) {
+            if (value == null || value.trim().isEmpty) {
+              return 'Please enter your email';
+            }
+            final emailRegex = RegExp(
+              r'^[\w\.-]+@([\w-]+\.)+[\w-]{2,4}$',
+            );
+            if (!emailRegex.hasMatch(value.trim())) {
+              return 'Please enter a valid email address';
+            }
+            return null;
+          },
+        ),
+
+        const SizedBox(height: 16),
+
+        // 2. Password Field
+        CustomTextField(
+          label: 'Password',
+          controller: _passwordController,
+          hintText: 'Enter your password',
+          prefixIcon: Icons.lock_outline,
+          keyboardType: TextInputType.visiblePassword,
+          isPassword: true,
+          obscureText: _obscurePassword,
+          trailingIcon: _obscurePassword
+              ? Icons.visibility_off_outlined
+              : Icons.visibility_outlined,
+          onTrailingTap: () {
+            setState(() {
+              _obscurePassword = !_obscurePassword;
+            });
+          },
+          isSmallScreen: isSmallScreen,
+          borderRadius: 8.0,
+          validator: (value) {
+            if (value == null || value.isEmpty) {
+              return 'Please enter your password';
+            }
+            return null;
+          },
+        ),
+
+        const SizedBox(height: 8),
+
+        // 3. Forgot Password Link
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton(
+            onPressed: _switchToResetPasswordMode,
+            style: TextButton.styleFrom(
+              padding: EdgeInsets.zero,
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: Text(
+              'Forgot Password?',
+              style: GoogleFonts.inter(
+                fontSize: isSmallScreen ? 12 : 13,
+                fontWeight: FontWeight.w600,
+                color: const Color(0xFFBD851E),
+              ),
+            ),
+          ),
+        ),
+
+        SizedBox(
+          height: isSmallScreen ? 20 : 24,
+        ),
+
+        // 4. Action Button (Sign In)
+        SizedBox(
+          height: isSmallScreen ? 46 : 50,
+          width: double.infinity,
+          child: ElevatedButton(
+            onPressed: _isLoading ? null : _handleSignIn,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFBD851E),
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            child: _isLoading
+                ? const SizedBox(
+                    height: 22,
+                    width: 22,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        Colors.white,
+                      ),
+                    ),
+                  )
+                : Text(
+                    'Sign In',
+                    style: GoogleFonts.inter(
+                      fontSize: isSmallScreen ? 15 : 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+          ),
+        ),
+
+        SizedBox(
+          height: isSmallScreen ? 16 : 20,
+        ),
+
+        // 5. Footer (Don't have an account? Sign up)
+        Center(
+          child: RichText(
+            textAlign: TextAlign.center,
+            text: TextSpan(
+              style: GoogleFonts.inter(
+                fontSize: isSmallScreen ? 12 : 13,
+                color: const Color(0xFF64748B),
+                height: 1.4,
+              ),
+              children: [
+                const TextSpan(
+                  text: "Don't have an account? ",
+                ),
+                TextSpan(
+                  text: 'Sign up',
+                  style: GoogleFonts.inter(
+                    color: const Color(0xFFBD851E),
+                    fontWeight: FontWeight.w600,
+                    decoration: TextDecoration.underline,
+                  ),
+                  recognizer: TapGestureRecognizer()
+                    ..onTap = () {
+                      Navigator.of(context).maybePop();
+                      SignupScreen.show(context);
+                    },
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  // ============================================================
+  // RESET PASSWORD VIEW FIELDS & ACTIONS (DIRECT)
+  // ============================================================
+
+  Widget _buildResetPasswordFields(bool isSmallScreen) {
+    return Column(
+      key: const ValueKey('reset_password_view'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // 1. Email ID Field
+        CustomTextField(
+          label: 'Email ID',
+          controller: _emailController,
+          hintText: 'Enter your registered email',
+          prefixIcon: Icons.mail_outline,
+          keyboardType: TextInputType.emailAddress,
+          isSmallScreen: isSmallScreen,
+          borderRadius: 8.0,
+          validator: (value) {
+            if (value == null || value.trim().isEmpty) {
+              return 'Please enter your email';
+            }
+            final emailRegex = RegExp(
+              r'^[\w\.-]+@([\w-]+\.)+[\w-]{2,4}$',
+            );
+            if (!emailRegex.hasMatch(value.trim())) {
+              return 'Please enter a valid email address';
+            }
+            return null;
+          },
+        ),
+
+        const SizedBox(height: 16),
+
+        // 2. New Password Field
+        CustomTextField(
+          label: 'New Password',
+          controller: _newPasswordController,
+          hintText: 'Enter new password',
+          prefixIcon: Icons.lock_outline,
+          keyboardType: TextInputType.visiblePassword,
+          isPassword: true,
+          obscureText: _obscureNewPassword,
+          trailingIcon: _obscureNewPassword
+              ? Icons.visibility_off_outlined
+              : Icons.visibility_outlined,
+          onTrailingTap: () {
+            setState(() {
+              _obscureNewPassword = !_obscureNewPassword;
+            });
+          },
+          isSmallScreen: isSmallScreen,
+          borderRadius: 8.0,
+          validator: (value) {
+            if (value == null || value.isEmpty) {
+              return 'Please enter a new password';
+            }
+            if (value.length < 6) {
+              return 'Password must be at least 6 characters';
+            }
+            return null;
+          },
+        ),
+
+        const SizedBox(height: 16),
+
+        // 3. Confirm New Password Field
+        CustomTextField(
+          label: 'Confirm New Password',
+          controller: _confirmPasswordController,
+          hintText: 'Re-enter new password',
+          prefixIcon: Icons.lock_outline,
+          keyboardType: TextInputType.visiblePassword,
+          isPassword: true,
+          obscureText: _obscureConfirmPassword,
+          trailingIcon: _obscureConfirmPassword
+              ? Icons.visibility_off_outlined
+              : Icons.visibility_outlined,
+          onTrailingTap: () {
+            setState(() {
+              _obscureConfirmPassword = !_obscureConfirmPassword;
+            });
+          },
+          isSmallScreen: isSmallScreen,
+          borderRadius: 8.0,
+          validator: (value) {
+            if (value == null || value.isEmpty) {
+              return 'Please confirm your new password';
+            }
+            if (value != _newPasswordController.text) {
+              return 'Passwords do not match';
+            }
+            return null;
+          },
+        ),
+
+        SizedBox(
+          height: isSmallScreen ? 20 : 24,
+        ),
+
+        // 4. Action Button (Reset Password)
+        SizedBox(
+          height: isSmallScreen ? 46 : 50,
+          width: double.infinity,
+          child: ElevatedButton(
+            onPressed: _isLoading ? null : _handleResetPassword,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFBD851E),
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            child: _isLoading
+                ? const SizedBox(
+                    height: 22,
+                    width: 22,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        Colors.white,
+                      ),
+                    ),
+                  )
+                : Text(
+                    'Reset Password',
+                    style: GoogleFonts.inter(
+                      fontSize: isSmallScreen ? 15 : 16,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+          ),
+        ),
+
+        SizedBox(
+          height: isSmallScreen ? 16 : 20,
+        ),
+
+        // 5. Footer (Remember your password? Sign in)
+        Center(
+          child: RichText(
+            textAlign: TextAlign.center,
+            text: TextSpan(
+              style: GoogleFonts.inter(
+                fontSize: isSmallScreen ? 12 : 13,
+                color: const Color(0xFF64748B),
+                height: 1.4,
+              ),
+              children: [
+                const TextSpan(
+                  text: 'Remember your password? ',
+                ),
+                TextSpan(
+                  text: 'Sign in',
+                  style: GoogleFonts.inter(
+                    color: const Color(0xFFBD851E),
+                    fontWeight: FontWeight.w600,
+                    decoration: TextDecoration.underline,
+                  ),
+                  recognizer: TapGestureRecognizer()
+                    ..onTap = _switchToSignInMode,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

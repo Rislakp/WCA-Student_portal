@@ -377,6 +377,222 @@ class AuthService {
     return token ?? res['message'] ?? 'Signup successful.';
   }
 
+  /// Requests a password reset link or OTP for the given email.
+  Future<Map<String, dynamic>> forgotPassword({
+    required String email,
+  }) async {
+    final Uri url = Uri.parse(ApiConstants.forgotPassword);
+
+    try {
+      final response = await http.post(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body: json.encode({'email': email.trim()}),
+      );
+
+      dynamic decoded;
+      try {
+        decoded = json.decode(response.body);
+      } catch (_) {
+        decoded = null;
+      }
+
+      final Map<String, dynamic> responseData =
+          decoded is Map<String, dynamic> ? decoded : {};
+
+      final bool isSuccess = response.statusCode == 200 ||
+          response.statusCode == 201 ||
+          responseData['success'] == true;
+
+      if (isSuccess) {
+        return responseData;
+      } else {
+        final String errorMessage = responseData['message']?.toString() ??
+            responseData['error']?.toString() ??
+            responseData['msg']?.toString() ??
+            'Failed to send reset instructions. Please check the email address.';
+        throw Exception(errorMessage);
+      }
+    } on http.ClientException catch (e) {
+      if (e.message.contains('Failed to fetch') ||
+          e.message.contains('localhost') ||
+          e.message.contains('SocketException')) {
+        throw http.ClientException(
+            'Unable to reach the server. Please check your internet connection.');
+      }
+      throw http.ClientException(
+          'Unable to reach the server. Please check your internet connection.');
+    } on FormatException {
+      throw Exception('Invalid response format received from server.');
+    } catch (e) {
+      debugPrint('AuthService.forgotPassword error: $e');
+      if (e is Exception || e is http.ClientException) rethrow;
+      throw Exception(e.toString());
+    }
+  }
+
+  /// Verifies the OTP sent for password recovery.
+  Future<Map<String, dynamic>> verifyResetOtp({
+    required String email,
+    required String otp,
+  }) async {
+    final Uri url = Uri.parse(ApiConstants.verifyResetOtp);
+
+    try {
+      final response = await http.post(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body: json.encode({
+          'email': email.trim(),
+          'otp': otp.trim(),
+          'code': otp.trim(),
+        }),
+      );
+
+      dynamic decoded;
+      try {
+        decoded = json.decode(response.body);
+      } catch (_) {
+        decoded = null;
+      }
+
+      final Map<String, dynamic> responseData =
+          decoded is Map<String, dynamic> ? decoded : {};
+
+      final bool isSuccess = response.statusCode == 200 ||
+          response.statusCode == 201 ||
+          responseData['success'] == true;
+
+      if (isSuccess) {
+        return responseData;
+      } else {
+        final String errorMessage = responseData['message']?.toString() ??
+            responseData['error']?.toString() ??
+            responseData['msg']?.toString() ??
+            'Invalid or expired verification code.';
+        throw Exception(errorMessage);
+      }
+    } on http.ClientException catch (e) {
+      if (e.message.contains('Failed to fetch') ||
+          e.message.contains('localhost') ||
+          e.message.contains('SocketException')) {
+        throw http.ClientException(
+            'Unable to reach the server. Please check your internet connection.');
+      }
+      throw http.ClientException(
+          'Unable to reach the server. Please check your internet connection.');
+    } on FormatException {
+      throw Exception('Invalid response format received from server.');
+    } catch (e) {
+      debugPrint('AuthService.verifyResetOtp error: $e');
+      if (e is Exception || e is http.ClientException) rethrow;
+      throw Exception(e.toString());
+    }
+  }
+
+  /// Resets or updates the user's password using the email, newPassword, and confirmPassword.
+  /// Uses PUT (with fallback to POST) on ApiConstants.resetPassword or ApiConstants.updatePassword.
+  Future<Map<String, dynamic>> resetPassword({
+    required String email,
+    required String newPassword,
+    required String confirmPassword,
+  }) async {
+    final Uri url = Uri.parse(ApiConstants.resetPassword);
+
+    final Map<String, dynamic> requestPayload = {
+      'email': email.trim(),
+      'newPassword': newPassword,
+      'confirmPassword': confirmPassword,
+      'password': newPassword,
+    };
+
+    final Map<String, String> headers = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+    };
+    final String encodedBody = json.encode(requestPayload);
+
+    try {
+      // First attempt PUT to ApiConstants.resetPassword
+      http.Response response = await http.put(
+        url,
+        headers: headers,
+        body: encodedBody,
+      );
+
+      // If method not allowed or 404, fallback to POST or updatePassword
+      if (response.statusCode == 404 || response.statusCode == 405) {
+        response = await http.post(
+          url,
+          headers: headers,
+          body: encodedBody,
+        );
+
+        if (response.statusCode == 404 || response.statusCode == 405) {
+          final Uri updateUrl = Uri.parse(ApiConstants.updatePassword);
+          response = await http.put(
+            updateUrl,
+            headers: headers,
+            body: encodedBody,
+          );
+
+          if (response.statusCode == 404 || response.statusCode == 405) {
+            response = await http.post(
+              updateUrl,
+              headers: headers,
+              body: encodedBody,
+            );
+          }
+        }
+      }
+
+      dynamic decoded;
+      try {
+        decoded = json.decode(response.body);
+      } catch (_) {
+        decoded = null;
+      }
+
+      final Map<String, dynamic> responseData =
+          decoded is Map<String, dynamic> ? decoded : {};
+
+      final bool isSuccess = response.statusCode == 200 ||
+          response.statusCode == 201 ||
+          responseData['success'] == true;
+
+      if (isSuccess) {
+        return responseData;
+      } else {
+        final String errorMessage = responseData['message']?.toString() ??
+            responseData['error']?.toString() ??
+            responseData['msg']?.toString() ??
+            'Password update failed (Status ${response.statusCode}). Please check your email.';
+        throw Exception(errorMessage);
+      }
+    } on http.ClientException catch (e) {
+      if (e.message.contains('Failed to fetch') ||
+          e.message.contains('localhost') ||
+          e.message.contains('SocketException')) {
+        throw http.ClientException(
+            'Unable to reach the server. Please check your internet connection.');
+      }
+      throw http.ClientException(
+          'Unable to reach the server. Please check your internet connection.');
+    } on FormatException {
+      throw Exception('Invalid response format received from server.');
+    } catch (e) {
+      debugPrint('AuthService.resetPassword error: $e');
+      if (e is Exception || e is http.ClientException) rethrow;
+      throw Exception(e.toString());
+    }
+  }
+
   /// Clears saved session data from Hive & SharedPreferences and logs out.
   Future<void> logout([BuildContext? context]) async {
     try {

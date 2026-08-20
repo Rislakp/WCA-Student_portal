@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:student_frontend/auth/forgot_password_screen.dart';
+import 'package:student_frontend/auth/login_screen.dart';
 import 'core/theme/app_theme.dart';
 import 'pages/home/dashboard.dart';
 import 'provider/course_provider.dart';
@@ -32,6 +34,8 @@ class WhiteCoatStudentPortal extends StatelessWidget {
         home: const StudentDashboardScreen(),
         routes: {
           '/dashboard': (context) => const StudentDashboardScreen(),
+          '/login': (context) => const LoginScreen(),
+          '/forgot-password': (context) => const ForgotPasswordScreen(),
         },
       ),
     );

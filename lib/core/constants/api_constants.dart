@@ -17,6 +17,10 @@ class ApiConstants {
   static String get adminLogin => '$baseUrl/auth/admin/login';
   static String get register => '$baseUrl/auth/register';
   static String get me => '$baseUrl/auth/me';
+  static String get forgotPassword => '$baseUrl/auth/forgot-password';
+  static String get verifyResetOtp => '$baseUrl/auth/verify-otp';
+  static String get resetPassword => '$baseUrl/auth/reset-password';
+  static String get updatePassword => '$baseUrl/auth/update-password';
 
   /// Admin User Role Management Endpoint
   static String userRoleUpdate(String userId) => '$baseUrl/v1/admin/users/$userId/role';
