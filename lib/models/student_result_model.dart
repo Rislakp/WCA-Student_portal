@@ -1,3 +1,6 @@
+import 'package:student_frontend/models/active_exam_model.dart';
+import 'package:student_frontend/widgets/mock_test/answer_key_dialog.dart';
+
 /// Models representing student exam results retrieved from GET `/api/student/results`.
 class StudentResult {
   final String id;
@@ -79,26 +82,25 @@ class StudentResult {
 
     // Collect and map all available questions from exam / root payload
     final Map<String, Map<String, dynamic>> examQuestionsMap = {};
-    for (int i = 0; i < examInfo.rawQuestions.length; i++) {
-      final q = examInfo.rawQuestions[i];
-      final qId = q['_id']?.toString() ?? q['id']?.toString() ?? '';
-      if (qId.isNotEmpty) {
-        examQuestionsMap[qId] = q;
+
+    void addQuestionToMap(dynamic q, int index) {
+      if (q is Map<String, dynamic>) {
+        final qId = q['_id']?.toString() ?? q['id']?.toString() ?? '';
+        if (qId.isNotEmpty) {
+          examQuestionsMap[qId] = q;
+        }
+        examQuestionsMap['$index'] = q;
       }
-      examQuestionsMap['$i'] = q;
+    }
+
+    for (int i = 0; i < examInfo.rawQuestions.length; i++) {
+      addQuestionToMap(examInfo.rawQuestions[i], i);
     }
 
     if (json['questions'] is List) {
       final list = json['questions'] as List;
       for (int i = 0; i < list.length; i++) {
-        if (list[i] is Map<String, dynamic>) {
-          final q = list[i] as Map<String, dynamic>;
-          final qId = q['_id']?.toString() ?? q['id']?.toString() ?? '';
-          if (qId.isNotEmpty) {
-            examQuestionsMap[qId] = q;
-          }
-          examQuestionsMap['$i'] = q;
-        }
+        addQuestionToMap(list[i], i);
       }
     }
 
@@ -109,13 +111,22 @@ class StudentResult {
       for (int i = 0; i < ansList.length; i++) {
         final item = ansList[i];
         if (item is Map<String, dynamic>) {
-          final qId = item['questionId']?.toString() ??
-              item['_id']?.toString() ??
-              item['id']?.toString() ??
-              '';
-          final matchedQ = examQuestionsMap[qId] ?? examQuestionsMap['$i'];
+          String extractedQId = '';
+          final rawQId = item['questionId'] ?? item['_id'] ?? item['id'];
+          if (rawQId is Map) {
+            extractedQId = rawQId['_id']?.toString() ?? rawQId['id']?.toString() ?? '';
+          } else if (rawQId != null) {
+            extractedQId = rawQId.toString();
+          }
+
+          final matchedQ = examQuestionsMap[extractedQId] ?? examQuestionsMap['$i'];
 
           Map<String, dynamic> merged = Map<String, dynamic>.from(item);
+          if (rawQId is Map<String, dynamic>) {
+            merged['questionId'] = extractedQId;
+            merged.addAll(rawQId);
+          }
+
           if (matchedQ != null) {
             merged['questionText'] ??= matchedQ['questionText'] ?? matchedQ['question'] ?? matchedQ['title'];
             merged['options'] ??= matchedQ['options'];
@@ -123,10 +134,10 @@ class StudentResult {
             merged['optionB'] ??= matchedQ['optionB'] ?? matchedQ['option_b'];
             merged['optionC'] ??= matchedQ['optionC'] ?? matchedQ['option_c'];
             merged['optionD'] ??= matchedQ['optionD'] ?? matchedQ['option_d'];
-            merged['correctAnswer'] ??= matchedQ['correctAnswer'] ??
-                matchedQ['correctOption'] ??
-                matchedQ['correct_answer'] ??
+            merged['correctAnswer'] ??= matchedQ['correctOption'] ??
+                matchedQ['correctAnswer'] ??
                 matchedQ['correct_option'] ??
+                matchedQ['correct_answer'] ??
                 matchedQ['correct'] ??
                 matchedQ['answerKey'] ??
                 matchedQ['answer'];
@@ -161,39 +172,77 @@ class StudentResult {
         (json['negMark'] as num?)?.toDouble() ??
         (json['penaltyPerWrong'] as num?)?.toDouble() ??
         (json['negative'] as num?)?.toDouble() ??
+        (json['penaltyRate'] as num?)?.toDouble() ??
         examInfo.negativeMark;
 
-    final double? penaltyVal = (json['penalty'] as num?)?.abs().toDouble() ??
+    double? penaltyVal = (json['penalty'] as num?)?.abs().toDouble() ??
         (json['negativeMarksDeducted'] as num?)?.abs().toDouble() ??
         (json['penaltyMarks'] as num?)?.abs().toDouble() ??
         (json['penaltyDeducted'] as num?)?.abs().toDouble() ??
-        (json['negativeScore'] as num?)?.abs().toDouble();
+        (json['negativeScore'] as num?)?.abs().toDouble() ??
+        (json['totalPenalty'] as num?)?.abs().toDouble() ??
+        (json['negative_marks_deducted'] as num?)?.abs().toDouble() ??
+        (json['penalty_marks'] as num?)?.abs().toDouble();
 
-    final double parsedScore = (json['score'] as num?)?.toDouble() ??
+    // Re-evaluate total counts from parsed answers if available
+    int finalCorrect = (json['totalCorrect'] as num?)?.toInt() ??
+        (json['correct'] as num?)?.toInt() ??
+        0;
+    int finalAttempted = (json['totalAttempted'] as num?)?.toInt() ??
+        (json['attempted'] as num?)?.toInt() ??
+        0;
+    int finalWrong = (json['totalWrong'] as num?)?.toInt() ??
+        (json['wrong'] as num?)?.toInt() ??
+        0;
+
+    if (parsedAnswers.isNotEmpty) {
+      finalCorrect = parsedAnswers.where((a) => a.isCorrect).length;
+      finalAttempted = parsedAnswers.where((a) => a.selectedOption.trim().isNotEmpty).length;
+      finalWrong = finalAttempted - finalCorrect;
+      if (finalWrong < 0) finalWrong = 0;
+    }
+
+    final int rawTotalMarks = (json['totalMarks'] as num?)?.toInt() ??
+        (json['maxMarks'] as num?)?.toInt() ??
+        0;
+
+    final int totalQCount = examInfo.totalQuestions > 0
+        ? examInfo.totalQuestions
+        : (parsedAnswers.isNotEmpty ? parsedAnswers.length : finalAttempted);
+
+    final double marksPerQ = examInfo.marksPerQuestion > 0
+        ? examInfo.marksPerQuestion.toDouble()
+        : (rawTotalMarks > 0 && totalQCount > 0
+            ? rawTotalMarks / totalQCount
+            : 1.0);
+
+    final double? backendScore = (json['score'] as num?)?.toDouble() ??
         (json['totalScore'] as num?)?.toDouble() ??
-        (json['marksObtained'] as num?)?.toDouble() ??
-        0.0;
+        (json['marksObtained'] as num?)?.toDouble();
+
+    final double grossScore = finalCorrect * marksPerQ;
+    final double defaultNegMark = negMark > 0 ? negMark : 1.0;
+
+    // Calculate penaltyVal (fixed -1 per wrong answer if penaltyVal is null or 0 with wrong answers)
+    if (penaltyVal == null || (penaltyVal == 0.0 && finalWrong > 0)) {
+      penaltyVal = (finalWrong * defaultNegMark).abs();
+    }
+
+    final double effectiveNegMark = defaultNegMark;
+    final double finalScore = backendScore ?? (grossScore - penaltyVal);
 
     return StudentResult(
       id: json['_id']?.toString() ?? json['id']?.toString() ?? '',
       studentId: json['studentId']?.toString() ?? '',
       exam: examInfo,
-      score: parsedScore,
-      totalMarks: (json['totalMarks'] as num?)?.toInt() ??
-          (json['maxMarks'] as num?)?.toInt() ??
-          0,
-      totalAttempted: (json['totalAttempted'] as num?)?.toInt() ??
-          (json['attempted'] as num?)?.toInt() ??
-          0,
-      totalCorrect: (json['totalCorrect'] as num?)?.toInt() ??
-          (json['correct'] as num?)?.toInt() ??
-          0,
-      totalWrong: (json['totalWrong'] as num?)?.toInt() ??
-          (json['wrong'] as num?)?.toInt() ??
-          0,
+      score: finalScore,
+      totalMarks: rawTotalMarks > 0 ? rawTotalMarks : (totalQCount * marksPerQ).round(),
+      totalAttempted: finalAttempted,
+      totalCorrect: finalCorrect,
+      totalWrong: finalWrong,
       status: json['status']?.toString() ?? 'Completed',
       answers: parsedAnswers,
-      negativeMark: negMark,
+      negativeMark: effectiveNegMark,
       penalty: penaltyVal,
       createdAt: parsedCreatedAt,
       updatedAt: parsedUpdatedAt,
@@ -358,21 +407,27 @@ class StudentAnswer {
           '';
     }
 
-    correctAns ??= json['correctAnswer']?.toString() ??
-        json['correctOption']?.toString() ??
-        json['correct_answer']?.toString() ??
+    correctAns ??= json['correctOption']?.toString() ??
+        json['correctAnswer']?.toString() ??
         json['correct_option']?.toString() ??
+        json['correct_answer']?.toString() ??
+        json['correctOptionKey']?.toString() ??
+        json['correct_option_key']?.toString() ??
         json['correct']?.toString() ??
         json['answerKey']?.toString() ??
-        json['answer']?.toString();
+        json['answer']?.toString() ??
+        json['rightAnswer']?.toString() ??
+        json['rightOption']?.toString();
 
     // Check index-based correct answers
-    if (correctAns == null) {
+    if (correctAns == null || correctAns.isEmpty) {
       final rawIndex = json['correctIndex'] ??
+          json['correct_index'] ??
           json['correctAnswerIndex'] ??
           json['correctOptionIndex'] ??
           (qMap != null
               ? (qMap['correctIndex'] ??
+                  qMap['correct_index'] ??
                   qMap['correctAnswerIndex'] ??
                   qMap['correctOptionIndex'])
               : null);
@@ -382,6 +437,8 @@ class StudentAnswer {
           const letters = ['A', 'B', 'C', 'D'];
           if (idx >= 0 && idx < letters.length) {
             correctAns = letters[idx];
+          } else if (idx >= 1 && idx <= letters.length) {
+            correctAns = letters[idx - 1];
           }
         }
       }
@@ -391,47 +448,21 @@ class StudentAnswer {
         json['rationale']?.toString() ??
         json['solution']?.toString();
 
-    // Parse options from all possible structures (Map, List, flat optionA..D)
-    if (opts == null) {
-      final rawOpts = qMap?['options'] ?? json['options'];
-      if (rawOpts is Map) {
-        opts = rawOpts.map(
-          (k, v) => MapEntry(k.toString().toUpperCase(), v?.toString() ?? ''),
-        );
-      } else if (rawOpts is List) {
-        const keys = ['A', 'B', 'C', 'D'];
-        opts = {};
-        for (int i = 0; i < rawOpts.length && i < keys.length; i++) {
-          if (rawOpts[i] != null) {
-            opts[keys[i]] = rawOpts[i].toString();
-          }
-        }
-      } else {
-        final optA = qMap?['optionA'] ?? json['optionA'] ?? qMap?['option_a'] ?? json['option_a'];
-        final optB = qMap?['optionB'] ?? json['optionB'] ?? qMap?['option_b'] ?? json['option_b'];
-        final optC = qMap?['optionC'] ?? json['optionC'] ?? qMap?['option_c'] ?? json['option_c'];
-        final optD = qMap?['optionD'] ?? json['optionD'] ?? qMap?['option_d'] ?? json['option_d'];
-        if (optA != null || optB != null || optC != null || optD != null) {
-          opts = {
-            if (optA != null) 'A': optA.toString(),
-            if (optB != null) 'B': optB.toString(),
-            if (optC != null) 'C': optC.toString(),
-            if (optD != null) 'D': optD.toString(),
-          };
-        }
-      }
-    }
+    // Parse options from all possible structures (Map, List, flat optionA..D) using parseCanonicalOptions
+    final rawOpts = qMap?['options'] ?? json['options'];
+    opts = parseCanonicalOptions(rawOpts, qMap ?? json);
 
     final String selected = json['selectedOption']?.toString() ??
         json['selectedAnswer']?.toString() ??
         json['userAnswer']?.toString() ??
         '';
 
-    final bool correct = json['isCorrect'] == true ||
-        (correctAns != null &&
-            correctAns.isNotEmpty &&
-            selected.isNotEmpty &&
-            selected.trim().toUpperCase() == correctAns.trim().toUpperCase());
+    final bool correct = isAnswerCorrect(
+      selectedOption: selected,
+      correctOption: correctAns,
+      options: opts,
+      isCorrectFromBackend: json['isCorrect'] == true,
+    );
 
     return StudentAnswer(
       questionId: qId,

@@ -217,20 +217,11 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
           }
 
           // ------------------------------------------------------------------
-          // 5. SUCCESS STATE WITH DYNAMIC DATA
+          // 5. SUCCESS STATE WITH DYNAMIC DATA & RECALCULATED MATH
           // ------------------------------------------------------------------
           final String examTitle = activeResult.exam.title.isNotEmpty
               ? activeResult.exam.title
               : 'Grand Mock Test Result';
-
-          final double score = activeResult.score;
-          final int totalMarks = activeResult.totalMarks > 0
-              ? activeResult.totalMarks
-              : (widget.totalExamMarks ?? 0);
-
-          final double percentage = totalMarks > 0
-              ? ((score / totalMarks) * 100).clamp(0.0, 100.0)
-              : 0.0;
 
           final bool isCompleted =
               activeResult.status.toLowerCase() == 'completed' ||
@@ -249,22 +240,48 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                           ? widget.result!.negativeMark
                           : 0.0)));
 
-          // Calculate penalty score
+          final int totalAttemptedCount = activeResult.totalAttempted;
+          final int totalCorrectCount = activeResult.totalCorrect;
+          final int totalWrongCount = activeResult.totalWrong;
+
+          final int totalQuestions = activeResult.exam.totalQuestions > 0
+              ? activeResult.exam.totalQuestions
+              : (widget.questions?.length ??
+                  (activeResult.answers.isNotEmpty ? activeResult.answers.length : totalAttemptedCount));
+
+          final int totalMarks = activeResult.totalMarks > 0
+              ? activeResult.totalMarks
+              : (widget.totalExamMarks ?? 0);
+
+          final double marksPerQ = activeResult.exam.marksPerQuestion > 0
+              ? activeResult.exam.marksPerQuestion.toDouble()
+              : (totalMarks > 0 && totalQuestions > 0
+                  ? totalMarks.toDouble() / totalQuestions
+                  : 1.0);
+
+          final double effectiveNegativeRate = negativeMarkRate > 0 ? negativeMarkRate : 1.0;
+
+          // Calculate total penalty by multiplying wrong count by negative rate (1 per wrong answer)
           double penaltyDeducted = 0.0;
           if (activeResult.penalty != null && activeResult.penalty! > 0) {
-            if (negativeMarkRate > 0 &&
-                (activeResult.penalty == activeResult.totalWrong.toDouble()) &&
-                negativeMarkRate != 1.0) {
-              penaltyDeducted = activeResult.totalWrong * negativeMarkRate;
-            } else {
-              penaltyDeducted = activeResult.penalty!.abs();
-            }
-          } else if (negativeMarkRate > 0) {
-            penaltyDeducted = (activeResult.totalWrong * negativeMarkRate).abs();
+            penaltyDeducted = activeResult.penalty!.abs();
+          } else if (widget.result?.penalty != null && widget.result!.penalty! > 0) {
+            penaltyDeducted = widget.result!.penalty!.abs();
+          } else if (activeResult.calculatedPenalty > 0) {
+            penaltyDeducted = activeResult.calculatedPenalty;
+          } else {
+            penaltyDeducted = (totalWrongCount * effectiveNegativeRate).abs();
           }
 
+          final double grossScore = totalCorrectCount * marksPerQ;
+          final double score = grossScore - penaltyDeducted;
+
+          final double percentage = totalMarks > 0
+              ? ((score / totalMarks) * 100).clamp(0.0, 100.0)
+              : 0.0;
+
           final String formattedScore = _formatNumber(score);
-          final String formattedTotalMarks = _formatNumber(totalMarks);
+          final String formattedTotalMarks = _formatNumber(totalMarks > 0 ? totalMarks : (totalQuestions * marksPerQ).round());
 
           return Center(
             child: SingleChildScrollView(
@@ -389,8 +406,8 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                                   const SizedBox(width: 6),
                                   Flexible(
                                     child: Text(
-                                      negativeMarkRate > 0
-                                          ? 'Penalty: ${_formatPenalty(penaltyDeducted)} marks (${_formatNumber(negativeMarkRate)} mark/wrong answer) applied'
+                                      effectiveNegativeRate > 0
+                                          ? 'Penalty: ${_formatPenalty(penaltyDeducted)} marks (${_formatNumber(effectiveNegativeRate)} mark/wrong answer) applied'
                                           : 'Penalty: ${_formatPenalty(penaltyDeducted)} ${penaltyDeducted == 1 ? 'mark' : 'marks'} applied due to incorrect answers',
                                       style: theme.textTheme.bodySmall?.copyWith(
                                         color: Colors.deepOrange.shade900,
@@ -420,7 +437,7 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                                 context: context,
                                 icon: Icons.playlist_add_check_rounded,
                                 label: 'Attempted',
-                                value: activeResult!.totalAttempted.toString(),
+                                value: totalAttemptedCount.toString(),
                                 bgColor: Colors.blue.shade50,
                                 iconColor: Colors.blue.shade600,
                               ),
@@ -431,7 +448,7 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                                 context: context,
                                 icon: Icons.check_circle_outline_rounded,
                                 label: 'Correct',
-                                value: activeResult.totalCorrect.toString(),
+                                value: totalCorrectCount.toString(),
                                 bgColor: Colors.green.shade50,
                                 iconColor: Colors.green.shade600,
                               ),
@@ -442,7 +459,7 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                                 context: context,
                                 icon: Icons.highlight_off_rounded,
                                 label: 'Wrong',
-                                value: activeResult.totalWrong.toString(),
+                                value: totalWrongCount.toString(),
                                 bgColor: Colors.red.shade50,
                                 iconColor: Colors.red.shade600,
                               ),

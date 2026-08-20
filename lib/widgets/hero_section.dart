@@ -7,16 +7,21 @@ class HeroSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
+        final double screenWidth = MediaQuery.of(context).size.width;
         final double width = constraints.maxWidth;
-        final bool isCompact = width < 500;
+        final bool isMobile = screenWidth < 600 || width < 480;
+        final bool isDesktop = screenWidth >= 1024 && width >= 500;
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            // 1. Top Badge
+            // 1. Top Badge ("INDIA'S #1 MEDICAL ENTRANCE AUTHORITY")
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              padding: EdgeInsets.symmetric(
+                horizontal: isMobile ? 14 : 16,
+                vertical: isMobile ? 7 : 8.5,
+              ),
               decoration: BoxDecoration(
                 color: AppColors.primaryLight,
                 borderRadius: BorderRadius.circular(20),
@@ -25,18 +30,18 @@ class HeroSection extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.stars_rounded,
-                    size: 16,
+                    size: isMobile ? 16 : 18,
                     color: AppColors.primary,
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    "INDIA'S #1 MEDICAL ENTRANCE ACADEMY",
+                    "INDIA'S #1 MEDICAL ENTRANCE AUTHORITY",
                     style: GoogleFonts.inter(
                       color: AppColors.primaryDark,
                       fontWeight: FontWeight.w700,
-                      fontSize: isCompact ? 11 : 12,
+                      fontSize: isMobile ? 12 : 13.5,
                       letterSpacing: 0.8,
                     ),
                   ),
@@ -44,18 +49,18 @@ class HeroSection extends StatelessWidget {
               ),
             ),
 
-            const SizedBox(height: 20),
+            SizedBox(height: isMobile ? 18 : 22),
 
-            // 2. Main Heading (Fixed typography, line-height & crisp left alignment)
+            // 2. Main Heading (Scaled up font size & commanding weight)
             RichText(
               textAlign: TextAlign.left,
               text: TextSpan(
                 style: GoogleFonts.inter(
-                  fontSize: isCompact ? 32 : (width < 800 ? 40 : 48),
-                  fontWeight: FontWeight.w800,
+                  fontSize: isMobile ? 36 : (isDesktop ? 54 : 44),
+                  fontWeight: FontWeight.w900,
                   color: AppColors.textPrimary,
-                  height: 1.15,
-                  letterSpacing: -0.8,
+                  height: 1.12,
+                  letterSpacing: isMobile ? -0.8 : -1.2,
                 ),
                 children: const [
                   TextSpan(text: "Master Medicine.\n"),
@@ -69,30 +74,31 @@ class HeroSection extends StatelessWidget {
               ),
             ),
 
-            const SizedBox(height: 18),
+            SizedBox(height: isMobile ? 16 : 20),
 
-            // 3. Subtitle Description (High readability, perfect left alignment)
+            // 3. Subtitle Description (Enhanced font size & superior legibility)
             Text(
               "Live classes, timed grand mock test series and personal mentorship from India's top medical faculty — for AIAPGET, NEET PG, NTET, Exit Exam, UPSC and State PSC aspirants.",
               style: GoogleFonts.inter(
-                fontSize: isCompact ? 14 : 15,
+                fontSize: isMobile ? 15.5 : (isDesktop ? 18 : 16.5),
                 fontWeight: FontWeight.w400,
-                color: const Color(0xFF475569), // Slate 600
-                height: 1.6,
+                color: const Color(0xFF334155), // Slate 700 for high readability
+                height: 1.65,
+                letterSpacing: -0.2,
               ),
               textAlign: TextAlign.left,
             ),
 
-            const SizedBox(height: 28),
+            SizedBox(height: isMobile ? 26 : 32),
 
-            // 4. Action Buttons
+            // 4. Action Buttons (Scaled up button labels & padding)
             const ActionButtons(),
 
-            const SizedBox(height: 28),
+            SizedBox(height: isMobile ? 26 : 32),
 
             // 5. Learners Trust & Social Proof Indicator at bottom baseline
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
               decoration: BoxDecoration(
                 color: const Color(0xFFF8FAFC),
                 borderRadius: BorderRadius.circular(14),
@@ -114,24 +120,31 @@ class HeroSection extends StatelessWidget {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.star_rounded, size: 18, color: Color(0xFFFFB300)),
-                      const SizedBox(width: 4),
+                      const Icon(Icons.star_rounded, size: 20, color: Color(0xFFFFB300)),
+                      const SizedBox(width: 5),
                       Text(
                         "4.9/5 Rating",
                         style: GoogleFonts.inter(
                           fontWeight: FontWeight.w700,
-                          fontSize: 13,
+                          fontSize: 13.5,
                           color: AppColors.textPrimary,
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Container(width: 4, height: 4, decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF94A3B8))),
+                      Container(
+                        width: 4,
+                        height: 4,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Color(0xFF94A3B8),
+                        ),
+                      ),
                       const SizedBox(width: 8),
                       Text(
                         "1,20,000+ Enrolled Aspirants",
                         style: GoogleFonts.inter(
                           fontWeight: FontWeight.w500,
-                          fontSize: 13,
+                          fontSize: 13.5,
                           color: const Color(0xFF64748B),
                         ),
                       ),
@@ -149,15 +162,15 @@ class HeroSection extends StatelessWidget {
   Widget _buildAvatarBadge(IconData icon, Color bgColor, Color iconColor) {
     return Container(
       margin: const EdgeInsets.only(right: 4),
-      width: 26,
-      height: 26,
+      width: 28,
+      height: 28,
       decoration: BoxDecoration(
         color: bgColor,
         shape: BoxShape.circle,
         border: Border.all(color: Colors.white, width: 1.5),
       ),
       child: Center(
-        child: Icon(icon, size: 14, color: iconColor),
+        child: Icon(icon, size: 15, color: iconColor),
       ),
     );
   }

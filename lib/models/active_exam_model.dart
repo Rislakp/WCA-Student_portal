@@ -1,3 +1,79 @@
+/// Helper function to parse and canonicalize options map/list/flat fields to standard uppercase keys ('A', 'B', 'C', 'D').
+Map<String, String> parseCanonicalOptions(dynamic rawOptions, Map<String, dynamic> json) {
+  final Map<String, String> temp = {};
+  const standardKeys = ['A', 'B', 'C', 'D'];
+
+  String normalizeKey(dynamic k, int index) {
+    if (k == null) return index < standardKeys.length ? standardKeys[index] : 'A';
+    final str = k.toString().trim().toUpperCase();
+
+    if (str == 'A' || str == 'OPTIONA' || str == 'OPTION_A' || str == 'OPTA' || str == 'OPT_A') return 'A';
+    if (str == 'B' || str == 'OPTIONB' || str == 'OPTION_B' || str == 'OPTB' || str == 'OPT_B') return 'B';
+    if (str == 'C' || str == 'OPTIONC' || str == 'OPTION_C' || str == 'OPTC' || str == 'OPT_C') return 'C';
+    if (str == 'D' || str == 'OPTIOND' || str == 'OPTION_D' || str == 'OPTD' || str == 'OPT_D') return 'D';
+
+    final numVal = int.tryParse(str);
+    if (numVal != null) {
+      if (numVal == 0) return 'A';
+      if (numVal == 1) return 'B';
+      if (numVal == 2) return 'C';
+      if (numVal == 3) return 'D';
+      if (numVal == 4) return 'D';
+    }
+
+    if (index >= 0 && index < standardKeys.length) {
+      return standardKeys[index];
+    }
+    return str;
+  }
+
+  if (rawOptions is Map) {
+    int idx = 0;
+    rawOptions.forEach((k, v) {
+      if (v != null) {
+        final keyName = normalizeKey(k, idx);
+        temp[keyName] = v.toString().trim();
+        idx++;
+      }
+    });
+  } else if (rawOptions is List) {
+    for (int i = 0; i < rawOptions.length && i < standardKeys.length; i++) {
+      if (rawOptions[i] != null) {
+        temp[standardKeys[i]] = rawOptions[i].toString().trim();
+      }
+    }
+  }
+
+  // Fallback to flat optionA, optionB, optionC, optionD fields
+  if (temp.isEmpty) {
+    final optA = json['optionA'] ?? json['option_a'];
+    final optB = json['optionB'] ?? json['option_b'];
+    final optC = json['optionC'] ?? json['option_c'];
+    final optD = json['optionD'] ?? json['option_d'];
+    if (optA != null) temp['A'] = optA.toString().trim();
+    if (optB != null) temp['B'] = optB.toString().trim();
+    if (optC != null) temp['C'] = optC.toString().trim();
+    if (optD != null) temp['D'] = optD.toString().trim();
+  }
+
+  // Guarantee canonical key ordering: A, B, C, D
+  final Map<String, String> canonicalMap = {};
+  for (final key in standardKeys) {
+    if (temp.containsKey(key)) {
+      canonicalMap[key] = temp[key]!;
+    }
+  }
+
+  // Preserve any additional keys if present
+  temp.forEach((k, v) {
+    if (!canonicalMap.containsKey(k)) {
+      canonicalMap[k] = v;
+    }
+  });
+
+  return canonicalMap;
+}
+
 /// Model representing a single sanitized question (without sensitive answer key data)
 /// provided to students during an active exam session.
 class SanitizedQuestionModel {
@@ -16,43 +92,8 @@ class SanitizedQuestionModel {
   });
 
   /// Factory constructor to parse a [SanitizedQuestionModel] from JSON.
-  ///
-  /// Handles three options payload shapes emitted by the backend:
-  ///   1. Map  — `{ "A": "Sulphur", "B": "Calc carb", ... }`
-  ///   2. List — `["Sulphur", "Calc carb", "Lyco", "Puls"]` → mapped to A/B/C/D
-  ///   3. Flat — `optionA`, `optionB`, `optionC`, `optionD` top-level fields
   factory SanitizedQuestionModel.fromJson(Map<String, dynamic> json) {
-    final rawOptions = json['options'];
-    final Map<String, String> parsedOptions = {};
-
-    if (rawOptions is Map) {
-      // Shape 1: { "A": "...", "B": "...", ... }
-      rawOptions.forEach((key, value) {
-        if (key != null && value != null) {
-          parsedOptions[key.toString()] = value.toString();
-        }
-      });
-    } else if (rawOptions is List) {
-      // Shape 2: ["opt1", "opt2", "opt3", "opt4"] → A/B/C/D
-      const keys = ['A', 'B', 'C', 'D'];
-      for (int i = 0; i < rawOptions.length && i < keys.length; i++) {
-        if (rawOptions[i] != null) {
-          parsedOptions[keys[i]] = rawOptions[i].toString();
-        }
-      }
-    }
-
-    // Shape 3 fallback: flat optionA/B/C/D fields (used by TestQuestionModel shape)
-    if (parsedOptions.isEmpty) {
-      final optA = json['optionA'] ?? json['option_a'];
-      final optB = json['optionB'] ?? json['option_b'];
-      final optC = json['optionC'] ?? json['option_c'];
-      final optD = json['optionD'] ?? json['option_d'];
-      if (optA != null) parsedOptions['A'] = optA.toString();
-      if (optB != null) parsedOptions['B'] = optB.toString();
-      if (optC != null) parsedOptions['C'] = optC.toString();
-      if (optD != null) parsedOptions['D'] = optD.toString();
-    }
+    final Map<String, String> parsedOptions = parseCanonicalOptions(json['options'], json);
 
     final String parsedId = json['_id'] as String? ??
         json['id'] as String? ??

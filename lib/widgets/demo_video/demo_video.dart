@@ -296,8 +296,8 @@ class _DemoClassVideoState extends State<DemoClassVideo> {
         : isMobile
             ? 450
             : isTablet
-                ? 470
-                : 500;
+                ? 450
+                : 450;
     return Container(
       width: double.infinity,
       color: Colors.white,

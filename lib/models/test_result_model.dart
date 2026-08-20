@@ -1,3 +1,5 @@
+import 'package:student_frontend/models/student_result_model.dart';
+
 /// Model representing the evaluation summary returned by backend upon submitting an exam.
 class TestResultModel {
   final String? resultId;
@@ -12,6 +14,7 @@ class TestResultModel {
   final double percentage;
   final double negativeMark;
   final double? penalty;
+  final List<StudentAnswer>? answers;
 
   const TestResultModel({
     this.resultId,
@@ -26,6 +29,7 @@ class TestResultModel {
     required this.percentage,
     this.negativeMark = 0.0,
     this.penalty,
+    this.answers,
   });
 
   /// Computed penalty value deducted for wrong answers.
@@ -40,10 +44,9 @@ class TestResultModel {
             ? json['result'] as Map<String, dynamic>
             : json;
 
-    final double scoreVal = (data['score'] as num?)?.toDouble() ??
+    final double? backendScore = (data['score'] as num?)?.toDouble() ??
         (data['totalScore'] as num?)?.toDouble() ??
-        (data['marksObtained'] as num?)?.toDouble() ??
-        0.0;
+        (data['marksObtained'] as num?)?.toDouble();
 
     final int totalM = (data['totalMarks'] as num?)?.toInt() ??
         (data['maxMarks'] as num?)?.toInt() ??
@@ -73,30 +76,62 @@ class TestResultModel {
         (data['negMark'] as num?)?.toDouble() ??
         (data['penaltyPerWrong'] as num?)?.toDouble() ??
         (data['negative'] as num?)?.toDouble() ??
-        (data['negativeScore'] as num?)?.toDouble() ??
+        (data['penaltyRate'] as num?)?.toDouble() ??
         0.0;
 
-    final double? penaltyVal = (data['penalty'] as num?)?.abs().toDouble() ??
+    double? penaltyVal = (data['penalty'] as num?)?.abs().toDouble() ??
         (data['negativeMarksDeducted'] as num?)?.abs().toDouble() ??
         (data['penaltyMarks'] as num?)?.abs().toDouble() ??
-        (data['penaltyDeducted'] as num?)?.abs().toDouble();
+        (data['penaltyDeducted'] as num?)?.abs().toDouble() ??
+        (data['negativeScore'] as num?)?.abs().toDouble() ??
+        (data['totalPenalty'] as num?)?.abs().toDouble() ??
+        (data['negative_marks_deducted'] as num?)?.abs().toDouble() ??
+        (data['penalty_marks'] as num?)?.abs().toDouble();
+
+    final int totalQCount = totalM > 0
+        ? (totalAtt > 0 ? totalAtt : (totalCorr + totalW))
+        : (totalCorr + totalW);
+
+    final double marksPerQ = (totalM > 0 && totalQCount > 0)
+        ? totalM / totalQCount
+        : 1.0;
+
+    final double grossScore = totalCorr * marksPerQ;
+    final double defaultNegMark = negMark > 0 ? negMark : 1.0;
+
+    if (penaltyVal == null || (penaltyVal == 0.0 && totalW > 0)) {
+      penaltyVal = (totalW * defaultNegMark).abs();
+    }
+
+    final double effectiveNegMark = defaultNegMark;
+    final double finalScore = backendScore ?? (grossScore - penaltyVal);
 
     final double pct = (data['percentage'] as num?)?.toDouble() ??
-        (totalM > 0 ? (scoreVal / totalM) * 100 : 0.0);
+        (totalM > 0 ? (finalScore / totalM) * 100 : 0.0);
+
+    List<StudentAnswer>? parsedAnswers;
+    if (data['answers'] is List) {
+      final list = data['answers'] as List;
+      parsedAnswers = list
+          .whereType<Map<String, dynamic>>()
+          .map((item) => StudentAnswer.fromJson(item))
+          .toList();
+    }
 
     return TestResultModel(
       resultId: data['_id'] as String? ?? data['resultId'] as String?,
       examId: data['examId'] as String?,
       examTitle: data['examTitle'] as String? ?? data['title'] as String?,
-      score: scoreVal,
+      score: finalScore,
       totalMarks: totalM,
       totalAttempted: totalAtt,
       totalCorrect: totalCorr,
       totalWrong: totalW,
       status: data['status'] as String? ?? 'Completed',
       percentage: pct,
-      negativeMark: negMark,
+      negativeMark: effectiveNegMark,
       penalty: penaltyVal,
+      answers: parsedAnswers,
     );
   }
 

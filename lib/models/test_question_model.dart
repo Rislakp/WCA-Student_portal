@@ -1,3 +1,5 @@
+import 'package:student_frontend/models/active_exam_model.dart';
+
 class TestQuestionModel {
   final String id;
   final String question;
@@ -79,18 +81,12 @@ class TestQuestionModel {
       optB = (json['optionB'] ?? json['option_b'] ?? '').toString().trim();
       optC = (json['optionC'] ?? json['option_c'] ?? '').toString().trim();
       optD = (json['optionD'] ?? json['option_d'] ?? '').toString().trim();
-    } else if (json['options'] is Map) {
-      final optsMap = json['options'] as Map<String, dynamic>;
-      optA = (optsMap['A'] ?? optsMap['a'] ?? optsMap['1'] ?? '').toString().trim();
-      optB = (optsMap['B'] ?? optsMap['b'] ?? optsMap['2'] ?? '').toString().trim();
-      optC = (optsMap['C'] ?? optsMap['c'] ?? optsMap['3'] ?? '').toString().trim();
-      optD = (optsMap['D'] ?? optsMap['d'] ?? optsMap['4'] ?? '').toString().trim();
-    } else if (json['options'] is List) {
-      final list = json['options'] as List;
-      if (list.isNotEmpty) optA = list[0]?.toString().trim() ?? '';
-      if (list.length > 1) optB = list[1]?.toString().trim() ?? '';
-      if (list.length > 2) optC = list[2]?.toString().trim() ?? '';
-      if (list.length > 3) optD = list[3]?.toString().trim() ?? '';
+    } else {
+      final optsMap = parseCanonicalOptions(json['options'], json);
+      optA = optsMap['A'] ?? '';
+      optB = optsMap['B'] ?? '';
+      optC = optsMap['C'] ?? '';
+      optD = optsMap['D'] ?? '';
     }
 
     // 4. Parse Correct Answer

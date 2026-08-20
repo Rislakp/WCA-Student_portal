@@ -353,31 +353,42 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
                         children: [
                           Expanded(
                             flex: 7,
-                            child: _buildQuestionSection(
-                              context,
-                              currentQuestion,
-                              totalQuestions,
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.all(20.0),
+                              child: _buildQuestionSection(
+                                context,
+                                currentQuestion,
+                                totalQuestions,
+                              ),
                             ),
                           ),
                           const VerticalDivider(width: 1),
                           Expanded(
                             flex: 3,
-                            child: _buildNavigatorPalette(
-                              context,
-                              totalQuestions,
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.all(20.0),
+                              child: _buildNavigatorPalette(
+                                context,
+                                totalQuestions,
+                              ),
                             ),
                           ),
                         ],
                       )
                     : SingleChildScrollView(
+                        padding: const EdgeInsets.all(20.0),
                         child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             _buildQuestionSection(
                               context,
                               currentQuestion,
                               totalQuestions,
                             ),
-                            const Divider(height: 1),
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 16.0),
+                              child: Divider(height: 1),
+                            ),
                             _buildNavigatorPalette(
                               context,
                               totalQuestions,
@@ -397,7 +408,7 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
   Widget _buildHeader(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final bool isTimerLow = _remainingSeconds <= 300; 
+    final bool isTimerLow = _remainingSeconds <= 300; // Warning threshold: 5 min
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -577,149 +588,149 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
     final colorScheme = theme.colorScheme;
     final String? selectedOption = _selectedAnswers[_currentIndex];
 
-    return Padding(
-      padding: const EdgeInsets.all(20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Q${_currentIndex + 1}. ${question.questionText}',
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-              color: colorScheme.onSurface,
-              height: 1.4,
-            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Q${_currentIndex + 1}. ${question.questionText}',
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: colorScheme.onSurface,
+            height: 1.4,
           ),
-          const SizedBox(height: 24),
-          // Guard: if the backend returned no parseable options, surface the issue
-          if (question.options.isEmpty) ...[
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: colorScheme.errorContainer,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.warning_amber_rounded, color: colorScheme.error),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Options could not be loaded for this question. '
-                      'Please contact support.',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.onErrorContainer,
-                      ),
+        ),
+        const SizedBox(height: 24),
+        // Guard: if the backend returned no parseable options, surface the issue
+        if (question.options.isEmpty) ...[
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: colorScheme.errorContainer,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.warning_amber_rounded, color: colorScheme.error),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Options could not be loaded for this question. '
+                    'Please contact support.',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colorScheme.onErrorContainer,
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ] else ...[
-            ...question.options.entries.map((entry) {
-              final String key = entry.key;
-              final String optionValue = entry.value;
-              final bool isSelected = selectedOption == key;
+          ),
+        ] else ...[
+          ...question.options.entries.map((entry) {
+            final String key = entry.key;
+            final String optionValue = entry.value;
+            final bool isSelected = selectedOption == key;
 
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 12.0),
-                child: InkWell(
-                  onTap: () => _selectOption(_currentIndex, key),
-                  borderRadius: BorderRadius.circular(10),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 150),
-                    padding: const EdgeInsets.all(16.0),
-                    decoration: BoxDecoration(
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 12.0),
+              child: InkWell(
+                onTap: () => _selectOption(_currentIndex, key),
+                borderRadius: BorderRadius.circular(10),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  padding: const EdgeInsets.all(16.0),
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? colorScheme.primaryContainer.withValues(alpha: 0.4)
+                        : colorScheme.surface,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
                       color: isSelected
-                          ? colorScheme.primaryContainer.withValues(alpha: 0.4)
-                          : colorScheme.surface,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: isSelected
-                            ? colorScheme.primary
-                            : colorScheme.outlineVariant,
-                        width: isSelected ? 2.0 : 1.0,
-                      ),
+                          ? colorScheme.primary
+                          : colorScheme.outlineVariant,
+                      width: isSelected ? 2.0 : 1.0,
                     ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 32,
-                          height: 32,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 32,
+                        height: 32,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: isSelected
+                              ? colorScheme.primary
+                              : colorScheme.surfaceContainerHighest,
+                        ),
+                        child: Center(
+                          child: Text(
+                            key,
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: isSelected
+                                  ? colorScheme.onPrimary
+                                  : colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Text(
+                          optionValue,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight:
+                                isSelected ? FontWeight.bold : FontWeight.normal,
                             color: isSelected
                                 ? colorScheme.primary
-                                : colorScheme.surfaceContainerHighest,
-                          ),
-                          child: Center(
-                            child: Text(
-                              key,
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: isSelected
-                                    ? colorScheme.onPrimary
-                                    : colorScheme.onSurfaceVariant,
-                              ),
-                            ),
+                                : colorScheme.onSurface,
                           ),
                         ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Text(
-                            optionValue,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontWeight:
-                                  isSelected ? FontWeight.bold : FontWeight.normal,
-                              color: isSelected
-                                  ? colorScheme.primary
-                                  : colorScheme.onSurface,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
-              );
-            }),
-          ],
-          const SizedBox(height: 20),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              OutlinedButton.icon(
-                onPressed:
-                    _currentIndex > 0 ? _handlePreviousQuestion : null,
-                icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                label: const Text('Previous'),
               ),
-              if (selectedOption != null)
-                TextButton(
-                  onPressed: () => _clearSelection(_currentIndex),
-                  child: Text(
-                    'Clear Selection',
-                    style: TextStyle(color: colorScheme.error),
-                  ),
-                ),
-              FilledButton.icon(
-                onPressed: _currentIndex < totalQuestions - 1
-                    ? _handleNextQuestion
-                    : _showSubmissionConfirmationDialog,
-                icon: Icon(
-                  _currentIndex < totalQuestions - 1
-                      ? Icons.arrow_forward_rounded
-                      : Icons.check_circle_rounded,
-                  size: 18,
-                ),
-                label: Text(
-                  _currentIndex < totalQuestions - 1 ? 'Next' : 'Submit Exam',
-                ),
-              ),
-            ],
-          ),
+            );
+          }),
         ],
-      ),
+        const SizedBox(height: 20),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 12,
+          runSpacing: 12,
+          children: [
+            OutlinedButton.icon(
+              onPressed:
+                  _currentIndex > 0 ? _handlePreviousQuestion : null,
+              icon: const Icon(Icons.arrow_back_rounded, size: 18),
+              label: const Text('Previous'),
+            ),
+            if (selectedOption != null)
+              TextButton(
+                onPressed: () => _clearSelection(_currentIndex),
+                child: Text(
+                  'Clear Selection',
+                  style: TextStyle(color: colorScheme.error),
+                ),
+              ),
+            FilledButton.icon(
+              onPressed: _currentIndex < totalQuestions - 1
+                  ? _handleNextQuestion
+                  : _showSubmissionConfirmationDialog,
+              icon: Icon(
+                _currentIndex < totalQuestions - 1
+                    ? Icons.arrow_forward_rounded
+                    : Icons.check_circle_rounded,
+                size: 18,
+              ),
+              label: Text(
+                _currentIndex < totalQuestions - 1 ? 'Next' : 'Submit Exam',
+              ),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -731,106 +742,101 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    return Padding(
-      padding: const EdgeInsets.all(20.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Question Navigator',
-            style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.bold,
-              color: colorScheme.onSurface,
-            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Question Navigator',
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.bold,
+            color: colorScheme.onSurface,
           ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 10,
-            runSpacing: 6,
-            children: [
-              _buildLegendItem(context, color: colorScheme.primary, label: 'Answered'),
-              _buildLegendItem(context, color: Colors.orange.shade800, label: 'Skipped'),
-              _buildLegendItem(context, color: colorScheme.surfaceContainerHighest, label: 'Not Visited'),
-            ],
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 10,
+          runSpacing: 6,
+          children: [
+            _buildLegendItem(context, color: colorScheme.primary, label: 'Answered'),
+            _buildLegendItem(context, color: Colors.orange.shade800, label: 'Skipped'),
+            _buildLegendItem(context, color: colorScheme.surfaceContainerHighest, label: 'Not Visited'),
+          ],
+        ),
+        const SizedBox(height: 16),
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 5,
+            crossAxisSpacing: 8,
+            mainAxisSpacing: 8,
+            childAspectRatio: 1.1,
           ),
-          const SizedBox(height: 16),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: isMobile
-                ? const NeverScrollableScrollPhysics()
-                : const ClampingScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 5,
-              crossAxisSpacing: 8,
-              mainAxisSpacing: 8,
-              childAspectRatio: 1.1,
-            ),
-            itemCount: totalQuestions,
-            itemBuilder: (context, index) {
-              final bool isAnswered =
-                  _selectedAnswers.containsKey(index) && _selectedAnswers[index] != null;
-              final bool isSkipped = _skippedQuestions.contains(index);
-              final bool isActive = index == _currentIndex;
+          itemCount: totalQuestions,
+          itemBuilder: (context, index) {
+            final bool isAnswered =
+                _selectedAnswers.containsKey(index) && _selectedAnswers[index] != null;
+            final bool isSkipped = _skippedQuestions.contains(index);
+            final bool isActive = index == _currentIndex;
 
-              Color bgColor = colorScheme.surfaceContainerHighest;
-              Color textColor = colorScheme.onSurfaceVariant;
+            Color bgColor = colorScheme.surfaceContainerHighest;
+            Color textColor = colorScheme.onSurfaceVariant;
 
-              if (isAnswered) {
-                bgColor = colorScheme.primary;
-                textColor = colorScheme.onPrimary;
-              } else if (isSkipped) {
-                bgColor = Colors.orange.shade100;
-                textColor = Colors.orange.shade900;
-              }
+            if (isAnswered) {
+              bgColor = colorScheme.primary;
+              textColor = colorScheme.onPrimary;
+            } else if (isSkipped) {
+              bgColor = Colors.orange.shade100;
+              textColor = Colors.orange.shade900;
+            }
 
-              return InkWell(
-                onTap: () => _navigateToQuestion(index),
-                borderRadius: BorderRadius.circular(8),
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: bgColor,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(
-                      color: isActive
-                          ? colorScheme.primary
-                          : (isAnswered
-                              ? colorScheme.primary
-                              : colorScheme.outlineVariant),
-                      width: isActive ? 2.5 : 1.0,
-                    ),
-                  ),
-                  child: Center(
-                    child: Text(
-                      '${index + 1}',
-                      style: TextStyle(
-                        fontWeight:
-                            isActive || isAnswered ? FontWeight.bold : FontWeight.normal,
-                        color: textColor,
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            },
-          ),
-          const SizedBox(height: 24),
-          SizedBox(
-            width: double.infinity,
-            height: 44,
-            child: FilledButton.icon(
-              onPressed: _showSubmissionConfirmationDialog,
-              icon: const Icon(Icons.send_rounded, size: 18),
-              label: const Text('Submit Exam'),
-              style: FilledButton.styleFrom(
-                backgroundColor: colorScheme.primary,
-                shape: RoundedRectangleBorder(
+            return InkWell(
+              onTap: () => _navigateToQuestion(index),
+              borderRadius: BorderRadius.circular(8),
+              child: Container(
+                decoration: BoxDecoration(
+                  color: bgColor,
                   borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: isActive
+                        ? colorScheme.primary
+                        : (isAnswered
+                            ? colorScheme.primary
+                            : colorScheme.outlineVariant),
+                    width: isActive ? 2.5 : 1.0,
+                  ),
                 ),
+                child: Center(
+                  child: Text(
+                    '${index + 1}',
+                    style: TextStyle(
+                      fontWeight:
+                          isActive || isAnswered ? FontWeight.bold : FontWeight.normal,
+                      color: textColor,
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 24),
+        SizedBox(
+          width: double.infinity,
+          height: 44,
+          child: FilledButton.icon(
+            onPressed: _showSubmissionConfirmationDialog,
+            icon: const Icon(Icons.send_rounded, size: 18),
+            label: const Text('Submit Exam'),
+            style: FilledButton.styleFrom(
+              backgroundColor: colorScheme.primary,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
               ),
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 

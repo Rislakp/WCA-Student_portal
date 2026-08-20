@@ -31,7 +31,7 @@ class DashboardDesktop extends StatelessWidget {
                         ],
                       ),
 
-                      SizedBox(height: 80),
+                      SizedBox(height: 60),
                       CategoryScreen(),
 
                       SizedBox(height: 80),

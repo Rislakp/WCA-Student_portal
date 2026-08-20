@@ -2,51 +2,227 @@ import 'package:flutter/material.dart';
 import 'package:student_frontend/models/active_exam_model.dart';
 import 'package:student_frontend/models/student_result_model.dart';
 
-/// Helper to normalize any option representation (letter, index, label, text) to standard 'A', 'B', 'C', 'D'.
-String normalizeOptionKey(dynamic raw, Map<String, String> options) {
-  if (raw == null) return '';
-  final str = raw.toString().trim();
-  if (str.isEmpty) return '';
+/// Data structure representing resolved option key (e.g. "B") and corresponding option text (e.g. "Right coronary artery").
+class OptionResolution {
+  final String key;
+  final String text;
+
+  const OptionResolution({this.key = '', this.text = ''});
+
+  bool get isValid => key.isNotEmpty || text.isNotEmpty;
+
+  /// Explicitly display letter and text e.g. "Option B (Right coronary artery)"
+  String get displayText {
+    final cleanKey = key.trim().toUpperCase();
+    final cleanText = text.trim();
+
+    if (cleanKey.isNotEmpty && cleanText.isNotEmpty) {
+      return 'Option $cleanKey ($cleanText)';
+    } else if (cleanKey.isNotEmpty) {
+      return 'Option $cleanKey';
+    } else if (cleanText.isNotEmpty) {
+      return cleanText;
+    }
+    return '';
+  }
+}
+
+/// Helper function to safely match raw backend option (letter key "B", index 1, or option text) against the question's options list.
+OptionResolution resolveOptionTextAndKey(dynamic rawOption, Map<String, String> options) {
+  if (rawOption == null) return const OptionResolution();
+
+  final str = rawOption.toString().trim();
+  if (str.isEmpty) return const OptionResolution();
 
   final upper = str.toUpperCase();
-  // 1. Single standard letter
-  if (upper == 'A' || upper == 'B' || upper == 'C' || upper == 'D') {
-    return upper;
+  final lower = str.toLowerCase();
+
+  // 1. Direct match on options map keys (case-insensitive) e.g. key 'B' or 'b'
+  for (final entry in options.entries) {
+    if (entry.key.trim().toUpperCase() == upper) {
+      return OptionResolution(key: entry.key.trim().toUpperCase(), text: entry.value.trim());
+    }
   }
 
-  // 2. Formats like "Option A", "Option_A", "Opt A", "(A)"
-  final match = RegExp(r'^(?:OPTION[\s_]*)?\(?([A-D])\)?$', caseSensitive: false).firstMatch(str);
-  if (match != null) {
-    return match.group(1)!.toUpperCase();
+  // 2. Exact match on option text values in options map
+  for (final entry in options.entries) {
+    if (entry.value.trim().toLowerCase() == lower) {
+      return OptionResolution(key: entry.key.trim().toUpperCase(), text: entry.value.trim());
+    }
   }
 
-  // 3. Integer index: 0 -> A, 1 -> B, 2 -> C, 3 -> D
+  // 3. Extract letter (A-D) from formats like "Option B", "Opt B", "Choice B", "(B)", "B.", "B)"
+  final letterMatch = RegExp(
+    r'^(?:OPTION|OPT|CHOICE)[\s_\-\.]*\(?([A-D])\)?[\.\)]*$',
+    caseSensitive: false,
+  ).firstMatch(str);
+  if (letterMatch != null) {
+    final letter = letterMatch.group(1)!.toUpperCase();
+    final optionText = _lookupTextByKeyOrIndex(letter, options);
+    return OptionResolution(key: letter, text: optionText);
+  }
+
+  final standaloneLetterMatch = RegExp(
+    r'^\(?([A-D])\)?[\.\)]*$',
+    caseSensitive: false,
+  ).firstMatch(str);
+  if (standaloneLetterMatch != null) {
+    final letter = standaloneLetterMatch.group(1)!.toUpperCase();
+    final optionText = _lookupTextByKeyOrIndex(letter, options);
+    return OptionResolution(key: letter, text: optionText);
+  }
+
+  // 4. Extract numeric index e.g. 0 -> A, 1 -> B, 2 -> C, 3 -> D
   final numVal = int.tryParse(str);
   if (numVal != null) {
-    if (numVal >= 0 && numVal <= 3) {
-      return const ['A', 'B', 'C', 'D'][numVal];
-    } else if (numVal >= 1 && numVal <= 4) {
-      return const ['A', 'B', 'C', 'D'][numVal - 1];
+    const letters = ['A', 'B', 'C', 'D'];
+    String resolvedKey = '';
+    if (numVal >= 0 && numVal < letters.length) {
+      resolvedKey = letters[numVal];
+    } else if (numVal >= 1 && numVal <= letters.length) {
+      resolvedKey = letters[numVal - 1];
+    }
+    if (resolvedKey.isNotEmpty) {
+      final optionText = _lookupTextByKeyOrIndex(resolvedKey, options);
+      return OptionResolution(key: resolvedKey, text: optionText);
     }
   }
 
-  // 4. Exact match on option keys (e.g., '1', '2', etc.)
-  for (final key in options.keys) {
-    if (key.trim().toUpperCase() == upper) {
-      return key.trim().toUpperCase();
+  // 5. Substring match on option text values for longer strings (>2 chars)
+  if (lower.length > 2) {
+    for (final entry in options.entries) {
+      final val = entry.value.trim().toLowerCase();
+      if (val.isNotEmpty && (val == lower || val.contains(lower) || lower.contains(val))) {
+        return OptionResolution(key: entry.key.trim().toUpperCase(), text: entry.value.trim());
+      }
     }
   }
 
-  // 5. Match on option text value (e.g. raw is "Pulsatilla nigricans")
-  final lowerRaw = str.toLowerCase();
+  // 6. If str is a letter A-D even if options map is empty or unpopulated
+  if (upper.length == 1 && RegExp(r'[A-D]').hasMatch(upper)) {
+    return OptionResolution(key: upper, text: _lookupTextByKeyOrIndex(upper, options));
+  }
+
+  return OptionResolution(key: upper, text: str);
+}
+
+String _lookupTextByKeyOrIndex(String key, Map<String, String> options) {
+  if (options.isEmpty) return '';
+  final upperKey = key.trim().toUpperCase();
+
+  if (options.containsKey(upperKey)) {
+    return options[upperKey]!.trim();
+  }
+
   for (final entry in options.entries) {
-    final val = entry.value.trim().toLowerCase();
-    if (val.isNotEmpty && (val == lowerRaw || val.contains(lowerRaw) || lowerRaw.contains(val))) {
-      return entry.key.trim().toUpperCase();
+    if (entry.key.trim().toUpperCase() == upperKey) {
+      return entry.value.trim();
     }
   }
 
-  return upper;
+  const standardKeys = ['A', 'B', 'C', 'D'];
+  final idx = standardKeys.indexOf(upperKey);
+  if (idx >= 0 && options.length > idx) {
+    return options.values.elementAt(idx).trim();
+  }
+
+  return '';
+}
+
+/// Helper function to safely extract correct answer keys from any question map structure (flat or nested)
+String extractCorrectOptionFromMap(Map<String, dynamic>? map) {
+  if (map == null) return '';
+
+  Map<String, dynamic> target = Map<String, dynamic>.from(map);
+  if (map['question'] is Map<String, dynamic>) {
+    target.addAll(map['question'] as Map<String, dynamic>);
+  }
+  if (map['questionId'] is Map<String, dynamic>) {
+    target.addAll(map['questionId'] as Map<String, dynamic>);
+  }
+  if (map['questionData'] is Map<String, dynamic>) {
+    target.addAll(map['questionData'] as Map<String, dynamic>);
+  }
+
+  final raw = target['correctOption'] ??
+      target['correctAnswer'] ??
+      target['correct_option'] ??
+      target['correct_answer'] ??
+      target['correctOptionKey'] ??
+      target['correct_option_key'] ??
+      target['correctAnswerKey'] ??
+      target['correct_answer_key'] ??
+      target['correctOptionId'] ??
+      target['correct_option_id'] ??
+      target['correct'] ??
+      target['answerKey'] ??
+      target['answer'] ??
+      target['rightAnswer'] ??
+      target['rightOption'] ??
+      target['correct_val'] ??
+      target['correctVal'];
+
+  if (raw != null) {
+    final str = raw.toString().trim();
+    if (str.isNotEmpty) return str;
+  }
+
+  final rawIndex = target['correctIndex'] ??
+      target['correct_index'] ??
+      target['correctAnswerIndex'] ??
+      target['correctOptionIndex'] ??
+      target['correct_option_index'];
+  if (rawIndex != null) {
+    final idx = int.tryParse(rawIndex.toString());
+    if (idx != null) {
+      const letters = ['A', 'B', 'C', 'D'];
+      if (idx >= 0 && idx < letters.length) {
+        return letters[idx];
+      } else if (idx >= 1 && idx <= letters.length) {
+        return letters[idx - 1];
+      }
+    }
+  }
+
+  return '';
+}
+
+/// Helper to normalize any option representation (letter, index, label, text) to standard option key e.g. 'A', 'B', 'C', 'D'.
+String normalizeOptionKey(dynamic raw, Map<String, String> options) {
+  return resolveOptionTextAndKey(raw, options).key;
+}
+
+/// Unified helper to verify whether a student's answer is correct.
+bool isAnswerCorrect({
+  required dynamic selectedOption,
+  required dynamic correctOption,
+  Map<String, String> options = const {},
+  bool? isCorrectFromBackend,
+}) {
+  if (isCorrectFromBackend == true) return true;
+
+  final userRes = resolveOptionTextAndKey(selectedOption, options);
+  final correctRes = resolveOptionTextAndKey(correctOption, options);
+
+  if (!userRes.isValid || !correctRes.isValid) return false;
+
+  // 1. Direct key match (e.g. "B" == "B")
+  if (userRes.key.isNotEmpty && correctRes.key.isNotEmpty && userRes.key == correctRes.key) {
+    return true;
+  }
+
+  // 2. Direct text match (case-insensitive)
+  if (userRes.text.isNotEmpty && correctRes.text.isNotEmpty && userRes.text.toLowerCase() == correctRes.text.toLowerCase()) {
+    return true;
+  }
+
+  final selStr = selectedOption?.toString().trim() ?? '';
+  final corrStr = correctOption?.toString().trim() ?? '';
+  if (selStr.isNotEmpty && corrStr.isNotEmpty && selStr.toLowerCase() == corrStr.toLowerCase()) {
+    return true;
+  }
+
+  return false;
 }
 
 /// Representation of an item in the Answer Key breakdown list.
@@ -78,16 +254,23 @@ class AnswerKeyItem {
     if (key.trim().isEmpty) return '';
     final cleanKey = normalizeOptionKey(key, options);
 
+    // 1. Direct lookup by key (e.g. 'B')
     if (options.containsKey(cleanKey)) {
       return options[cleanKey]!;
     }
-    // Search case-insensitively
+    // 2. Case-insensitive key lookup
     for (final entry in options.entries) {
       if (entry.key.trim().toUpperCase() == cleanKey) {
         return entry.value;
       }
     }
-    // If key itself matches one of the option values
+    // 3. Positional lookup for A, B, C, D if options map keys are indexed
+    const standardKeys = ['A', 'B', 'C', 'D'];
+    final keyIdx = standardKeys.indexOf(cleanKey);
+    if (keyIdx >= 0 && options.length > keyIdx) {
+      return options.values.elementAt(keyIdx);
+    }
+    // 4. If key itself matches one of option text values
     for (final val in options.values) {
       if (val.trim().toLowerCase() == key.trim().toLowerCase()) {
         return val.trim();
@@ -142,10 +325,8 @@ List<AnswerKeyItem> buildAnswerKeyItems({
         opts = ans.options!;
       } else if (matchedQ != null && matchedQ.options.isNotEmpty) {
         opts = matchedQ.options;
-      } else if (rawExamQ != null && rawExamQ['options'] is Map) {
-        opts = (rawExamQ['options'] as Map).map(
-          (k, v) => MapEntry(k.toString(), v?.toString() ?? ''),
-        );
+      } else if (rawExamQ != null) {
+        opts = parseCanonicalOptions(rawExamQ['options'], rawExamQ);
       }
 
       String userAns = ans.selectedOption.trim();
@@ -157,30 +338,38 @@ List<AnswerKeyItem> buildAnswerKeyItems({
       } else if (matchedQ?.correctAnswer != null && matchedQ!.correctAnswer!.trim().isNotEmpty) {
         rawCorrect = matchedQ.correctAnswer!.trim();
       } else if (rawExamQ != null) {
-        rawCorrect = (rawExamQ['correctAnswer'] ??
-                rawExamQ['correctOption'] ??
-                rawExamQ['correct_answer'] ??
-                rawExamQ['correct_option'] ??
-                rawExamQ['correct'] ??
-                rawExamQ['answerKey'] ??
-                rawExamQ['answer'] ??
-                '')
-            .toString()
-            .trim();
+        rawCorrect = extractCorrectOptionFromMap(rawExamQ);
       }
 
-      if (rawCorrect.isEmpty && ans.isCorrect && userAns.isNotEmpty) {
+      final bool isBackendCorrect = ans.isCorrect ||
+          (rawExamQ != null &&
+              (rawExamQ['isCorrect'] == true ||
+                  rawExamQ['is_correct'] == true ||
+                  rawExamQ['isCorrect'] == 'true' ||
+                  rawExamQ['is_correct'] == 'true'));
+
+      if (rawCorrect.isEmpty && isBackendCorrect && userAns.isNotEmpty) {
         rawCorrect = userAns;
       }
 
       final normalizedUserAns = normalizeOptionKey(userAns, opts);
       final normalizedCorrect = normalizeOptionKey(rawCorrect, opts);
 
-      final bool isAns = normalizedUserAns.isNotEmpty || userAns.isNotEmpty;
-      final bool isCorr = ans.isCorrect ||
-          (normalizedCorrect.isNotEmpty &&
-              normalizedUserAns.isNotEmpty &&
-              normalizedCorrect == normalizedUserAns);
+      final bool isAns = userAns.isNotEmpty || normalizedUserAns.isNotEmpty;
+      bool isCorr = isAnswerCorrect(
+        selectedOption: userAns,
+        correctOption: rawCorrect,
+        options: opts,
+        isCorrectFromBackend: isBackendCorrect,
+      );
+
+      if (!isCorr && normalizedUserAns.isNotEmpty && normalizedCorrect.isNotEmpty) {
+        isCorr = (normalizedUserAns == normalizedCorrect);
+      }
+
+      if (isCorr && rawCorrect.isEmpty && userAns.isNotEmpty) {
+        rawCorrect = userAns;
+      }
 
       items.add(
         AnswerKeyItem(
@@ -214,9 +403,15 @@ List<AnswerKeyItem> buildAnswerKeyItems({
       final normalizedUserAns = normalizeOptionKey(userAns, q.options);
       final normalizedCorrect = normalizeOptionKey(correctAns, q.options);
 
-      final bool isCorr = normalizedCorrect.isNotEmpty &&
-          normalizedUserAns.isNotEmpty &&
-          normalizedCorrect == normalizedUserAns;
+      bool isCorr = isAnswerCorrect(
+        selectedOption: userAns,
+        correctOption: correctAns,
+        options: q.options,
+      );
+
+      if (!isCorr && normalizedUserAns.isNotEmpty && normalizedCorrect.isNotEmpty) {
+        isCorr = (normalizedUserAns == normalizedCorrect);
+      }
 
       items.add(
         AnswerKeyItem(
@@ -756,7 +951,22 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    final bool isCorrect = item.isCorrect;
+    // Resolve student selection and correct answer using resolveOptionTextAndKey
+    final userRes = resolveOptionTextAndKey(item.selectedOption, item.options);
+    final correctRes = resolveOptionTextAndKey(item.correctOption, item.options);
+
+    final String correctLabel = correctRes.key;
+
+    // Dynamic evaluation check: Correct if item.isCorrect OR if keys match OR if option texts match
+    bool isCorrect = item.isCorrect ||
+        (userRes.key.isNotEmpty && correctRes.key.isNotEmpty && userRes.key == correctRes.key) ||
+        (userRes.text.isNotEmpty && correctRes.text.isNotEmpty && userRes.text.toLowerCase() == correctRes.text.toLowerCase()) ||
+        isAnswerCorrect(
+          selectedOption: item.selectedOption,
+          correctOption: item.correctOption,
+          options: item.options,
+        );
+
     final bool isAnswered = item.isAnswered;
 
     Color statusColor;
@@ -780,17 +990,6 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
       statusText = 'Unanswered';
       statusIcon = Icons.remove_circle_outline_rounded;
     }
-
-    // Resolve student's selected label and text
-    final String selectedLabel = normalizeOptionKey(item.selectedOption, item.options);
-    final String selectedText = item.getOptionLabel(selectedLabel.isNotEmpty ? selectedLabel : item.selectedOption);
-
-    // Resolve actual correct label and text
-    String correctLabel = normalizeOptionKey(item.correctOption, item.options);
-    if (correctLabel.isEmpty && isCorrect && selectedLabel.isNotEmpty) {
-      correctLabel = selectedLabel;
-    }
-    final String correctText = item.getOptionLabel(correctLabel.isNotEmpty ? correctLabel : item.correctOption);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
@@ -881,13 +1080,25 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
               Column(
                 children: item.options.entries.map((entry) {
                   final optKey = entry.key.trim().toUpperCase();
-                  final optVal = entry.value;
+                  final optVal = entry.value.trim();
 
-                  final bool isOptionCorrect = correctLabel.isNotEmpty &&
-                      optKey == correctLabel.trim().toUpperCase();
                   final bool isOptionSelected = isAnswered &&
-                      selectedLabel.isNotEmpty &&
-                      optKey == selectedLabel.trim().toUpperCase();
+                      ((userRes.key.isNotEmpty && optKey == userRes.key) ||
+                          (userRes.text.isNotEmpty && optVal.toLowerCase() == userRes.text.toLowerCase()) ||
+                          isAnswerCorrect(
+                            selectedOption: optKey,
+                            correctOption: item.selectedOption,
+                            options: item.options,
+                          ));
+
+                  final bool isOptionCorrect = (isCorrect && isOptionSelected) ||
+                      (correctRes.key.isNotEmpty && optKey == correctRes.key) ||
+                      (correctRes.text.isNotEmpty && optVal.toLowerCase() == correctRes.text.toLowerCase()) ||
+                      isAnswerCorrect(
+                        selectedOption: optKey,
+                        correctOption: item.correctOption,
+                        options: item.options,
+                      );
 
                   Color optBg = Colors.transparent;
                   Color optBorder = colorScheme.outlineVariant.withValues(alpha: 0.6);
@@ -1058,7 +1269,7 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
                 ),
               ),
               child: isCorrect
-                  ? // 1. SINGLE LINE DISPLAY for Correct Questions (Matches image_5.png)
+                  ? // 1. SINGLE LINE DISPLAY for Correct Questions
                   Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -1077,11 +1288,9 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
                         ),
                         Expanded(
                           child: Text(
-                            selectedText.isNotEmpty
-                                ? 'Option $selectedLabel ($selectedText)'
-                                : (selectedLabel.isNotEmpty
-                                    ? 'Option $selectedLabel'
-                                    : (isAnswered ? 'Option ${item.selectedOption}' : 'Not Attempted')),
+                            correctRes.displayText.isNotEmpty
+                                ? correctRes.displayText
+                                : userRes.displayText,
                             style: theme.textTheme.bodySmall?.copyWith(
                               fontWeight: FontWeight.bold,
                               color: Colors.green.shade800,
@@ -1090,10 +1299,10 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
                         ),
                       ],
                     )
-                  : // 2. DUAL DISPLAY for Incorrect / Unanswered Questions (Matches image_6.png)
+                  : // 2. DUAL DISPLAY for Incorrect / Unanswered Questions
                   Column(
                       children: [
-                        // Line 1: Student's Choice (with red 'x' icon)
+                        // Line 1: Student's Choice
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -1116,13 +1325,11 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
                             ),
                             Expanded(
                               child: Text(
-                                selectedText.isNotEmpty
-                                    ? 'Option $selectedLabel ($selectedText)'
-                                    : (selectedLabel.isNotEmpty
-                                        ? 'Option $selectedLabel'
-                                        : (isAnswered
-                                            ? 'Option ${item.selectedOption}'
-                                            : 'Not Attempted')),
+                                isAnswered
+                                    ? (userRes.displayText.isNotEmpty
+                                        ? userRes.displayText
+                                        : 'Option ${item.selectedOption}')
+                                    : 'Not Attempted',
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   fontWeight: FontWeight.bold,
                                   color: isAnswered
@@ -1135,7 +1342,7 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
                         ),
                         const Divider(height: 16, thickness: 0.8),
 
-                        // Line 2: Actual Correct Option (with green '✓' icon)
+                        // Line 2: Actual Correct Option
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -1154,17 +1361,13 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
                             ),
                             Expanded(
                               child: Text(
-                                correctLabel.isNotEmpty
-                                    ? (correctText.isNotEmpty
-                                        ? 'Option $correctLabel ($correctText)'
-                                        : 'Option $correctLabel')
-                                    : (correctText.isNotEmpty
-                                        ? correctText
+                                correctRes.displayText.isNotEmpty
+                                    ? correctRes.displayText
+                                    : (correctLabel.isNotEmpty
+                                        ? 'Option $correctLabel'
                                         : (item.correctOption.isNotEmpty
                                             ? 'Option ${item.correctOption}'
-                                            : (item.options.isNotEmpty
-                                                ? 'Option ${item.options.keys.first} (${item.options.values.first})'
-                                                : 'Not Specified'))),
+                                            : '')),
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   fontWeight: FontWeight.bold,
                                   color: Colors.green.shade800,
