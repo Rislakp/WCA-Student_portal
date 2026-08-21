@@ -48,7 +48,6 @@ class StudentResult {
 
   /// Computed penalty marks deducted (always positive magnitude).
   double get calculatedPenalty {
-    if (penalty != null && penalty! > 0) return penalty!.abs();
     final rate = effectiveNegativeMarkRate;
     return (totalWrong * rate).abs();
   }
@@ -175,15 +174,6 @@ class StudentResult {
         (json['penaltyRate'] as num?)?.toDouble() ??
         examInfo.negativeMark;
 
-    double? penaltyVal = (json['penalty'] as num?)?.abs().toDouble() ??
-        (json['negativeMarksDeducted'] as num?)?.abs().toDouble() ??
-        (json['penaltyMarks'] as num?)?.abs().toDouble() ??
-        (json['penaltyDeducted'] as num?)?.abs().toDouble() ??
-        (json['negativeScore'] as num?)?.abs().toDouble() ??
-        (json['totalPenalty'] as num?)?.abs().toDouble() ??
-        (json['negative_marks_deducted'] as num?)?.abs().toDouble() ??
-        (json['penalty_marks'] as num?)?.abs().toDouble();
-
     // Re-evaluate total counts from parsed answers if available
     int finalCorrect = (json['totalCorrect'] as num?)?.toInt() ??
         (json['correct'] as num?)?.toInt() ??
@@ -216,20 +206,9 @@ class StudentResult {
             ? rawTotalMarks / totalQCount
             : 1.0);
 
-    final double? backendScore = (json['score'] as num?)?.toDouble() ??
-        (json['totalScore'] as num?)?.toDouble() ??
-        (json['marksObtained'] as num?)?.toDouble();
-
     final double grossScore = finalCorrect * marksPerQ;
-    final double defaultNegMark = negMark > 0 ? negMark : 1.0;
-
-    // Calculate penaltyVal (fixed -1 per wrong answer if penaltyVal is null or 0 with wrong answers)
-    if (penaltyVal == null || (penaltyVal == 0.0 && finalWrong > 0)) {
-      penaltyVal = (finalWrong * defaultNegMark).abs();
-    }
-
-    final double effectiveNegMark = defaultNegMark;
-    final double finalScore = backendScore ?? (grossScore - penaltyVal);
+    final double calculatedPenaltyVal = (finalWrong * negMark).abs();
+    final double finalScore = grossScore - calculatedPenaltyVal;
 
     return StudentResult(
       id: json['_id']?.toString() ?? json['id']?.toString() ?? '',
@@ -242,8 +221,8 @@ class StudentResult {
       totalWrong: finalWrong,
       status: json['status']?.toString() ?? 'Completed',
       answers: parsedAnswers,
-      negativeMark: effectiveNegMark,
-      penalty: penaltyVal,
+      negativeMark: negMark,
+      penalty: calculatedPenaltyVal,
       createdAt: parsedCreatedAt,
       updatedAt: parsedUpdatedAt,
     );

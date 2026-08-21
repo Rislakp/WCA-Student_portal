@@ -33,7 +33,7 @@ class TestResultModel {
   });
 
   /// Computed penalty value deducted for wrong answers.
-  double get calculatedPenalty => penalty ?? (totalWrong * negativeMark);
+  double get calculatedPenalty => (totalWrong * negativeMark).abs();
 
   /// Factory constructor to safely parse a [TestResultModel] from backend JSON response.
   factory TestResultModel.fromJson(Map<String, dynamic> json) {
@@ -43,10 +43,6 @@ class TestResultModel {
         : (json['result'] is Map<String, dynamic>)
             ? json['result'] as Map<String, dynamic>
             : json;
-
-    final double? backendScore = (data['score'] as num?)?.toDouble() ??
-        (data['totalScore'] as num?)?.toDouble() ??
-        (data['marksObtained'] as num?)?.toDouble();
 
     final int totalM = (data['totalMarks'] as num?)?.toInt() ??
         (data['maxMarks'] as num?)?.toInt() ??
@@ -79,15 +75,6 @@ class TestResultModel {
         (data['penaltyRate'] as num?)?.toDouble() ??
         0.0;
 
-    double? penaltyVal = (data['penalty'] as num?)?.abs().toDouble() ??
-        (data['negativeMarksDeducted'] as num?)?.abs().toDouble() ??
-        (data['penaltyMarks'] as num?)?.abs().toDouble() ??
-        (data['penaltyDeducted'] as num?)?.abs().toDouble() ??
-        (data['negativeScore'] as num?)?.abs().toDouble() ??
-        (data['totalPenalty'] as num?)?.abs().toDouble() ??
-        (data['negative_marks_deducted'] as num?)?.abs().toDouble() ??
-        (data['penalty_marks'] as num?)?.abs().toDouble();
-
     final int totalQCount = totalM > 0
         ? (totalAtt > 0 ? totalAtt : (totalCorr + totalW))
         : (totalCorr + totalW);
@@ -97,14 +84,8 @@ class TestResultModel {
         : 1.0;
 
     final double grossScore = totalCorr * marksPerQ;
-    final double defaultNegMark = negMark > 0 ? negMark : 1.0;
-
-    if (penaltyVal == null || (penaltyVal == 0.0 && totalW > 0)) {
-      penaltyVal = (totalW * defaultNegMark).abs();
-    }
-
-    final double effectiveNegMark = defaultNegMark;
-    final double finalScore = backendScore ?? (grossScore - penaltyVal);
+    final double calculatedPenaltyVal = (totalW * negMark).abs();
+    final double finalScore = grossScore - calculatedPenaltyVal;
 
     final double pct = (data['percentage'] as num?)?.toDouble() ??
         (totalM > 0 ? (finalScore / totalM) * 100 : 0.0);
@@ -129,8 +110,8 @@ class TestResultModel {
       totalWrong: totalW,
       status: data['status'] as String? ?? 'Completed',
       percentage: pct,
-      negativeMark: effectiveNegMark,
-      penalty: penaltyVal,
+      negativeMark: negMark,
+      penalty: calculatedPenaltyVal,
       answers: parsedAnswers,
     );
   }

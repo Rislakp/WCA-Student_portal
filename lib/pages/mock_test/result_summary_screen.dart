@@ -230,15 +230,12 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
           final String dateStr = _formatDate(activeResult.createdAt);
 
           // Resolve designated negative marking weight per question from all available sources
-          final double negativeMarkRate = (widget.negativeMark != null && widget.negativeMark! > 0)
-              ? widget.negativeMark!
-              : (activeResult.negativeMark > 0
-                  ? activeResult.negativeMark
-                  : (activeResult.exam.negativeMark > 0
-                      ? activeResult.exam.negativeMark
-                      : (widget.result?.negativeMark != null && widget.result!.negativeMark > 0
-                          ? widget.result!.negativeMark
-                          : 0.0)));
+          final double negativeMarkRate = widget.negativeMark ??
+              (activeResult.exam.negativeMark > 0
+                  ? activeResult.exam.negativeMark
+                  : (activeResult.negativeMark > 0
+                      ? activeResult.negativeMark
+                      : (widget.result?.negativeMark ?? 0.0)));
 
           final int totalAttemptedCount = activeResult.totalAttempted;
           final int totalCorrectCount = activeResult.totalCorrect;
@@ -259,20 +256,8 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                   ? totalMarks.toDouble() / totalQuestions
                   : 1.0);
 
-          final double effectiveNegativeRate = negativeMarkRate > 0 ? negativeMarkRate : 1.0;
-
-          // Calculate total penalty by multiplying wrong count by negative rate (1 per wrong answer)
-          double penaltyDeducted = 0.0;
-          if (activeResult.penalty != null && activeResult.penalty! > 0) {
-            penaltyDeducted = activeResult.penalty!.abs();
-          } else if (widget.result?.penalty != null && widget.result!.penalty! > 0) {
-            penaltyDeducted = widget.result!.penalty!.abs();
-          } else if (activeResult.calculatedPenalty > 0) {
-            penaltyDeducted = activeResult.calculatedPenalty;
-          } else {
-            penaltyDeducted = (totalWrongCount * effectiveNegativeRate).abs();
-          }
-
+          // Calculate total penalty by multiplying wrong count by exact negativeMark rate (totalWrong * negativeMark)
+          final double penaltyDeducted = (totalWrongCount * negativeMarkRate).abs();
           final double grossScore = totalCorrectCount * marksPerQ;
           final double score = grossScore - penaltyDeducted;
 
@@ -406,8 +391,8 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                                   const SizedBox(width: 6),
                                   Flexible(
                                     child: Text(
-                                      effectiveNegativeRate > 0
-                                          ? 'Penalty: ${_formatPenalty(penaltyDeducted)} marks (${_formatNumber(effectiveNegativeRate)} mark/wrong answer) applied'
+                                      negativeMarkRate > 0
+                                          ? 'Penalty: ${_formatPenalty(penaltyDeducted)} ${penaltyDeducted == 1 ? 'mark' : 'marks'} (${_formatNumber(negativeMarkRate)} ${negativeMarkRate == 1 ? 'mark' : 'marks'}/wrong answer) applied'
                                           : 'Penalty: ${_formatPenalty(penaltyDeducted)} ${penaltyDeducted == 1 ? 'mark' : 'marks'} applied due to incorrect answers',
                                       style: theme.textTheme.bodySmall?.copyWith(
                                         color: Colors.deepOrange.shade900,
