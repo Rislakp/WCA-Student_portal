@@ -32,13 +32,13 @@ class CourseCard extends StatelessWidget {
                   Text(
                     course.instructor,
                     style: GoogleFonts.inter(
-                        color: AppColors.textMuted, fontSize: 13),
+                        color: AppColors.textMuted, fontSize: 17),
                   ),
                   AppSpacing.h4,
                   Text(
                     course.title,
                     style: GoogleFonts.inter(
-                      fontSize: 17,
+                      fontSize: 21,
                       fontWeight: FontWeight.bold,
                       color: AppColors.textPrimary,
                     ),
@@ -142,7 +142,7 @@ class _Badge extends StatelessWidget {
         text,
         style: TextStyle(
           color: textColor,
-          fontSize: 11,
+          fontSize: 15,
           fontWeight: FontWeight.bold,
         ),
       ),
@@ -163,7 +163,7 @@ class _CardStats extends StatelessWidget {
         const SizedBox(width: 4),
         Text(
           course.duration ?? '',
-          style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+          style: const TextStyle(color: AppColors.textSecondary, fontSize: 16),
         ),
         const SizedBox(width: 12),
         const Icon(Icons.people_outline_rounded,
@@ -171,7 +171,7 @@ class _CardStats extends StatelessWidget {
         const SizedBox(width: 4),
         Text(
           course.studentsCount ?? '',
-          style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+          style: const TextStyle(color: AppColors.textSecondary, fontSize: 16),
         ),
         const SizedBox(width: 12),
         const Icon(Icons.star_rounded, size: 16, color: Colors.amber),
@@ -180,7 +180,7 @@ class _CardStats extends StatelessWidget {
           '${course.rating ?? 4.8}',
           style: const TextStyle(
               color: AppColors.textSecondary,
-              fontSize: 12,
+              fontSize: 16,
               fontWeight: FontWeight.bold),
         ),
       ],
@@ -206,7 +206,7 @@ class _CardPriceRow extends StatelessWidget {
             Text(
               '₹${course.price}',
               style: GoogleFonts.inter(
-                fontSize: 18,
+                fontSize: 22,
                 fontWeight: FontWeight.bold,
                 color: AppColors.textPrimary,
               ),
@@ -214,7 +214,7 @@ class _CardPriceRow extends StatelessWidget {
             Text(
               '₹${course.originalPrice}',
               style: GoogleFonts.inter(
-                fontSize: 12,
+                fontSize: 16,
                 color: AppColors.textMuted,
                 decoration: TextDecoration.lineThrough,
               ),

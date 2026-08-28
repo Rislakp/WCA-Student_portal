@@ -58,7 +58,7 @@ class CustomTextField extends StatelessWidget {
         Text(
           label,
           style: GoogleFonts.inter(
-            fontSize: isSmallScreen ? 12 : 13,
+            fontSize: isSmallScreen ? 14 : 15,
             fontWeight: FontWeight.w600,
             color: const Color(0xFF334155),
           ),
@@ -76,7 +76,7 @@ class CustomTextField extends StatelessWidget {
           onChanged: onChanged,
           validator: validator,
           style: GoogleFonts.inter(
-            fontSize: isSmallScreen ? 13 : 14,
+            fontSize: isSmallScreen ? 15 : 16,
             color: const Color(0xFF0F172A),
           ),
           decoration: InputDecoration(
@@ -85,7 +85,7 @@ class CustomTextField extends StatelessWidget {
             fillColor: enabled ? Colors.white : const Color(0xFFF8FAFC),
             hintText: hintText,
             hintStyle: GoogleFonts.inter(
-              fontSize: isSmallScreen ? 12 : 13,
+              fontSize: isSmallScreen ? 14 : 15,
               color: const Color(0xFF94A3B8),
             ),
             prefixIcon: Icon(

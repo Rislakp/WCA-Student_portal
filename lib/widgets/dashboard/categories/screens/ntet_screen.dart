@@ -50,7 +50,7 @@ class NTETScreen extends StatelessWidget {
                       "National Teachers Eligibility Test (AYUSH)",
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: 12,
+                        fontSize: 14,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -59,7 +59,7 @@ class NTETScreen extends StatelessWidget {
                   const Text(
                     "NTET Homoeopathy Masterclass",
                     style: TextStyle(
-                      fontSize: 36,
+                      fontSize: 38,
                       fontWeight: FontWeight.bold,
                       color: AppColors.textPrimary,
                       height: 1.2,
@@ -69,7 +69,7 @@ class NTETScreen extends StatelessWidget {
                   const Text(
                     "Targeted preparation for teaching aspirants covering teaching methodology, pedagogy, higher medical education research, and subject specialization.",
                     style: TextStyle(
-                      fontSize: 16,
+                      fontSize: 18,
                       color: AppColors.textSecondary,
                       height: 1.5,
                     ),
@@ -98,7 +98,7 @@ class NTETScreen extends StatelessWidget {
                   const Text(
                     "Curriculum Modules",
                     style: TextStyle(
-                      fontSize: 24,
+                      fontSize: 26,
                       fontWeight: FontWeight.bold,
                       color: AppColors.textPrimary,
                     ),
@@ -137,7 +137,7 @@ class NTETScreen extends StatelessWidget {
           title,
           style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.textPrimary),
         ),
-        subtitle: Text(duration, style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
+        subtitle: Text(duration, style: const TextStyle(color: AppColors.textMuted, fontSize: 14)),
         children: [
           Padding(
             padding: const EdgeInsets.only(left: 72, right: 24, bottom: 20),

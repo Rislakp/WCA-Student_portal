@@ -36,7 +36,7 @@ class SearchBarWidget extends StatelessWidget {
                         : "Search AIAPGET, Organon, Pathology...",
                     hintStyle: GoogleFonts.inter(
                       color: AppColors.textMuted,
-                      fontSize: 13,
+                      fontSize: 17,
                     ),
                     border: InputBorder.none,
                     isDense: true,
@@ -65,7 +65,7 @@ class SearchBarWidget extends StatelessWidget {
                         "Find Courses",
                         style: GoogleFonts.inter(
                           fontWeight: FontWeight.bold,
-                          fontSize: 13,
+                          fontSize: 17,
                         ),
                       ),
                     ] else ...[

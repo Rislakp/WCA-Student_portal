@@ -132,7 +132,7 @@ class CategoryCard extends StatelessWidget {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.inter(
-                            fontSize: 16,
+                            fontSize: 20,
                             fontWeight: FontWeight.bold,
                             color: isSelected ? Colors.white : AppColors.textPrimary,
                           ),
@@ -143,7 +143,7 @@ class CategoryCard extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.inter(
-                            fontSize: 12,
+                            fontSize: 16,
                             color: isSelected ? Colors.white70 : AppColors.textMuted,
                           ),
                         ),
@@ -165,7 +165,7 @@ class CategoryCard extends StatelessWidget {
                             category.testCountText ??
                                 "${category.courseCount} Courses",
                             style: GoogleFonts.inter(
-                              fontSize: 11,
+                              fontSize: 15,
                               fontWeight: FontWeight.bold,
                               color: isSelected
                                   ? Colors.white

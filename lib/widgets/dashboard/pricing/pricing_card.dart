@@ -35,7 +35,7 @@ class PricingCard extends StatelessWidget {
                 style: GoogleFonts.inter(
                   color: AppColors.primaryDark,
                   fontWeight: FontWeight.bold,
-                  fontSize: 16,
+                  fontSize: 20,
                 ),
               ),
               const SizedBox(height: 8),
@@ -45,7 +45,7 @@ class PricingCard extends StatelessWidget {
                   const Text(
                     "₹",
                     style: TextStyle(
-                      fontSize: 24,
+                      fontSize: 28,
                       fontWeight: FontWeight.bold,
                       color: AppColors.textPrimary,
                     ),
@@ -53,7 +53,7 @@ class PricingCard extends StatelessWidget {
                   Text(
                     plan.price,
                     style: GoogleFonts.inter(
-                      fontSize: 40,
+                      fontSize: 44,
                       fontWeight: FontWeight.w800,
                       color: AppColors.textPrimary,
                     ),
@@ -65,7 +65,7 @@ class PricingCard extends StatelessWidget {
                       plan.duration,
                       style: GoogleFonts.inter(
                         color: AppColors.textMuted,
-                        fontSize: 13,
+                        fontSize: 17,
                       ),
                     ),
                   ),
@@ -96,7 +96,7 @@ class PricingCard extends StatelessWidget {
                     "Get started",
                     style: GoogleFonts.inter(
                       fontWeight: FontWeight.bold,
-                      fontSize: 14,
+                      fontSize: 18,
                     ),
                   ),
                 ),
@@ -119,7 +119,7 @@ class PricingCard extends StatelessWidget {
               style: TextStyle(
                 color: Colors.white,
                 fontWeight: FontWeight.bold,
-                fontSize: 11,
+                fontSize: 15,
                 letterSpacing: 0.5,
               ),
             ),

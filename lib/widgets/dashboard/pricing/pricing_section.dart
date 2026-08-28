@@ -32,7 +32,7 @@ class PricingSection extends StatelessWidget {
               Text(
                 "Simple plans. Serious outcomes.",
                 style: GoogleFonts.inter(
-                  fontSize: isMobile ? 26 : 38,
+                  fontSize: isMobile ? 30 : 42,
                   fontWeight: FontWeight.bold,
                   color: AppColors.textPrimary,
                 ),
@@ -41,7 +41,7 @@ class PricingSection extends StatelessWidget {
               Text(
                 "No hidden fees. Cancel anytime. 7-day money-back guarantee.",
                 style: GoogleFonts.inter(
-                  fontSize: isMobile ? 14 : 16,
+                  fontSize: isMobile ? 18 : 20,
                   color: AppColors.textSecondary,
                 ),
               ),
@@ -54,7 +54,7 @@ class PricingSection extends StatelessWidget {
                   crossAxisCount: columns,
                   crossAxisSpacing: 16,
                   mainAxisSpacing: 20,
-                  mainAxisExtent: 460,
+                  mainAxisExtent: 480,
                 ),
                 itemBuilder: (context, index) {
                   return PricingCard(plan: provider.plans[index]);

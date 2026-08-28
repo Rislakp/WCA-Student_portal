@@ -229,7 +229,7 @@ class _ForgotPasswordModalCardState extends State<ForgotPasswordModalCard> {
               child: Text(
                 message,
                 style: GoogleFonts.inter(
-                  fontSize: 13,
+                  fontSize: 15,
                   fontWeight: FontWeight.w500,
                   color: Colors.white,
                 ),
@@ -308,7 +308,7 @@ class _ForgotPasswordModalCardState extends State<ForgotPasswordModalCard> {
                           Text(
                             'Reset Password',
                             style: GoogleFonts.inter(
-                              fontSize: isSmallScreen ? 20 : 22,
+                              fontSize: isSmallScreen ? 22 : 24,
                               fontWeight: FontWeight.w700,
                               color: const Color(0xFF0F172A),
                             ),
@@ -317,7 +317,7 @@ class _ForgotPasswordModalCardState extends State<ForgotPasswordModalCard> {
                           Text(
                             'Enter your email and create a new password.',
                             style: GoogleFonts.inter(
-                              fontSize: isSmallScreen ? 13 : 14,
+                              fontSize: isSmallScreen ? 15 : 16,
                               color: const Color(0xFF64748B),
                             ),
                           ),
@@ -461,7 +461,7 @@ class _ForgotPasswordModalCardState extends State<ForgotPasswordModalCard> {
                         : Text(
                             'Reset Password',
                             style: GoogleFonts.inter(
-                              fontSize: isSmallScreen ? 15 : 16,
+                              fontSize: isSmallScreen ? 17 : 18,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -476,7 +476,7 @@ class _ForgotPasswordModalCardState extends State<ForgotPasswordModalCard> {
                     textAlign: TextAlign.center,
                     text: TextSpan(
                       style: GoogleFonts.inter(
-                        fontSize: isSmallScreen ? 12 : 13,
+                        fontSize: isSmallScreen ? 14 : 15,
                         color: const Color(0xFF64748B),
                         height: 1.4,
                       ),

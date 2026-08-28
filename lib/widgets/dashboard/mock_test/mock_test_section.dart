@@ -231,7 +231,7 @@ class _MockTestSectionState extends State<MockTestSection> {
                     child: Text(
                       'No mock tests available at the moment.',
                       style: GoogleFonts.inter(
-                        fontSize: 15,
+                        fontSize: 19,
                         color: AppColors.textSecondary,
                       ),
                     ),
@@ -246,7 +246,7 @@ class _MockTestSectionState extends State<MockTestSection> {
                     crossAxisCount: columns,
                     crossAxisSpacing: 24,
                     mainAxisSpacing: 24,
-                    mainAxisExtent: isMobile ? 380 : 360,
+                    mainAxisExtent: isMobile ? 400 : 380,
                   ),
                   itemBuilder: (context, index) {
                     final exam = _exams[index];
@@ -288,7 +288,7 @@ class _MockTestSectionState extends State<MockTestSection> {
                 style: TextStyle(
                   color: AppColors.primaryDark,
                   fontWeight: FontWeight.w700,
-                  fontSize: 12,
+                  fontSize: 16,
                   letterSpacing: 1.0,
                 ),
               ),
@@ -302,7 +302,7 @@ class _MockTestSectionState extends State<MockTestSection> {
           Text(
             "Test Your Preparation",
             style: GoogleFonts.inter(
-              fontSize: 26,
+              fontSize: 30,
               fontWeight: FontWeight.w800,
               color: AppColors.textPrimary,
               height: 1.2,
@@ -312,7 +312,7 @@ class _MockTestSectionState extends State<MockTestSection> {
           Text(
             "Attempt realistic medical entrance mock tests and measure your preparation with confidence.",
             style: GoogleFonts.inter(
-              fontSize: 14,
+              fontSize: 18,
               color: AppColors.textSecondary,
               height: 1.5,
             ),
@@ -343,7 +343,7 @@ class _MockTestSectionState extends State<MockTestSection> {
                     Text(
                       "Test Your Preparation",
                       style: GoogleFonts.inter(
-                        fontSize: 34,
+                        fontSize: 38,
                         fontWeight: FontWeight.w800,
                         color: AppColors.textPrimary,
                         letterSpacing: -0.5,
@@ -353,7 +353,7 @@ class _MockTestSectionState extends State<MockTestSection> {
                     Text(
                       "Attempt realistic medical entrance mock tests and measure your preparation with confidence.",
                       style: GoogleFonts.inter(
-                        fontSize: 15,
+                        fontSize: 19,
                         color: AppColors.textSecondary,
                         height: 1.4,
                       ),
@@ -455,7 +455,7 @@ class _MockTestCardState extends State<_MockTestCard> {
                       Text(
                         'FULL SIMULATION',
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 15,
                           fontWeight: FontWeight.w800,
                           color: AppColors.primaryDark,
                           letterSpacing: 0.5,
@@ -475,7 +475,7 @@ class _MockTestCardState extends State<_MockTestCard> {
                     child: const Text(
                       'COMPLETED',
                       style: TextStyle(
-                        fontSize: 10,
+                        fontSize: 14,
                         fontWeight: FontWeight.bold,
                         color: Color(0xFF15803D),
                       ),
@@ -492,7 +492,7 @@ class _MockTestCardState extends State<_MockTestCard> {
                     child: const Text(
                       'TIMED EXAM',
                       style: TextStyle(
-                        fontSize: 10,
+                        fontSize: 14,
                         fontWeight: FontWeight.w600,
                         color: Color(0xFF64748B),
                       ),
@@ -506,7 +506,7 @@ class _MockTestCardState extends State<_MockTestCard> {
             Text(
               exam.title.isNotEmpty ? exam.title : 'Grand Mock Test',
               style: GoogleFonts.inter(
-                fontSize: 17,
+                fontSize: 21,
                 fontWeight: FontWeight.bold,
                 color: AppColors.textPrimary,
                 height: 1.25,
@@ -520,7 +520,7 @@ class _MockTestCardState extends State<_MockTestCard> {
             Text(
               'Full-length examination simulation designed to evaluate your national entrance rank.',
               style: GoogleFonts.inter(
-                fontSize: 12,
+                fontSize: 16,
                 color: AppColors.textSecondary,
                 height: 1.4,
               ),
@@ -580,7 +580,7 @@ class _MockTestCardState extends State<_MockTestCard> {
                     child: Text(
                       'Registration required to attend the mock test.',
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 15,
                         color: Color(0xFF64748B),
                         fontWeight: FontWeight.w500,
                       ),
@@ -608,7 +608,7 @@ class _MockTestCardState extends State<_MockTestCard> {
                   label: Text(
                     'Sign Up to Attend',
                     style: GoogleFonts.inter(
-                      fontSize: 13,
+                      fontSize: 17,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -642,7 +642,7 @@ class _MockTestCardState extends State<_MockTestCard> {
                   label: Text(
                     isCompleted ? 'Attempted' : 'Start Mock Test',
                     style: GoogleFonts.inter(
-                      fontSize: 13,
+                      fontSize: 17,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -671,7 +671,7 @@ class _MockTestCardState extends State<_MockTestCard> {
             Text(
               value,
               style: GoogleFonts.inter(
-                fontSize: 13,
+                fontSize: 17,
                 fontWeight: FontWeight.w700,
                 color: const Color(0xFF0F172A),
               ),
@@ -682,7 +682,7 @@ class _MockTestCardState extends State<_MockTestCard> {
         Text(
           label,
           style: GoogleFonts.inter(
-            fontSize: 10,
+            fontSize: 14,
             color: const Color(0xFF64748B),
             fontWeight: FontWeight.w500,
           ),

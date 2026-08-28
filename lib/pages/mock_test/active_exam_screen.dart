@@ -28,6 +28,7 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
   int _currentIndex = 0;
   final Map<int, String> _selectedAnswers = {};
   final Set<int> _skippedQuestions = {};
+  final Set<int> _flaggedQuestions = {};
   final Set<int> _visitedQuestions = {0};
 
   Timer? _examTimer;
@@ -100,6 +101,18 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
   void _clearSelection(int questionIndex) {
     setState(() {
       _selectedAnswers.remove(questionIndex);
+      _skippedQuestions.add(questionIndex);
+      _flaggedQuestions.add(questionIndex);
+    });
+  }
+
+  void _toggleFlagQuestion(int questionIndex) {
+    setState(() {
+      if (_flaggedQuestions.contains(questionIndex)) {
+        _flaggedQuestions.remove(questionIndex);
+      } else {
+        _flaggedQuestions.add(questionIndex);
+      }
     });
   }
 
@@ -109,6 +122,10 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
       return;
     }
     setState(() {
+      if (!_selectedAnswers.containsKey(_currentIndex)) {
+        _skippedQuestions.add(_currentIndex);
+        _flaggedQuestions.add(_currentIndex);
+      }
       _currentIndex = targetIndex;
       _visitedQuestions.add(targetIndex);
     });
@@ -120,6 +137,7 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
 
     if (!_selectedAnswers.containsKey(_currentIndex)) {
       _skippedQuestions.add(_currentIndex);
+      _flaggedQuestions.add(_currentIndex);
     }
 
     if (_currentIndex < totalQuestions - 1) {
@@ -261,6 +279,7 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
               Text('• Answered: $answered / $total'),
               Text('• Remaining: $remaining'),
               Text('• Skipped: ${_skippedQuestions.length}'),
+              Text('• Flagged for Review: ${_flaggedQuestions.length}'),
             ],
           ),
           actions: [
@@ -466,7 +485,7 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
                     Text(
                       'TIME REMAINING',
                       style: theme.textTheme.labelSmall?.copyWith(
-                        fontSize: 9,
+                        fontSize: 11,
                         fontWeight: FontWeight.w800,
                         color: isTimerLow
                             ? colorScheme.error
@@ -499,6 +518,7 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
     final colorScheme = theme.colorScheme;
     final int answeredCount = _selectedAnswers.length;
     final int skippedCount = _skippedQuestions.length;
+    final int flaggedCount = _flaggedQuestions.length;
     final int remainingCount = totalQuestions - answeredCount;
     final double progressRatio =
         totalQuestions > 0 ? (_currentIndex + 1) / totalQuestions : 0.0;
@@ -537,6 +557,11 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
                   ),
                   _buildStatBadge(
                     context,
+                    label: 'Flagged: $flaggedCount',
+                    color: Colors.purple.shade700,
+                  ),
+                  _buildStatBadge(
+                    context,
                     label: 'Remaining: $remainingCount',
                     color: colorScheme.onSurfaceVariant,
                   ),
@@ -571,7 +596,7 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
       child: Text(
         label,
         style: TextStyle(
-          fontSize: 11,
+          fontSize: 13,
           fontWeight: FontWeight.bold,
           color: color,
         ),
@@ -587,17 +612,65 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final String? selectedOption = _selectedAnswers[_currentIndex];
+    final bool isFlagged = _flaggedQuestions.contains(_currentIndex);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Q${_currentIndex + 1}. ${question.questionText}',
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: colorScheme.onSurface,
-            height: 1.4,
-          ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Text(
+                'Q${_currentIndex + 1}. ${question.questionText}',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: colorScheme.onSurface,
+                  height: 1.4,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Tooltip(
+              message: isFlagged ? 'Remove Flag' : 'Flag for Review',
+              child: InkWell(
+                onTap: () => _toggleFlagQuestion(_currentIndex),
+                borderRadius: BorderRadius.circular(20),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: isFlagged
+                        ? Colors.purple.shade50
+                        : colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: isFlagged ? Colors.purple.shade400 : colorScheme.outlineVariant,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        isFlagged ? Icons.flag_rounded : Icons.flag_outlined,
+                        size: 16,
+                        color: isFlagged ? Colors.purple.shade700 : colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        isFlagged ? 'Flagged' : 'Flag',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                          color: isFlagged ? Colors.purple.shade700 : colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 24),
         // Guard: if the backend returned no parseable options, surface the issue
@@ -757,9 +830,10 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
           spacing: 10,
           runSpacing: 6,
           children: [
-            _buildLegendItem(context, color: colorScheme.primary, label: 'Answered'),
-            _buildLegendItem(context, color: Colors.orange.shade800, label: 'Skipped'),
-            _buildLegendItem(context, color: colorScheme.surfaceContainerHighest, label: 'Not Visited'),
+            _buildLegendItem(context, color: colorScheme.primary, label: 'Answered', icon: Icons.check_circle_rounded),
+            _buildLegendItem(context, color: Colors.purple.shade700, label: 'Flagged', icon: Icons.flag_rounded),
+            _buildLegendItem(context, color: Colors.red.shade400, label: 'Skipped', icon: Icons.flag_rounded),
+            _buildLegendItem(context, color: Colors.grey.shade400, label: 'Not Visited', icon: Icons.circle_outlined),
           ],
         ),
         const SizedBox(height: 16),
@@ -777,17 +851,36 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
             final bool isAnswered =
                 _selectedAnswers.containsKey(index) && _selectedAnswers[index] != null;
             final bool isSkipped = _skippedQuestions.contains(index);
+            final bool isFlagged = _flaggedQuestions.contains(index);
             final bool isActive = index == _currentIndex;
 
-            Color bgColor = colorScheme.surfaceContainerHighest;
-            Color textColor = colorScheme.onSurfaceVariant;
+            Color bgColor;
+            Color textColor;
+            Color borderColor;
+            bool showCheckmark = false;
+            bool showPurpleFlag = false;
 
             if (isAnswered) {
+              // Rule 2 (Answered) & Rule 3 (Answered with Doubt / Flagged)
               bgColor = colorScheme.primary;
               textColor = colorScheme.onPrimary;
-            } else if (isSkipped) {
-              bgColor = Colors.orange.shade100;
-              textColor = Colors.orange.shade900;
+              borderColor = colorScheme.primary;
+              showCheckmark = true;
+              showPurpleFlag = isFlagged;
+            } else if (isSkipped || isFlagged) {
+              // Rule 4: Skipped / Unanswered with Flag
+              bgColor = Colors.red.shade50;
+              textColor = Colors.red.shade900;
+              borderColor = Colors.red.shade300;
+              showCheckmark = false;
+              showPurpleFlag = true;
+            } else {
+              // Rule 1: Not Visited / Unselected
+              bgColor = colorScheme.surfaceContainerHighest;
+              textColor = colorScheme.onSurfaceVariant;
+              borderColor = colorScheme.outlineVariant;
+              showCheckmark = false;
+              showPurpleFlag = false;
             }
 
             return InkWell(
@@ -799,22 +892,63 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
                   borderRadius: BorderRadius.circular(8),
                   border: Border.all(
                     color: isActive
-                        ? colorScheme.primary
-                        : (isAnswered
-                            ? colorScheme.primary
-                            : colorScheme.outlineVariant),
+                        ? (isAnswered ? Colors.amber.shade400 : colorScheme.primary)
+                        : borderColor,
                     width: isActive ? 2.5 : 1.0,
                   ),
+                  boxShadow: isActive
+                      ? [
+                          BoxShadow(
+                            color: colorScheme.primary.withValues(alpha: 0.3),
+                            blurRadius: 4,
+                            offset: const Offset(0, 2),
+                          )
+                        ]
+                      : null,
                 ),
-                child: Center(
-                  child: Text(
-                    '${index + 1}',
-                    style: TextStyle(
-                      fontWeight:
-                          isActive || isAnswered ? FontWeight.bold : FontWeight.normal,
-                      color: textColor,
+                child: Stack(
+                  children: [
+                    Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '${index + 1}',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: isActive || isAnswered
+                                  ? FontWeight.bold
+                                  : FontWeight.normal,
+                              color: textColor,
+                            ),
+                          ),
+                          if (showCheckmark)
+                            Icon(
+                              Icons.check_rounded,
+                              size: 11,
+                              color: textColor.withValues(alpha: 0.9),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
+                    if (showPurpleFlag)
+                      Positioned(
+                        top: 2,
+                        right: 2,
+                        child: Container(
+                          padding: const EdgeInsets.all(2),
+                          decoration: BoxDecoration(
+                            color: Colors.purple.shade700,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.flag_rounded,
+                            size: 9,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
               ),
             );
@@ -844,23 +978,21 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
     BuildContext context, {
     required Color color,
     required String label,
+    IconData? icon,
   }) {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Container(
-          width: 10,
-          height: 10,
-          decoration: BoxDecoration(
-            color: color,
-            shape: BoxShape.circle,
-          ),
+        Icon(
+          icon ?? Icons.circle_outlined,
+          size: 13,
+          color: color,
         ),
         const SizedBox(width: 4),
         Text(
           label,
           style: TextStyle(
-            fontSize: 11,
+            fontSize: 12,
             color: Theme.of(context).colorScheme.onSurfaceVariant,
           ),
         ),

@@ -25,7 +25,7 @@ class FeatureTile extends StatelessWidget {
             child: Text(
               text,
               style: GoogleFonts.inter(
-                fontSize: 14,
+                fontSize: 18,
                 color: AppColors.textSecondary,
               ),
             ),

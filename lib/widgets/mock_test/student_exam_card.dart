@@ -125,7 +125,7 @@ class StudentExamCard extends StatelessWidget {
         style: theme.textTheme.labelSmall?.copyWith(
           color: colorScheme.primary,
           fontWeight: FontWeight.w700,
-          fontSize: 11,
+          fontSize: 15,
         ),
       ),
     );
@@ -135,42 +135,42 @@ class StudentExamCard extends StatelessWidget {
   Widget _buildStatsRow(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final mutedColor = colorScheme.onSurfaceVariant;
 
-    return Wrap(
-      spacing: 14,
-      runSpacing: 8,
+    return Row(
       children: [
         _buildStatItem(
-          icon: Icons.description_outlined,
-          label: '${exam.totalQuestions} Questions',
-          color: mutedColor,
-          theme: theme,
+          context,
+          icon: Icons.help_outline_rounded,
+          label: '${exam.totalQuestions} Qs',
+          color: colorScheme.onSurfaceVariant,
         ),
+        const SizedBox(width: 14),
         _buildStatItem(
-          icon: Icons.workspace_premium_outlined,
+          context,
+          icon: Icons.timer_outlined,
+          label: '${exam.durationMinutes} mins',
+          color: colorScheme.onSurfaceVariant,
+        ),
+        const SizedBox(width: 14),
+        _buildStatItem(
+          context,
+          icon: Icons.emoji_events_outlined,
           label: '${exam.totalMarks} Marks',
-          color: mutedColor,
-          theme: theme,
-        ),
-        _buildStatItem(
-          icon: Icons.access_time_rounded,
-          label: '${exam.durationMinutes} Minutes',
-          color: mutedColor,
-          theme: theme,
+          color: colorScheme.onSurfaceVariant,
         ),
       ],
     );
   }
 
-  Widget _buildStatItem({
+  Widget _buildStatItem(
+    BuildContext context, {
     required IconData icon,
     required String label,
     required Color color,
-    required ThemeData theme,
   }) {
+    final theme = Theme.of(context);
+
     return Row(
-      mainAxisSize: MainAxisSize.min,
       children: [
         Icon(icon, size: 15, color: color),
         const SizedBox(width: 5),
@@ -179,7 +179,7 @@ class StudentExamCard extends StatelessWidget {
           style: theme.textTheme.bodySmall?.copyWith(
             color: color,
             fontWeight: FontWeight.w500,
-            fontSize: 12,
+            fontSize: 16,
           ),
         ),
       ],
@@ -274,7 +274,7 @@ class StudentExamCard extends StatelessWidget {
             style: theme.textTheme.labelSmall?.copyWith(
               color: textColor,
               fontWeight: FontWeight.w700,
-              fontSize: 11,
+              fontSize: 15,
             ),
           ),
         ],
@@ -311,7 +311,7 @@ class StudentExamCard extends StatelessWidget {
           ),
           textStyle: theme.textTheme.labelMedium?.copyWith(
             fontWeight: FontWeight.w700,
-            fontSize: 13,
+            fontSize: 17,
           ),
         ),
       );
@@ -335,7 +335,7 @@ class StudentExamCard extends StatelessWidget {
         ),
         textStyle: theme.textTheme.labelMedium?.copyWith(
           fontWeight: FontWeight.w700,
-          fontSize: 13,
+          fontSize: 17,
         ),
       ),
       child: const Text('Start Test >'),

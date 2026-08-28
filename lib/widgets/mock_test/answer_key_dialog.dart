@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:student_frontend/core/utils/download_helper.dart';
 import 'package:student_frontend/models/active_exam_model.dart';
 import 'package:student_frontend/models/student_result_model.dart';
+import 'package:student_frontend/services/student_exam_service.dart';
 
 /// Data structure representing resolved option key (e.g. "B") and corresponding option text (e.g. "Right coronary artery").
 class OptionResolution {
@@ -457,6 +459,7 @@ Future<void> showAnswerKeyModal({
   required List<AnswerKeyItem> items,
   int? totalCorrect,
   int? totalWrong,
+  String? examId,
 }) {
   final isMobile = MediaQuery.of(context).size.width < 640;
 
@@ -470,6 +473,7 @@ Future<void> showAnswerKeyModal({
         items: items,
         totalCorrect: totalCorrect,
         totalWrong: totalWrong,
+        examId: examId,
       ),
     );
   } else {
@@ -490,6 +494,7 @@ Future<void> showAnswerKeyModal({
               items: items,
               totalCorrect: totalCorrect,
               totalWrong: totalWrong,
+              examId: examId,
             ),
           ),
         ),
@@ -506,6 +511,7 @@ class AnswerKeyDialogContent extends StatefulWidget {
   final List<AnswerKeyItem> items;
   final int? totalCorrect;
   final int? totalWrong;
+  final String? examId;
 
   const AnswerKeyDialogContent({
     super.key,
@@ -513,6 +519,7 @@ class AnswerKeyDialogContent extends StatefulWidget {
     required this.items,
     this.totalCorrect,
     this.totalWrong,
+    this.examId,
   });
 
   @override
@@ -523,6 +530,56 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
   _AnswerKeyFilter _currentFilter = _AnswerKeyFilter.all;
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
+  bool _isDownloadingPdf = false;
+
+  Future<void> _downloadPdf() async {
+    final examId = widget.examId;
+    if (examId == null || examId.isEmpty || _isDownloadingPdf) return;
+
+    setState(() {
+      _isDownloadingPdf = true;
+    });
+
+    try {
+      final bytes = await StudentExamService().downloadAnswerKeyPdf(examId);
+      final sanitizedTitle = widget.examTitle
+          .replaceAll(RegExp(r'[^\w\s\-]'), '')
+          .trim()
+          .replaceAll(RegExp(r'\s+'), '_');
+      final fileName = sanitizedTitle.isNotEmpty
+          ? 'Answer_Key_$sanitizedTitle.pdf'
+          : 'Answer_Key_$examId.pdf';
+
+      FileDownloadHelper.downloadBytes(bytes, fileName);
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Answer key PDF downloaded ($fileName)'),
+            backgroundColor: Colors.green.shade700,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        final cleanMsg = e.toString().replaceAll('Exception: ', '');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(cleanMsg),
+            backgroundColor: Theme.of(context).colorScheme.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isDownloadingPdf = false;
+        });
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -633,6 +690,23 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
                         ],
                       ),
                     ),
+                    if (widget.examId != null && widget.examId!.isNotEmpty) ...[
+                      _isDownloadingPdf
+                          ? const Padding(
+                              padding: EdgeInsets.symmetric(horizontal: 8.0),
+                              child: SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              ),
+                            )
+                          : IconButton(
+                              icon: const Icon(Icons.picture_as_pdf_outlined),
+                              tooltip: 'Download Watermarked PDF',
+                              color: colorScheme.primary,
+                              onPressed: _downloadPdf,
+                            ),
+                    ],
                     IconButton(
                       icon: const Icon(Icons.close_rounded),
                       tooltip: 'Close',
@@ -896,7 +970,7 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
             style: TextStyle(
               color: color,
               fontWeight: FontWeight.w700,
-              fontSize: 11,
+              fontSize: 13,
             ),
           ),
         ],
@@ -1054,7 +1128,7 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
                         style: TextStyle(
                           color: statusColor,
                           fontWeight: FontWeight.w700,
-                          fontSize: 12,
+                          fontSize: 14,
                         ),
                       ),
                     ],
@@ -1132,7 +1206,7 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
                                 ? 'Your Choice (Correct)'
                                 : 'Correct Answer',
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 13,
                               fontWeight: FontWeight.bold,
                               color: Colors.green.shade900,
                             ),
@@ -1164,7 +1238,7 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
                           Text(
                             'Your Choice',
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 13,
                               fontWeight: FontWeight.bold,
                               color: Colors.red.shade900,
                             ),
@@ -1220,7 +1294,7 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
                                   : Text(
                                       optKey,
                                       style: TextStyle(
-                                        fontSize: 12,
+                                        fontSize: 14,
                                         fontWeight: FontWeight.bold,
                                         color: (isOptionCorrect || isOptionSelected)
                                             ? Colors.white
@@ -1235,7 +1309,7 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
                             style: theme.textTheme.bodyMedium?.copyWith(
                               color: optTextColor,
                               fontWeight: optWeight,
-                              fontSize: 13.5,
+                              fontSize: 15.5,
                             ),
                           ),
                         ),
@@ -1409,7 +1483,7 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
                             'Explanation',
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
-                              fontSize: 12,
+                              fontSize: 14,
                               color: Colors.amber.shade900,
                             ),
                           ),
@@ -1418,7 +1492,7 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
                             item.explanation!.trim(),
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: Colors.brown.shade900,
-                              fontSize: 12,
+                              fontSize: 14,
                             ),
                           ),
                         ],
@@ -1441,6 +1515,7 @@ class AnswerKeyBottomSheet extends StatelessWidget {
   final List<AnswerKeyItem> items;
   final int? totalCorrect;
   final int? totalWrong;
+  final String? examId;
 
   const AnswerKeyBottomSheet({
     super.key,
@@ -1448,6 +1523,7 @@ class AnswerKeyBottomSheet extends StatelessWidget {
     required this.items,
     this.totalCorrect,
     this.totalWrong,
+    this.examId,
   });
 
   @override
@@ -1484,6 +1560,7 @@ class AnswerKeyBottomSheet extends StatelessWidget {
                 items: items,
                 totalCorrect: totalCorrect,
                 totalWrong: totalWrong,
+                examId: examId,
               ),
             ),
           ),

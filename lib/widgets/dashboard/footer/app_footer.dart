@@ -104,14 +104,14 @@ class _AppFooterState extends State<AppFooter> {
           style: GoogleFonts.inter(
             fontWeight: FontWeight.bold,
             color: const Color(0xFF5F0515),
-            fontSize: 20,
+            fontSize: 24,
           ),
         ),
         content: SingleChildScrollView(
           child: Text(
             content,
             style: GoogleFonts.inter(
-              fontSize: 14,
+              fontSize: 18,
               color: const Color(0xFF334155),
               height: 1.6,
             ),
@@ -263,7 +263,7 @@ class _AppFooterState extends State<AppFooter> {
               "WEEKLY MEDICAL DIGEST",
               style: GoogleFonts.outfit(
                 color: const Color(0xFFBD851E),
-                fontSize: 11,
+                fontSize: 15,
                 fontWeight: FontWeight.w800,
                 letterSpacing: 1.5,
               ),
@@ -274,7 +274,7 @@ class _AppFooterState extends State<AppFooter> {
         Text(
           "Stay Ahead in Your Medical Preparation",
           style: GoogleFonts.outfit(
-            fontSize: 22,
+            fontSize: 26,
             fontWeight: FontWeight.bold,
             color: Colors.white,
             height: 1.2,
@@ -284,7 +284,7 @@ class _AppFooterState extends State<AppFooter> {
         Text(
           "Receive high-yield MCQs, exam notifications and free lecture previews directly in your inbox.",
           style: GoogleFonts.inter(
-            fontSize: 13,
+            fontSize: 17,
             color: const Color(0xFFCBD5E1),
             height: 1.4,
           ),
@@ -307,12 +307,12 @@ class _AppFooterState extends State<AppFooter> {
             child: TextField(
               controller: _newsletterController,
               keyboardType: TextInputType.emailAddress,
-              style: GoogleFonts.inter(color: Colors.white, fontSize: 13),
+              style: GoogleFonts.inter(color: Colors.white, fontSize: 17),
               decoration: InputDecoration(
                 hintText: "Enter your email address",
                 hintStyle: GoogleFonts.inter(
                   color: const Color(0xFF64748B),
-                  fontSize: 13,
+                  fontSize: 17,
                 ),
                 prefixIcon: const Icon(
                   Icons.email_outlined,
@@ -346,7 +346,7 @@ class _AppFooterState extends State<AppFooter> {
             child: Text(
               _isSubscribed ? "Subscribed!" : "Subscribe",
               style: GoogleFonts.inter(
-                fontSize: 13,
+                fontSize: 17,
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -507,21 +507,38 @@ class _AppFooterState extends State<AppFooter> {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Image.asset(
-              'assets/images/WCA_LOGO.jpg',
-              height: 48,
-              width: 48,
-              fit: BoxFit.contain,
-              errorBuilder: (context, error, stackTrace) => Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFBD851E),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: const Icon(
-                  Icons.school_rounded,
-                  color: Colors.white,
-                  size: 28,
+            Container(
+              width: 54,
+              height: 54,
+              padding: const EdgeInsets.all(2),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Center(
+                child: SizedBox(
+                  width: 50,
+                  height: 50,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.asset(
+                      'assets/images/WCA_LOGO.jpg',
+                      fit: BoxFit.contain,
+                      alignment: Alignment.center,
+                      errorBuilder: (context, error, stackTrace) => Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFBD851E),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Icon(
+                          Icons.school_rounded,
+                          color: Colors.white,
+                          size: 28,
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -534,7 +551,7 @@ class _AppFooterState extends State<AppFooter> {
                   "White Coat",
                   style: GoogleFonts.inter(
                     color: Colors.white,
-                    fontSize: 22,
+                    fontSize: 26,
                     fontWeight: FontWeight.w800,
                     height: 1.1,
                   ),
@@ -543,7 +560,7 @@ class _AppFooterState extends State<AppFooter> {
                   "ACADEMY",
                   style: GoogleFonts.inter(
                     color: const Color(0xFFBD851E),
-                    fontSize: 10,
+                    fontSize: 14,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 2.0,
                   ),
@@ -556,7 +573,7 @@ class _AppFooterState extends State<AppFooter> {
         Text(
           "India's modern homeopathy learning platform. Master AIAPGET, PG, NTET, Exit Exam, UPSC & PSC with the country's top faculty.",
           style: GoogleFonts.inter(
-            fontSize: 13,
+            fontSize: 17,
             color: const Color(0xFF94A3B8),
             height: 1.6,
           ),
@@ -580,7 +597,7 @@ class _AppFooterState extends State<AppFooter> {
           child: Text(
             text,
             style: GoogleFonts.inter(
-              fontSize: 12,
+              fontSize: 16,
               color: const Color(0xFFCBD5E1),
               fontWeight: FontWeight.w500,
             ),
@@ -606,7 +623,7 @@ class _AppFooterState extends State<AppFooter> {
         Text(
           title,
           style: GoogleFonts.outfit(
-            fontSize: 12,
+            fontSize: 16,
             fontWeight: FontWeight.w800,
             color: Colors.white,
             letterSpacing: 1.2,
@@ -796,7 +813,7 @@ class _AppFooterState extends State<AppFooter> {
           Text(
             "© 2026 White Coat Academy. All rights reserved.",
             style: GoogleFonts.inter(
-              fontSize: 12,
+              fontSize: 16,
               color: const Color(0xFF64748B),
             ),
             textAlign: TextAlign.center,
@@ -805,7 +822,7 @@ class _AppFooterState extends State<AppFooter> {
           Text(
             "Crafted with precision for medical & homeopathy aspirants.",
             style: GoogleFonts.inter(
-              fontSize: 11,
+              fontSize: 15,
               color: const Color(0xFF475569),
             ),
             textAlign: TextAlign.center,
@@ -823,7 +840,7 @@ class _AppFooterState extends State<AppFooter> {
             Text(
               "© 2026 White Coat Academy. All rights reserved.",
               style: GoogleFonts.inter(
-                fontSize: 13,
+                fontSize: 17,
                 color: const Color(0xFF64748B),
               ),
             ),
@@ -831,7 +848,7 @@ class _AppFooterState extends State<AppFooter> {
             Text(
               "Crafted with precision for medical & homeopathy aspirants.",
               style: GoogleFonts.inter(
-                fontSize: 12,
+                fontSize: 16,
                 color: const Color(0xFF475569),
               ),
             ),
@@ -918,7 +935,7 @@ class _FooterLinkState extends State<_FooterLink> {
           child: AnimatedDefaultTextStyle(
             duration: const Duration(milliseconds: 150),
             style: GoogleFonts.inter(
-              fontSize: 13,
+              fontSize: 17,
               fontWeight: widget.isHighlighted || _isHovered
                   ? FontWeight.w700
                   : FontWeight.w500,

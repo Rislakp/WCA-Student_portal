@@ -50,7 +50,7 @@ class ExitExamScreen extends StatelessWidget {
                       "NCH Mandatory Licensure & PG Screening",
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: 12,
+                        fontSize: 14,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -59,7 +59,7 @@ class ExitExamScreen extends StatelessWidget {
                   const Text(
                     "National Exit Test (NExT) Crash Course",
                     style: TextStyle(
-                      fontSize: 36,
+                      fontSize: 38,
                       fontWeight: FontWeight.bold,
                       color: AppColors.textPrimary,
                       height: 1.2,
@@ -69,7 +69,7 @@ class ExitExamScreen extends StatelessWidget {
                   const Text(
                     "Tailored program for BHMS interns and final year students to clear the National Commission for Homoeopathy Exit Exam on the first attempt.",
                     style: TextStyle(
-                      fontSize: 16,
+                      fontSize: 18,
                       color: AppColors.textSecondary,
                       height: 1.5,
                     ),
@@ -98,7 +98,7 @@ class ExitExamScreen extends StatelessWidget {
                   const Text(
                     "Exam Components",
                     style: TextStyle(
-                      fontSize: 24,
+                      fontSize: 26,
                       fontWeight: FontWeight.bold,
                       color: AppColors.textPrimary,
                     ),
@@ -137,7 +137,7 @@ class ExitExamScreen extends StatelessWidget {
           title,
           style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.textPrimary),
         ),
-        subtitle: Text(duration, style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
+        subtitle: Text(duration, style: const TextStyle(color: AppColors.textMuted, fontSize: 14)),
         children: [
           Padding(
             padding: const EdgeInsets.only(left: 72, right: 24, bottom: 20),

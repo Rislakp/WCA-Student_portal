@@ -32,7 +32,7 @@ class SectionHeader extends StatelessWidget {
               Text(
                 "Live Classes",
                 style: GoogleFonts.inter(
-                  fontSize: 12.sp,
+                  fontSize: 14.sp,
                   fontWeight: FontWeight.bold,
                   color: const Color(0xFF0F9D58),
                 ),
@@ -47,7 +47,7 @@ class SectionHeader extends StatelessWidget {
           "Learn live. Ask questions. Get answers.",
           textAlign: TextAlign.center,
           style: GoogleFonts.outfit(
-            fontSize: 28.sp,
+            fontSize: 30.sp,
             fontWeight: FontWeight.w700,
             color: const Color(0xFF111827),
             height: 1.2,
@@ -60,7 +60,7 @@ class SectionHeader extends StatelessWidget {
           "Daily interactive sessions with recordings you can rewatch any time.",
           textAlign: TextAlign.center,
           style: GoogleFonts.inter(
-            fontSize: 14.sp,
+            fontSize: 16.sp,
             color: const Color(0xFF6B7280),
             height: 1.4,
           ),

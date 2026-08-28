@@ -10,7 +10,7 @@ class AppTextStyles {
   // Display / Large Headlines
   // ---------------------------------------------------------------------------
   static TextStyle displayLarge = GoogleFonts.inter(
-    fontSize: 48,
+    fontSize: 52,
     fontWeight: FontWeight.w800,
     color: AppColors.textPrimary,
     letterSpacing: -1.0,
@@ -18,7 +18,7 @@ class AppTextStyles {
   );
 
   static TextStyle displayMedium = GoogleFonts.inter(
-    fontSize: 36,
+    fontSize: 40,
     fontWeight: FontWeight.w800,
     color: AppColors.textPrimary,
     letterSpacing: -0.5,
@@ -26,7 +26,7 @@ class AppTextStyles {
   );
 
   static TextStyle displaySmall = GoogleFonts.inter(
-    fontSize: 30,
+    fontSize: 34,
     fontWeight: FontWeight.w700,
     color: AppColors.textPrimary,
     letterSpacing: -0.5,
@@ -36,31 +36,31 @@ class AppTextStyles {
   // Headlines & Titles
   // ---------------------------------------------------------------------------
   static TextStyle headlineLarge = GoogleFonts.inter(
-    fontSize: 26,
+    fontSize: 30,
     fontWeight: FontWeight.w700,
     color: AppColors.textPrimary,
   );
 
   static TextStyle headlineMedium = GoogleFonts.inter(
-    fontSize: 22,
+    fontSize: 26,
     fontWeight: FontWeight.w700,
     color: AppColors.textPrimary,
   );
 
   static TextStyle headlineSmall = GoogleFonts.inter(
-    fontSize: 18,
+    fontSize: 22,
     fontWeight: FontWeight.w600,
     color: AppColors.textPrimary,
   );
 
   static TextStyle titleMedium = GoogleFonts.inter(
-    fontSize: 16,
+    fontSize: 20,
     fontWeight: FontWeight.w600,
     color: AppColors.textPrimary,
   );
 
   static TextStyle titleSmall = GoogleFonts.inter(
-    fontSize: 14,
+    fontSize: 18,
     fontWeight: FontWeight.w600,
     color: AppColors.textPrimary,
   );
@@ -69,21 +69,21 @@ class AppTextStyles {
   // Body Text
   // ---------------------------------------------------------------------------
   static TextStyle bodyLarge = GoogleFonts.inter(
-    fontSize: 16,
+    fontSize: 20,
     fontWeight: FontWeight.w400,
     color: AppColors.textSecondary,
     height: 1.5,
   );
 
   static TextStyle bodyMedium = GoogleFonts.inter(
-    fontSize: 14,
+    fontSize: 18,
     fontWeight: FontWeight.w400,
     color: AppColors.textSecondary,
     height: 1.5,
   );
 
   static TextStyle bodySmall = GoogleFonts.inter(
-    fontSize: 12,
+    fontSize: 16,
     fontWeight: FontWeight.w400,
     color: AppColors.textMuted,
     height: 1.4,
@@ -93,32 +93,32 @@ class AppTextStyles {
   // Labels, Badges & Buttons
   // ---------------------------------------------------------------------------
   static TextStyle button = GoogleFonts.inter(
-    fontSize: 14,
+    fontSize: 18,
     fontWeight: FontWeight.w600,
     color: AppColors.textOnPrimary,
     letterSpacing: 0.2,
   );
 
   static TextStyle labelLarge = GoogleFonts.inter(
-    fontSize: 14,
+    fontSize: 18,
     fontWeight: FontWeight.w600,
     color: AppColors.textPrimary,
   );
 
   static TextStyle labelMedium = GoogleFonts.inter(
-    fontSize: 12,
+    fontSize: 16,
     fontWeight: FontWeight.w600,
     color: AppColors.textSecondary,
   );
 
   static TextStyle labelSmall = GoogleFonts.inter(
-    fontSize: 11,
+    fontSize: 15,
     fontWeight: FontWeight.w700,
     letterSpacing: 0.5,
   );
 
   static TextStyle caption = GoogleFonts.inter(
-    fontSize: 11,
+    fontSize: 15,
     fontWeight: FontWeight.w400,
     color: AppColors.textMuted,
   );

@@ -9,20 +9,20 @@ class AppFonts {
 
   // Large
   static TextStyle largeBold = GoogleFonts.inter(
-    fontSize: 56,
+    fontSize: 60,
     fontWeight: FontWeight.w800,
     color: AppColors.primaryDark,
     letterSpacing: -1,
   );
 
   static TextStyle largeSemiBold = GoogleFonts.inter(
-    fontSize: 48,
+    fontSize: 52,
     fontWeight: FontWeight.w700,
     color: AppColors.textPrimary,
   );
 
   static TextStyle largeMedium = GoogleFonts.inter(
-    fontSize: 19,
+    fontSize: 23,
     fontWeight: FontWeight.w500,
     color: AppColors.textSecondary,
   );
@@ -30,9 +30,9 @@ class AppFonts {
   // Responsive large helpers
   static TextStyle responsiveHeroTitle(BuildContext context) {
     final double size = context.responsiveValue(
-      mobile: context.isSmallMobile ? 28.0 : 34.0,
-      tablet: 44.0,
-      desktop: 56.0,
+      mobile: context.isSmallMobile ? 32.0 : 38.0,
+      tablet: 48.0,
+      desktop: 60.0,
     );
     return GoogleFonts.inter(
       fontSize: size,
@@ -45,9 +45,9 @@ class AppFonts {
 
   static TextStyle responsiveHeroSubtitle(BuildContext context) {
     final double size = context.responsiveValue(
-      mobile: context.isSmallMobile ? 26.0 : 30.0,
-      tablet: 38.0,
-      desktop: 48.0,
+      mobile: context.isSmallMobile ? 30.0 : 34.0,
+      tablet: 42.0,
+      desktop: 52.0,
     );
     return GoogleFonts.inter(
       fontSize: size,
@@ -59,9 +59,9 @@ class AppFonts {
 
   static TextStyle responsiveBody(BuildContext context) {
     final double size = context.responsiveValue(
-      mobile: 14.0,
-      tablet: 16.0,
-      desktop: 18.0,
+      mobile: 18.0,
+      tablet: 20.0,
+      desktop: 22.0,
     );
     return GoogleFonts.inter(
       fontSize: size,
@@ -73,45 +73,45 @@ class AppFonts {
 
   // Medium
   static TextStyle mediumBold = GoogleFonts.inter(
-    fontSize: 20,
+    fontSize: 24,
     fontWeight: FontWeight.w700,
     color: AppColors.textPrimary,
   );
 
   static TextStyle mediumSemiBold = GoogleFonts.inter(
-    fontSize: 20,
+    fontSize: 24,
     fontWeight: FontWeight.w600,
     color: AppColors.textPrimary,
   );
 
   static TextStyle mediumMedium = GoogleFonts.inter(
-    fontSize: 15,
+    fontSize: 19,
     fontWeight: FontWeight.w600,
     color: AppColors.textPrimary,
   );
 
   // Small
   static TextStyle smallBold = GoogleFonts.inter(
-    fontSize: 16,
+    fontSize: 20,
     fontWeight: FontWeight.w700,
     color: AppColors.textPrimary,
   );
 
   static TextStyle smallSemiBold = GoogleFonts.inter(
-    fontSize: 14,
+    fontSize: 18,
     fontWeight: FontWeight.w600,
     color: AppColors.textPrimary,
   );
 
   static TextStyle smallMedium = GoogleFonts.inter(
-    fontSize: 16,
+    fontSize: 20,
     fontWeight: FontWeight.w500,
     color: AppColors.textSecondary,
   );
 
   // Extra Small
   static TextStyle extraSmall = GoogleFonts.inter(
-    fontSize: 14,
+    fontSize: 18,
     fontWeight: FontWeight.w400,
     color: AppColors.textMuted,
   );

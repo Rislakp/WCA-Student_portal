@@ -38,7 +38,7 @@ class LiveSessionCard extends StatelessWidget {
                       style: TextStyle(
                         color: AppColors.danger,
                         fontWeight: FontWeight.bold,
-                        fontSize: 11,
+                        fontSize: 13,
                       ),
                     ),
                   ],
@@ -49,7 +49,7 @@ class LiveSessionCard extends StatelessWidget {
                 style: GoogleFonts.inter(
                   color: AppColors.textMuted,
                   fontWeight: FontWeight.w500,
-                  fontSize: 13,
+                  fontSize: 15,
                 ),
               ),
             ],
@@ -61,7 +61,7 @@ class LiveSessionCard extends StatelessWidget {
           Text(
             session.title,
             style: GoogleFonts.inter(
-              fontSize: 18,
+              fontSize: 20,
               fontWeight: FontWeight.bold,
               color: AppColors.textPrimary,
               height: 1.3,
@@ -78,7 +78,7 @@ class LiveSessionCard extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: GoogleFonts.inter(
-              fontSize: 14,
+              fontSize: 16,
               color: AppColors.textSecondary,
             ),
           ),
@@ -99,7 +99,7 @@ class LiveSessionCard extends StatelessWidget {
                 Text(
                   "STARTS IN",
                   style: GoogleFonts.inter(
-                    fontSize: 11,
+                    fontSize: 13,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 1.2,
                     color: AppColors.primaryDark,
@@ -109,7 +109,7 @@ class LiveSessionCard extends StatelessWidget {
                 Text(
                   session.countdown,
                   style: GoogleFonts.inter(
-                    fontSize: 18,
+                    fontSize: 20,
                     fontWeight: FontWeight.bold,
                     color: AppColors.textPrimary,
                     letterSpacing: 2.0,
@@ -138,7 +138,7 @@ class LiveSessionCard extends StatelessWidget {
               child: Text(
                 "Register Free",
                 style: GoogleFonts.inter(
-                  fontSize: 14,
+                  fontSize: 16,
                   fontWeight: FontWeight.bold,
                 ),
               ),

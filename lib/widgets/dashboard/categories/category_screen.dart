@@ -50,7 +50,7 @@ class CategoryScreenContent extends StatelessWidget {
               child: Text(
                 "Learn What you love. Master What \nyou need",
                 style: GoogleFonts.inter(
-                  fontSize: availableWidth < 600 ? 26 : 34,
+                  fontSize: availableWidth < 600 ? 30 : 38,
                   fontWeight: FontWeight.w800,
                   height: 1.15,
                   color: AppColors.textPrimary,
@@ -67,7 +67,7 @@ class CategoryScreenContent extends StatelessWidget {
                   crossAxisCount: crossAxisCount,
                   crossAxisSpacing: 16,
                   mainAxisSpacing: 16,
-                  mainAxisExtent: availableWidth < 600 ? 185 : 190,
+                  mainAxisExtent: availableWidth < 600 ? 195 : 200,
                 ),
                 itemBuilder: (context, index) {
                   return CategoryCard(
@@ -105,7 +105,7 @@ class _FeaturedBadge extends StatelessWidget {
             style: TextStyle(
               color: AppColors.primaryDark,
               fontWeight: FontWeight.bold,
-              fontSize: 13,
+              fontSize: 17,
             ),
           ),
         ],

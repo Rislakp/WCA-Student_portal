@@ -50,7 +50,7 @@ class LiveClassesSection extends StatelessWidget {
                   style: GoogleFonts.inter(
                     color: AppColors.primaryDark,
                     fontWeight: FontWeight.w600,
-                    fontSize: 13,
+                    fontSize: 15,
                   ),
                 ),
               ],
@@ -70,7 +70,7 @@ class LiveClassesSection extends StatelessWidget {
                   Text(
                     "Learn live from India's top faculty.",
                     style: GoogleFonts.inter(
-                      fontSize: 34,
+                      fontSize: 36,
                       fontWeight: FontWeight.bold,
                       letterSpacing: -0.5,
                       color: AppColors.textPrimary,
@@ -79,7 +79,7 @@ class LiveClassesSection extends StatelessWidget {
                   const SizedBox(height: 8),
                   Text(
                     "Interactive sessions, doubt-solving, and recorded playback — all included.",
-                    style: GoogleFonts.inter(fontSize: 15, color: AppColors.textSecondary),
+                    style: GoogleFonts.inter(fontSize: 17, color: AppColors.textSecondary),
                   ),
                 ],
               ),

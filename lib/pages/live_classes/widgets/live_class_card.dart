@@ -59,7 +59,7 @@ class LiveClassCard extends StatelessWidget {
                     Text(
                       "LIVE",
                       style: GoogleFonts.inter(
-                        fontSize: 11.sp,
+                        fontSize: 13.sp,
                         fontWeight: FontWeight.bold,
                         color: Colors.red,
                       ),
@@ -72,7 +72,7 @@ class LiveClassCard extends StatelessWidget {
               Text(
                 liveClass.dayLabel,
                 style: GoogleFonts.inter(
-                  fontSize: 12.sp,
+                  fontSize: 14.sp,
                   color: const Color(0xFF6B7280),
                   fontWeight: FontWeight.w500,
                 ),
@@ -87,7 +87,7 @@ class LiveClassCard extends StatelessWidget {
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: GoogleFonts.inter(
-              fontSize: 16.sp,
+              fontSize: 18.sp,
               fontWeight: FontWeight.bold,
               color: const Color(0xFF111827),
               height: 1.3,
@@ -99,7 +99,7 @@ class LiveClassCard extends StatelessWidget {
           Text(
             liveClass.facultyName,
             style: GoogleFonts.inter(
-              fontSize: 13.sp,
+              fontSize: 15.sp,
               color: const Color(0xFF6B7280),
             ),
           ),

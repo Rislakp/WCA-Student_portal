@@ -20,7 +20,7 @@ class StatsCard extends StatelessWidget {
           child: Text(
             stat.count,
             style: GoogleFonts.inter(
-              fontSize: isCompact ? 32 : 48,
+              fontSize: isCompact ? 36 : 52,
               fontWeight: FontWeight.w800,
               color: AppColors.primary,
               letterSpacing: -0.5,
@@ -31,7 +31,7 @@ class StatsCard extends StatelessWidget {
         Text(
           stat.title,
           style: GoogleFonts.inter(
-            fontSize: isCompact ? 13 : 16,
+            fontSize: isCompact ? 17 : 20,
             color: AppColors.textSecondary,
             fontWeight: FontWeight.w600,
           ),

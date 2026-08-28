@@ -40,7 +40,7 @@ class ActionButtons extends StatelessWidget {
                 "Explore Courses",
                 style: GoogleFonts.inter(
                   fontWeight: FontWeight.w700,
-                  fontSize: isMobile ? 14.5 : 16,
+                  fontSize: isMobile ? 18.5 : 20,
                 ),
               ),
             ),
@@ -67,7 +67,7 @@ class ActionButtons extends StatelessWidget {
                 "Attend Mock Test",
                 style: GoogleFonts.inter(
                   fontWeight: FontWeight.w700,
-                  fontSize: isMobile ? 14.5 : 16,
+                  fontSize: isMobile ? 18.5 : 20,
                 ),
               ),
             ),

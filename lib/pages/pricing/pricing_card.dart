@@ -107,7 +107,7 @@ class _PricingCardState extends State<PricingCard> {
                       child: Text(
                         "MOST POPULAR",
                         style: GoogleFonts.inter(
-                          fontSize: 10,
+                          fontSize: 14,
                           fontWeight: FontWeight.w800,
                           color: Colors.white,
                           letterSpacing: 1.0,
@@ -125,7 +125,7 @@ class _PricingCardState extends State<PricingCard> {
                   Text(
                     widget.plan.name.toUpperCase(),
                     style: GoogleFonts.inter(
-                      fontSize: 12,
+                      fontSize: 16,
                       fontWeight: FontWeight.w800,
                       color: textSecColor,
                       letterSpacing: 1.0,
@@ -141,7 +141,7 @@ class _PricingCardState extends State<PricingCard> {
                       Text(
                         currencyFormatter.format(widget.plan.price),
                         style: GoogleFonts.inter(
-                          fontSize: 32,
+                          fontSize: 36,
                           fontWeight: FontWeight.w900,
                           color: textColor,
                         ),
@@ -150,7 +150,7 @@ class _PricingCardState extends State<PricingCard> {
                       Text(
                         '/ ${widget.plan.duration}',
                         style: GoogleFonts.inter(
-                          fontSize: 13,
+                          fontSize: 17,
                           fontWeight: FontWeight.w600,
                           color: textSecColor,
                         ),
@@ -188,7 +188,7 @@ class _PricingCardState extends State<PricingCard> {
                               child: Text(
                                 feature,
                                 style: GoogleFonts.inter(
-                                  fontSize: 13,
+                                  fontSize: 17,
                                   color: textColor.withValues(alpha: 0.9),
                                   fontWeight: FontWeight.w500,
                                 ),
@@ -281,7 +281,7 @@ class _CardActionButtonState extends State<_CardActionButton> {
                 Text(
                   widget.text,
                   style: GoogleFonts.inter(
-                    fontSize: 14,
+                    fontSize: 18,
                     fontWeight: FontWeight.bold,
                     color: widget.textColor,
                   ),

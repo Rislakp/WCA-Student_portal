@@ -65,7 +65,7 @@ class AIAPGETScreen extends StatelessWidget {
                       "All India AYUSH Post Graduate Entrance Test",
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: 12,
+                        fontSize: 14,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -74,7 +74,7 @@ class AIAPGETScreen extends StatelessWidget {
                   Text(
                     "AIAPGET Homeopathy Master Course",
                     style: TextStyle(
-                      fontSize: isMobile ? 26 : 36,
+                      fontSize: isMobile ? 28 : 38,
                       fontWeight: FontWeight.bold,
                       color: AppColors.textPrimary,
                       height: 1.2,
@@ -84,7 +84,7 @@ class AIAPGETScreen extends StatelessWidget {
                   const Text(
                     "Comprehensive subject-wise video lectures, high-yield clinical notes, standard test series, and past 10-year question discussion designed strictly per the latest NTA AIAPGET pattern.",
                     style: TextStyle(
-                      fontSize: 16,
+                      fontSize: 18,
                       color: AppColors.textSecondary,
                       height: 1.5,
                     ),
@@ -133,7 +133,7 @@ class AIAPGETScreen extends StatelessWidget {
                   const Text(
                     "Course Highlights",
                     style: TextStyle(
-                      fontSize: 24,
+                      fontSize: 26,
                       fontWeight: FontWeight.bold,
                       color: AppColors.textPrimary,
                     ),
@@ -172,7 +172,7 @@ class AIAPGETScreen extends StatelessWidget {
                   const Text(
                     "Curriculum Modules",
                     style: TextStyle(
-                      fontSize: 24,
+                      fontSize: 26,
                       fontWeight: FontWeight.bold,
                       color: AppColors.textPrimary,
                     ),
@@ -239,11 +239,11 @@ class AIAPGETScreen extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.textPrimary),
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: AppColors.textPrimary),
                 ),
                 Text(
                   subtitle,
-                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -275,7 +275,7 @@ class AIAPGETScreen extends StatelessWidget {
           title,
           style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.textPrimary),
         ),
-        subtitle: Text(duration, style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
+        subtitle: Text(duration, style: const TextStyle(color: AppColors.textMuted, fontSize: 14)),
         children: [
           Padding(
             padding: const EdgeInsets.only(left: 72, right: 24, bottom: 20),

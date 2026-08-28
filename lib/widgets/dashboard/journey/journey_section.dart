@@ -33,7 +33,7 @@ class JourneySection extends StatelessWidget {
                   style: TextStyle(
                     color: AppColors.primaryDark,
                     fontWeight: FontWeight.w700,
-                    fontSize: 12,
+                    fontSize: 16,
                   ),
                 ),
               ),
@@ -41,7 +41,7 @@ class JourneySection extends StatelessWidget {
               Text(
                 "From enrolment to exam day — we've got you.",
                 style: GoogleFonts.inter(
-                  fontSize: isMobile ? 24 : 32,
+                  fontSize: isMobile ? 28 : 36,
                   fontWeight: FontWeight.bold,
                   color: AppColors.textPrimary,
                   height: 1.2,
@@ -64,7 +64,7 @@ class JourneySection extends StatelessWidget {
                     crossAxisCount: crossAxisCount,
                     crossAxisSpacing: 20,
                     mainAxisSpacing: 20,
-                    mainAxisExtent: isMobile ? (width < 380 ? 250 : 220) : (width < 1080 ? 240 : 250),
+                    mainAxisExtent: isMobile ? (width < 380 ? 270 : 235) : (width < 1080 ? 255 : 265),
                   ),
                   itemBuilder: (_, index) {
                     return JourneyCard(step: provider.steps[index]);

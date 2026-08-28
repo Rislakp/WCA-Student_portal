@@ -88,7 +88,7 @@ class _FacultyScreenState extends State<FacultyScreen> {
                           "ESTEEMED ACADEMIC FACULTY",
                           style: TextStyle(
                             color: Colors.white,
-                            fontSize: 11,
+                            fontSize: 15,
                             fontWeight: FontWeight.bold,
                             letterSpacing: 1.2,
                           ),
@@ -98,7 +98,7 @@ class _FacultyScreenState extends State<FacultyScreen> {
                       Text(
                         "Learn from India's Premier Medical & Homeopathy Educators",
                         style: GoogleFonts.inter(
-                          fontSize: isMobile ? 26 : (isTablet ? 32 : 40),
+                          fontSize: isMobile ? 30 : (isTablet ? 36 : 44),
                           fontWeight: FontWeight.w800,
                           color: const Color(0xFF0F172A),
                           height: 1.15,
@@ -108,7 +108,7 @@ class _FacultyScreenState extends State<FacultyScreen> {
                       Text(
                         "34 distinguished professors, gold medalists, medical officers, and national rankers dedicated to your entrance & clinical mastery.",
                         style: GoogleFonts.inter(
-                          fontSize: isMobile ? 14 : 16,
+                          fontSize: isMobile ? 18 : 20,
                           color: const Color(0xFF475569),
                           height: 1.5,
                         ),
@@ -142,10 +142,10 @@ class _FacultyScreenState extends State<FacultyScreen> {
                       child: TextField(
                         controller: _searchController,
                         onChanged: (val) => facultyProvider.setSearchQuery(val),
-                        style: GoogleFonts.inter(fontSize: 14, color: AppColors.textPrimary),
+                        style: GoogleFonts.inter(fontSize: 18, color: AppColors.textPrimary),
                         decoration: InputDecoration(
                           hintText: "Search faculty by name, subject, college, or exam...",
-                          hintStyle: GoogleFonts.inter(color: AppColors.textMuted, fontSize: 13),
+                          hintStyle: GoogleFonts.inter(color: AppColors.textMuted, fontSize: 17),
                           prefixIcon: const Icon(Icons.search_rounded, color: AppColors.primary),
                           suffixIcon: _searchController.text.isNotEmpty
                               ? IconButton(
@@ -179,7 +179,7 @@ class _FacultyScreenState extends State<FacultyScreen> {
                               labelStyle: TextStyle(
                                 color: isSelected ? Colors.white : AppColors.textPrimary,
                                 fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                                fontSize: 12,
+                                fontSize: 16,
                               ),
                               backgroundColor: const Color(0xFFF1F5F9),
                               shape: RoundedRectangleBorder(
@@ -205,7 +205,7 @@ class _FacultyScreenState extends State<FacultyScreen> {
                         const Text(
                           "Degree:",
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 16,
                             fontWeight: FontWeight.bold,
                             color: Color(0xFF64748B),
                           ),
@@ -220,7 +220,7 @@ class _FacultyScreenState extends State<FacultyScreen> {
                             labelStyle: TextStyle(
                               color: isSelected ? Colors.white : const Color(0xFF334155),
                               fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                              fontSize: 11,
+                              fontSize: 15,
                             ),
                             backgroundColor: Colors.white,
                             shape: RoundedRectangleBorder(
@@ -238,7 +238,7 @@ class _FacultyScreenState extends State<FacultyScreen> {
                         const Text(
                           "Exam:",
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 16,
                             fontWeight: FontWeight.bold,
                             color: Color(0xFF64748B),
                           ),
@@ -253,7 +253,7 @@ class _FacultyScreenState extends State<FacultyScreen> {
                             labelStyle: TextStyle(
                               color: isSelected ? Colors.white : const Color(0xFF334155),
                               fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                              fontSize: 11,
+                              fontSize: 15,
                             ),
                             backgroundColor: Colors.white,
                             shape: RoundedRectangleBorder(
@@ -275,7 +275,7 @@ class _FacultyScreenState extends State<FacultyScreen> {
                               facultyProvider.resetFilters();
                             },
                             icon: const Icon(Icons.refresh_rounded, size: 14),
-                            label: const Text("Reset Filters", style: TextStyle(fontSize: 12)),
+                            label: const Text("Reset Filters", style: TextStyle(fontSize: 16)),
                             style: TextButton.styleFrom(
                               foregroundColor: const Color(0xFF5F0515),
                             ),
@@ -288,7 +288,7 @@ class _FacultyScreenState extends State<FacultyScreen> {
                     Text(
                       "Showing ${facultyProvider.filteredFaculties.length} Educators",
                       style: GoogleFonts.inter(
-                        fontSize: 14,
+                        fontSize: 18,
                         fontWeight: FontWeight.bold,
                         color: AppColors.textSecondary,
                       ),
@@ -314,7 +314,7 @@ class _FacultyScreenState extends State<FacultyScreen> {
                               Text(
                                 "No faculty match the selected criteria.",
                                 style: GoogleFonts.inter(
-                                  fontSize: 16,
+                                  fontSize: 20,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.textPrimary,
                                 ),
@@ -354,7 +354,7 @@ class _FacultyScreenState extends State<FacultyScreen> {
                             crossAxisCount: crossAxisCount,
                             crossAxisSpacing: 20,
                             mainAxisSpacing: 20,
-                            mainAxisExtent: 310,
+                            mainAxisExtent: 325,
                           ),
                           itemBuilder: (context, index) {
                             return FacultyCard(

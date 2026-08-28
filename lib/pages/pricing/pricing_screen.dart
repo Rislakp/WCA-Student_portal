@@ -53,17 +53,17 @@ class _PricingScreenContent extends StatelessWidget {
                     builder: (context, constraints) {
                       final double gridWidth = constraints.maxWidth;
                       int columns = 5;
-                      double cardHeight = 450;
+                      double cardHeight = 470;
 
                       if (gridWidth < 640) {
                         columns = 1;
-                        cardHeight = 410;
+                        cardHeight = 430;
                       } else if (gridWidth < 980) {
                         columns = 2;
-                        cardHeight = 430;
+                        cardHeight = 450;
                       } else if (gridWidth < 1300) {
                         columns = 3;
-                        cardHeight = 440;
+                        cardHeight = 460;
                       }
 
                       final double gap = 20.0;
@@ -151,7 +151,7 @@ class _PricingScreenContent extends StatelessWidget {
                 child: Text(
                   "PRICING PLANS",
                   style: GoogleFonts.inter(
-                    fontSize: 11,
+                    fontSize: 15,
                     fontWeight: FontWeight.w800,
                     color: AppColors.primaryDark,
                     letterSpacing: 1.5,
@@ -163,7 +163,7 @@ class _PricingScreenContent extends StatelessWidget {
                 "Simple plans.\nSerious outcomes.",
                 textAlign: TextAlign.center,
                 style: GoogleFonts.inter(
-                  fontSize: isMobile ? 32 : 44,
+                  fontSize: isMobile ? 36 : 48,
                   fontWeight: FontWeight.w900,
                   color: AppColors.textPrimary,
                   height: 1.15,
@@ -174,7 +174,7 @@ class _PricingScreenContent extends StatelessWidget {
                 "Choose the best plan for your medical exam preparation journey.",
                 textAlign: TextAlign.center,
                 style: GoogleFonts.inter(
-                  fontSize: 16,
+                  fontSize: 20,
                   color: AppColors.textSecondary,
                   fontWeight: FontWeight.w500,
                 ),

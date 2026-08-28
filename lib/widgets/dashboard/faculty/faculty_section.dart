@@ -35,7 +35,7 @@ class FacultySection extends StatelessWidget {
                         style: TextStyle(
                           color: AppColors.primaryDark,
                           fontWeight: FontWeight.w600,
-                          fontSize: 13,
+                          fontSize: 17,
                         ),
                       ),
                     ],
@@ -48,7 +48,7 @@ class FacultySection extends StatelessWidget {
                   Text(
                     "Learn from India's finest medical educators.",
                     style: GoogleFonts.inter(
-                      fontSize: 26,
+                      fontSize: 30,
                       fontWeight: FontWeight.bold,
                       height: 1.2,
                       color: AppColors.textPrimary,
@@ -80,7 +80,7 @@ class FacultySection extends StatelessWidget {
                         child: Text(
                           "Learn from India's finest\nmedical educators.",
                           style: GoogleFonts.inter(
-                            fontSize: 36,
+                            fontSize: 40,
                             fontWeight: FontWeight.bold,
                             height: 1.2,
                             color: AppColors.textPrimary,
@@ -160,7 +160,7 @@ class FacultySection extends StatelessWidget {
                             crossAxisCount: crossAxisCount,
                             crossAxisSpacing: 20,
                             mainAxisSpacing: 20,
-                            mainAxisExtent: 310,
+                            mainAxisExtent: 325,
                           ),
                           itemBuilder: (context, index) {
                             return FacultyCard(faculty: displayFaculties[index]);
@@ -190,7 +190,7 @@ class FacultySection extends StatelessWidget {
                                 "View All ${facultyProvider.faculties.length} Faculty Members",
                                 style: GoogleFonts.inter(
                                   fontWeight: FontWeight.bold,
-                                  fontSize: 14,
+                                  fontSize: 18,
                                 ),
                               ),
                             ),

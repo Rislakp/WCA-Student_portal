@@ -74,7 +74,7 @@ class _CountdownTimerWidgetState extends State<CountdownTimerWidget> {
           Text(
             "STARTS IN",
             style: GoogleFonts.inter(
-              fontSize: 10.sp,
+              fontSize: 12.sp,
               fontWeight: FontWeight.bold,
               color: const Color(0xFF6B7280),
               letterSpacing: 1.0,
@@ -84,7 +84,7 @@ class _CountdownTimerWidgetState extends State<CountdownTimerWidget> {
           Text(
             _formatDuration(_timeRemaining),
             style: GoogleFonts.shareTechMono(
-              fontSize: 22.sp,
+              fontSize: 24.sp,
               fontWeight: FontWeight.bold,
               color: const Color(0xFF0F9D58),
             ),

@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:student_frontend/core/utils/download_helper.dart';
 import 'package:student_frontend/models/active_exam_model.dart';
 import 'package:student_frontend/models/test_result_model.dart';
 import 'package:student_frontend/models/student_result_model.dart';
 import 'package:student_frontend/provider/student_result_provider.dart';
+import 'package:student_frontend/services/student_exam_service.dart';
 import 'package:student_frontend/widgets/mock_test/answer_key_dialog.dart';
 
 /// Screen displaying the dynamically fetched exam result summary for the authenticated student.
@@ -32,6 +34,8 @@ class ResultSummaryScreen extends StatefulWidget {
 }
 
 class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
+  bool _isDownloadingPdf = false;
+
   @override
   void initState() {
     super.initState();
@@ -42,6 +46,69 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
       }
     });
   }
+
+  Future<void> _handleDownloadPdf(String examId, String examTitle) async {
+    if (_isDownloadingPdf) return;
+
+    setState(() {
+      _isDownloadingPdf = true;
+    });
+
+    try {
+      final bytes = await StudentExamService().downloadAnswerKeyPdf(examId);
+      final sanitizedTitle = examTitle
+          .replaceAll(RegExp(r'[^\w\s\-]'), '')
+          .trim()
+          .replaceAll(RegExp(r'\s+'), '_');
+      final fileName = sanitizedTitle.isNotEmpty
+          ? 'Answer_Key_$sanitizedTitle.pdf'
+          : 'Answer_Key_$examId.pdf';
+
+      FileDownloadHelper.downloadBytes(bytes, fileName);
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(Icons.check_circle_outline, color: Colors.white),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text('Watermarked answer key PDF downloaded ($fileName)'),
+                ),
+              ],
+            ),
+            backgroundColor: Colors.green.shade700,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        final cleanMsg = e.toString().replaceAll('Exception: ', '');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(Icons.error_outline, color: Colors.white),
+                const SizedBox(width: 8),
+                Expanded(child: Text(cleanMsg)),
+              ],
+            ),
+            backgroundColor: Theme.of(context).colorScheme.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isDownloadingPdf = false;
+        });
+      }
+    }
+  }
+
 
   String _formatDate(DateTime? dt) {
     if (dt == null) return '';
@@ -397,7 +464,7 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                                       style: theme.textTheme.bodySmall?.copyWith(
                                         color: Colors.deepOrange.shade900,
                                         fontWeight: FontWeight.w600,
-                                        fontSize: 12,
+                                        fontSize: 14,
                                       ),
                                       textAlign: TextAlign.center,
                                     ),
@@ -484,12 +551,18 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                                 questions: widget.questions,
                                 selectedAnswers: widget.selectedAnswers,
                               );
+                              final targetId = activeResult?.exam.id ??
+                                  widget.examId ??
+                                  widget.resultId ??
+                                  widget.result?.examId ??
+                                  '';
                               showAnswerKeyModal(
                                 context: context,
                                 examTitle: examTitle,
                                 items: items,
                                 totalCorrect: activeResult?.totalCorrect,
                                 totalWrong: activeResult?.totalWrong,
+                                examId: targetId,
                               );
                             },
                             icon: const Icon(Icons.fact_check_outlined, size: 16),
@@ -522,12 +595,18 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                                   questions: widget.questions,
                                   selectedAnswers: widget.selectedAnswers,
                                 );
+                                final targetId = activeResult?.exam.id ??
+                                    widget.examId ??
+                                    widget.resultId ??
+                                    widget.result?.examId ??
+                                    '';
                                 showAnswerKeyModal(
                                   context: context,
                                   examTitle: examTitle,
                                   items: items,
                                   totalCorrect: activeResult?.totalCorrect,
                                   totalWrong: activeResult?.totalWrong,
+                                  examId: targetId,
                                 );
                               },
                               borderRadius: idx == 0
@@ -548,7 +627,7 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                                       'Question ${idx + 1}',
                                       style: const TextStyle(
                                         fontWeight: FontWeight.w600,
-                                        fontSize: 13,
+                                        fontSize: 15,
                                       ),
                                     ),
                                     Row(
@@ -558,7 +637,7 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                                               ? 'Selected: ${ans.selectedOption}'
                                               : 'Unanswered',
                                           style: TextStyle(
-                                            fontSize: 13,
+                                            fontSize: 15,
                                             color: colorScheme.onSurfaceVariant,
                                           ),
                                         ),
@@ -577,7 +656,7 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                                           child: Text(
                                             ans.isCorrect ? 'Correct' : 'Wrong',
                                             style: TextStyle(
-                                              fontSize: 11,
+                                              fontSize: 13,
                                               fontWeight: FontWeight.bold,
                                               color: ans.isCorrect
                                                   ? Colors.green.shade700
@@ -604,12 +683,69 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
 
                     const SizedBox(height: 32),
 
+                    // Primary Action: Download Watermarked Answer Key PDF
+                    SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: FilledButton.icon(
+                        onPressed: _isDownloadingPdf
+                            ? null
+                            : () {
+                                final targetId = activeResult?.exam.id ??
+                                    widget.examId ??
+                                    widget.resultId ??
+                                    widget.result?.examId ??
+                                    '';
+                                if (targetId.isNotEmpty) {
+                                  _handleDownloadPdf(targetId, examTitle);
+                                } else {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                          'Exam ID not available for download.'),
+                                      behavior: SnackBarBehavior.floating,
+                                    ),
+                                  );
+                                }
+                              },
+                        icon: _isDownloadingPdf
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(Icons.file_download_outlined, size: 20),
+                        label: Text(
+                          _isDownloadingPdf
+                              ? 'Downloading PDF...'
+                              : 'Download Watermarked Answer Key',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: colorScheme.primary,
+                          foregroundColor: colorScheme.onPrimary,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+
                     // Action Buttons (Answer Key & Back to Dashboard)
                     SizedBox(
                       width: double.infinity,
                       height: 48,
                       child: OutlinedButton.icon(
                         onPressed: () {
+                          final targetId = activeResult?.exam.id ??
+                              widget.examId ??
+                              widget.resultId ??
+                              widget.result?.examId ??
+                              '';
                           final items = buildAnswerKeyItems(
                             result: activeResult,
                             questions: widget.questions,
@@ -621,6 +757,7 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                             items: items,
                             totalCorrect: activeResult?.totalCorrect,
                             totalWrong: activeResult?.totalWrong,
+                            examId: targetId,
                           );
                         },
                         icon: const Icon(Icons.fact_check_outlined, size: 20),
@@ -641,6 +778,7 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                       ),
                     ),
                     const SizedBox(height: 12),
+
 
                     // Back to Dashboard Action Button
                     SizedBox(
@@ -710,7 +848,7 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
               style: theme.textTheme.bodySmall?.copyWith(
                 color: iconColor.withValues(alpha: 0.85),
                 fontWeight: FontWeight.w600,
-                fontSize: 11,
+                fontSize: 13,
               ),
               textAlign: TextAlign.center,
             ),

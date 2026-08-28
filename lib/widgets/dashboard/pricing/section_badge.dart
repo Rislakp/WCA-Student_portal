@@ -23,7 +23,7 @@ class SectionBadge extends StatelessWidget {
           AppSpacing.w8,
           Text(
             label,
-            style: const TextStyle(color: Colors.teal, fontWeight: FontWeight.w600, fontSize: 13),
+            style: const TextStyle(color: Colors.teal, fontWeight: FontWeight.w600, fontSize: 17),
           ),
         ],
       ),

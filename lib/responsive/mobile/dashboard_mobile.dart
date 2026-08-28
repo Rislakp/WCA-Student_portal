@@ -111,28 +111,47 @@ class DashboardMobile extends StatelessWidget {
   Widget _buildDrawerLogo() {
     return Row(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Image.asset(
-          'assets/images/WCA_LOGO.jpg',
-          height: 44,
-          width: 44,
-          fit: BoxFit.contain,
-          errorBuilder: (context, error, stackTrace) => const Icon(
-            Icons.school_rounded,
+        Container(
+          width: 52,
+          height: 52,
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(
             color: Colors.white,
-            size: 36,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Center(
+            child: SizedBox(
+              width: 48,
+              height: 48,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.asset(
+                  'assets/images/WCA_LOGO.jpg',
+                  fit: BoxFit.contain,
+                  alignment: Alignment.center,
+                  errorBuilder: (context, error, stackTrace) => const Icon(
+                    Icons.school_rounded,
+                    color: AppColors.primary,
+                    size: 32,
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: 12),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.center,
+          mainAxisSize: MainAxisSize.min,
           children: [
             Text(
               "White Coat",
               style: GoogleFonts.inter(
                 color: Colors.white,
-                fontSize: 20,
+                fontSize: 24,
                 fontWeight: FontWeight.bold,
                 height: 1.1,
               ),
@@ -141,7 +160,7 @@ class DashboardMobile extends StatelessWidget {
               "ACADEMY",
               style: GoogleFonts.inter(
                 color: AppColors.accent,
-                fontSize: 10,
+                fontSize: 14,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 1.5,
               ),

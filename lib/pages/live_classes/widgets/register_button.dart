@@ -43,7 +43,7 @@ class RegisterButton extends StatelessWidget {
         child: Text(
           "Register Free",
           style: GoogleFonts.inter(
-            fontSize: 14.sp,
+            fontSize: 16.sp,
             fontWeight: FontWeight.bold,
             color: Colors.white,
           ),

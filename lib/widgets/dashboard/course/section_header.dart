@@ -26,7 +26,7 @@ class SectionHeader extends StatelessWidget {
                   Text(
                     'Popular Courses',
                     style: GoogleFonts.inter(
-                      fontSize: isMobile ? 24 : 32,
+                      fontSize: isMobile ? 28 : 36,
                       fontWeight: FontWeight.bold,
                       color: AppColors.textPrimary,
                     ),
@@ -35,7 +35,7 @@ class SectionHeader extends StatelessWidget {
                   Text(
                     'Explore top-rated medical entrance preparation courses',
                     style: GoogleFonts.inter(
-                      fontSize: isMobile ? 13 : 15,
+                      fontSize: isMobile ? 17 : 19,
                       color: AppColors.textSecondary,
                     ),
                   ),
@@ -85,7 +85,7 @@ class _FeaturedBadge extends StatelessWidget {
             style: TextStyle(
               color: AppColors.primaryDark,
               fontWeight: FontWeight.bold,
-              fontSize: 13,
+              fontSize: 17,
             ),
           ),
         ],

@@ -52,7 +52,7 @@ class _FacultyCardState extends State<FacultyCard> {
               Text(
                 f.name,
                 style: GoogleFonts.inter(
-                  fontSize: 16,
+                  fontSize: 18,
                   fontWeight: FontWeight.bold,
                   color: AppColors.textPrimary,
                 ),
@@ -76,7 +76,7 @@ class _FacultyCardState extends State<FacultyCard> {
                     child: Text(
                       f.qualification,
                       style: const TextStyle(
-                        fontSize: 11,
+                        fontSize: 13,
                         fontWeight: FontWeight.bold,
                         color: AppColors.primaryDark,
                       ),
@@ -88,7 +88,7 @@ class _FacultyCardState extends State<FacultyCard> {
                       child: Text(
                         f.designation!,
                         style: GoogleFonts.inter(
-                          fontSize: 12,
+                          fontSize: 14,
                           color: AppColors.textSecondary,
                           fontWeight: FontWeight.w500,
                         ),
@@ -119,7 +119,7 @@ class _FacultyCardState extends State<FacultyCard> {
                         child: Text(
                           f.subjects.join(' · '),
                           style: GoogleFonts.inter(
-                            fontSize: 12,
+                            fontSize: 14,
                             fontWeight: FontWeight.w600,
                             color: const Color(0xFF1E293B),
                           ),
@@ -142,7 +142,7 @@ class _FacultyCardState extends State<FacultyCard> {
                   child: Text(
                     "Homeopathy & Clinical Science",
                     style: GoogleFonts.inter(
-                      fontSize: 12,
+                      fontSize: 14,
                       fontWeight: FontWeight.w500,
                       color: AppColors.textMuted,
                     ),
@@ -170,7 +170,7 @@ class _FacultyCardState extends State<FacultyCard> {
                       child: Text(
                         cert,
                         style: const TextStyle(
-                          fontSize: 10,
+                          fontSize: 12,
                           fontWeight: FontWeight.w700,
                           color: Color(0xFF5F0515), // Deep Wine
                         ),
@@ -192,7 +192,7 @@ class _FacultyCardState extends State<FacultyCard> {
                       child: Text(
                         t,
                         style: const TextStyle(
-                          fontSize: 10,
+                          fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: AppColors.primaryDark,
                         ),
@@ -228,7 +228,7 @@ class _FacultyCardState extends State<FacultyCard> {
                   label: Text(
                     "View Profile",
                     style: GoogleFonts.inter(
-                      fontSize: 12,
+                      fontSize: 14,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -353,7 +353,7 @@ class _FacultyDetailsDialog extends StatelessWidget {
                           style: GoogleFonts.inter(
                             color: Colors.white,
                             fontWeight: FontWeight.bold,
-                            fontSize: 20,
+                            fontSize: 22,
                           ),
                         ),
                       ),
@@ -367,7 +367,7 @@ class _FacultyDetailsDialog extends StatelessWidget {
                             faculty.name,
                             style: GoogleFonts.inter(
                               color: Colors.white,
-                              fontSize: isMobile ? 18 : 22,
+                              fontSize: isMobile ? 20 : 24,
                               fontWeight: FontWeight.bold,
                             ),
                           ),
@@ -384,7 +384,7 @@ class _FacultyDetailsDialog extends StatelessWidget {
                                   faculty.qualification,
                                   style: const TextStyle(
                                     color: Colors.white,
-                                    fontSize: 12,
+                                    fontSize: 14,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
@@ -396,7 +396,7 @@ class _FacultyDetailsDialog extends StatelessWidget {
                                     faculty.designation!,
                                     style: const TextStyle(
                                       color: Color(0xFFE2E8F0),
-                                      fontSize: 13,
+                                      fontSize: 15,
                                     ),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
@@ -600,7 +600,7 @@ class _FacultyDetailsDialog extends StatelessWidget {
         Text(
           title,
           style: GoogleFonts.inter(
-            fontSize: 14,
+            fontSize: 16,
             fontWeight: FontWeight.bold,
             color: const Color(0xFF0F172A),
           ),
@@ -618,7 +618,7 @@ class _FacultyDetailsDialog extends StatelessWidget {
           child: Text(
             label,
             style: GoogleFonts.inter(
-              fontSize: 13,
+              fontSize: 15,
               fontWeight: FontWeight.w600,
               color: const Color(0xFF64748B),
             ),
@@ -628,7 +628,7 @@ class _FacultyDetailsDialog extends StatelessWidget {
           child: Text(
             value,
             style: GoogleFonts.inter(
-              fontSize: 13,
+              fontSize: 15,
               fontWeight: FontWeight.w500,
               color: const Color(0xFF1E293B),
             ),

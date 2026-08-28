@@ -47,19 +47,19 @@ class ClinicalScreen extends StatelessWidget {
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: const Text(
-                      "Clinical Diagnostics & Patient Cases",
+                      "Bedside Clinical Training & Therapeutics",
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: 12,
+                        fontSize: 14,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
                   ),
                   const SizedBox(height: 20),
                   const Text(
-                    "Clinical Medicine & Cases",
+                    "Clinical Practice of Medicine",
                     style: TextStyle(
-                      fontSize: 36,
+                      fontSize: 38,
                       fontWeight: FontWeight.bold,
                       color: AppColors.textPrimary,
                       height: 1.2,
@@ -67,9 +67,9 @@ class ClinicalScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   const Text(
-                    "Practical patient management, bedside clinical methods, diagnostic differentials, lab test interpretation, and acute prescribing strategies.",
+                    "Master clinical examination, disease diagnosis, investigations, emergency management, and homeopathic therapeutic prescribing across all clinical specialties.",
                     style: TextStyle(
-                      fontSize: 16,
+                      fontSize: 18,
                       color: AppColors.textSecondary,
                       height: 1.5,
                     ),
@@ -88,7 +88,7 @@ class ClinicalScreen extends StatelessWidget {
                             borderRadius: BorderRadius.circular(12),
                           ),
                         ),
-                        child: const Text("Join Clinical Batch", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                        child: const Text("Explore Clinical Modules", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
                       ),
                     ],
                   ),
@@ -104,9 +104,9 @@ class ClinicalScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    "Course Highlights",
+                    "Key Offerings",
                     style: TextStyle(
-                      fontSize: 24,
+                      fontSize: 26,
                       fontWeight: FontWeight.bold,
                       color: AppColors.textPrimary,
                     ),
@@ -123,9 +123,9 @@ class ClinicalScreen extends StatelessWidget {
                         childAspectRatio: isMobile ? 3 : 2.5,
                         physics: const NeverScrollableScrollPhysics(),
                         children: [
-                          _buildStatCard(Icons.local_hospital_outlined, "120+ Real Cases", "Complete Patient Workups"),
-                          _buildStatCard(Icons.biotech_outlined, "Lab & ECG", "Interpretation Masterclass"),
-                          _buildStatCard(Icons.medical_services_outlined, "Emergency Care", "Acute Prescribing Protocol"),
+                          _buildStatCard(Icons.local_hospital, "Bedside Cases", "Video Case Presentations"),
+                          _buildStatCard(Icons.biotech, "Lab Investigations", "ECG, X-Ray & Blood Reports"),
+                          _buildStatCard(Icons.medication, "Therapeutic Index", "Disease-wise Prescription Guide"),
                         ],
                       );
                     },
@@ -142,17 +142,17 @@ class ClinicalScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    "Clinical Modules",
+                    "Study Modules",
                     style: TextStyle(
-                      fontSize: 24,
+                      fontSize: 26,
                       fontWeight: FontWeight.bold,
                       color: AppColors.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 20),
-                  _buildCurriculumTile("01", "Cardiovascular & Respiratory Disorders", "Bedside examination, differential diagnosis, and therapeutic management.", "25 Sessions"),
-                  _buildCurriculumTile("02", "Gastrointestinal & Hepatic Conditions", "Chronic gastritis, IBS, cirrhosis, gall stones, and homoeopathic therapeutics.", "30 Sessions"),
-                  _buildCurriculumTile("03", "Dermatology & Immunology", "Psoriasis, eczema, autoimmune conditions, and miasmatic evaluation.", "20 Sessions"),
+                  _buildCurriculumTile("01", "General Medicine & Therapeutics", "Cardiology, Pulmonology, Gastroenterology, Nephrology, Endocrine disorders.", "45 Lectures"),
+                  _buildCurriculumTile("02", "Pediatrics & Gynaecology", "Infant care, developmental milestones, ANC/PNC, menstrual disorders.", "30 Lectures"),
+                  _buildCurriculumTile("03", "Surgery, ENT & Ophthalmology", "Surgical emergencies, red flag triage, ENT keynotes, eye manifestations.", "25 Lectures"),
                 ],
               ),
             ),
@@ -190,11 +190,11 @@ class ClinicalScreen extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: AppColors.textPrimary),
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: AppColors.textPrimary),
                 ),
                 Text(
                   subtitle,
-                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 12),
+                  style: const TextStyle(color: AppColors.textSecondary, fontSize: 14),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -226,7 +226,7 @@ class ClinicalScreen extends StatelessWidget {
           title,
           style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.textPrimary),
         ),
-        subtitle: Text(duration, style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
+        subtitle: Text(duration, style: const TextStyle(color: AppColors.textMuted, fontSize: 14)),
         children: [
           Padding(
             padding: const EdgeInsets.only(left: 72, right: 24, bottom: 20),

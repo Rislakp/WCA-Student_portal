@@ -263,7 +263,7 @@ class _SignInModalCardState extends State<SignInModalCard> {
               child: Text(
                 message,
                 style: GoogleFonts.inter(
-                  fontSize: 13,
+                  fontSize: 15,
                   fontWeight: FontWeight.w500,
                   color: Colors.white,
                 ),
@@ -364,8 +364,8 @@ class _SignInModalCardState extends State<SignInModalCard> {
                             style: GoogleFonts.inter(
                               fontSize:
                                   isSmallScreen
-                                      ? 20
-                                      : 22,
+                                      ? 22
+                                      : 24,
                               fontWeight:
                                   FontWeight.w700,
                               color:
@@ -382,8 +382,8 @@ class _SignInModalCardState extends State<SignInModalCard> {
                             style: GoogleFonts.inter(
                               fontSize:
                                   isSmallScreen
-                                      ? 12
-                                      : 13,
+                                      ? 14
+                                      : 15,
                               color:
                                   const Color(
                                 0xFF64748B,
@@ -657,14 +657,14 @@ class _SignInModalCardState extends State<SignInModalCard> {
                               ),
                             ),
                           )
-                        : Text(
+                         : Text(
                             'Sign Up',
                             style:
                                 GoogleFonts.inter(
                               fontSize:
                                   isSmallScreen
-                                      ? 15
-                                      : 16,
+                                      ? 17
+                                      : 18,
                               fontWeight:
                                   FontWeight.w600,
                             ),
@@ -686,7 +686,7 @@ class _SignInModalCardState extends State<SignInModalCard> {
                   text: TextSpan(
                     style: GoogleFonts.inter(
                       fontSize:
-                          isSmallScreen ? 11 : 12,
+                          isSmallScreen ? 13 : 14,
                       color:
                           const Color(0xFF64748B),
                       height: 1.45,
@@ -753,7 +753,7 @@ class _SignInModalCardState extends State<SignInModalCard> {
                     textAlign: TextAlign.center,
                     text: TextSpan(
                       style: GoogleFonts.inter(
-                        fontSize: isSmallScreen ? 12 : 13,
+                        fontSize: isSmallScreen ? 14 : 15,
                         color: const Color(0xFF64748B),
                       ),
                       children: [

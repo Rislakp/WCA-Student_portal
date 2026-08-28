@@ -32,6 +32,7 @@ class ApiConstants {
   static String get testQuestions => '$baseUrl/test-questions';
   static String get studentResults => '$baseUrl/student/results';
   static String get studentExams => '$baseUrl/student/exams';
+  static String studentAnswerKeyDownload(String examId) => '$studentExams/$examId/answer-key/download';
 
   /// Student Endpoints
   static String get adminStudents => '$baseUrl/v1/admin/students';

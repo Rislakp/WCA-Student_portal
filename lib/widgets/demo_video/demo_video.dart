@@ -169,7 +169,7 @@ class _DemoClassVideoState extends State<DemoClassVideo> {
                           item.title,
                           style: GoogleFonts.inter(
                             color: Colors.white,
-                            fontSize: 16,
+                            fontSize: 20,
                             fontWeight: FontWeight.bold,
                           ),
                           maxLines: 1,
@@ -215,7 +215,7 @@ class _DemoClassVideoState extends State<DemoClassVideo> {
                                   "Demo Lecture Preview",
                                   style: GoogleFonts.inter(
                                     color: Colors.white,
-                                    fontSize: 16,
+                                    fontSize: 20,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
@@ -224,7 +224,7 @@ class _DemoClassVideoState extends State<DemoClassVideo> {
                                   item.faculty,
                                   style: GoogleFonts.inter(
                                     color: Colors.white70,
-                                    fontSize: 13,
+                                    fontSize: 17,
                                   ),
                                 ),
                               ],
@@ -250,7 +250,7 @@ class _DemoClassVideoState extends State<DemoClassVideo> {
                           Text(
                             item.duration,
                             style: GoogleFonts.inter(
-                                color: Colors.white70, fontSize: 13),
+                                color: Colors.white70, fontSize: 17),
                           ),
                         ],
                       ),
@@ -292,12 +292,12 @@ class _DemoClassVideoState extends State<DemoClassVideo> {
 
     // Generous, safe height to completely prevent any RenderFlex bottom overflow
     final double cardHeight = isSmallMobile
-        ? 430
+        ? 460
         : isMobile
-            ? 450
+            ? 480
             : isTablet
-                ? 450
-                : 450;
+                ? 480
+                : 480;
     return Container(
       width: double.infinity,
       color: Colors.white,
@@ -330,7 +330,7 @@ class _DemoClassVideoState extends State<DemoClassVideo> {
                         Text(
                           "FREE DEMO PREVIEW",
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: 14,
                             fontWeight: FontWeight.w800,
                             color: AppColors.primaryDark,
                             letterSpacing: 0.8,
@@ -583,7 +583,7 @@ class _SingleDemoCardState extends State<_SingleDemoCard> {
                         child: Text(
                           "FREE PREVIEW",
                           style: GoogleFonts.inter(
-                            fontSize: 10,
+                            fontSize: 14,
                             fontWeight: FontWeight.bold,
                             color: Colors.white,
                             letterSpacing: 0.5,
@@ -618,7 +618,7 @@ class _SingleDemoCardState extends State<_SingleDemoCard> {
                               Text(
                                 "POPULAR",
                                 style: TextStyle(
-                                  fontSize: 10,
+                                  fontSize: 14,
                                   fontWeight: FontWeight.bold,
                                   color: Colors.white,
                                 ),
@@ -682,7 +682,7 @@ class _SingleDemoCardState extends State<_SingleDemoCard> {
                             Text(
                               item.duration,
                               style: GoogleFonts.inter(
-                                fontSize: 11,
+                                fontSize: 13,
                                 fontWeight: FontWeight.w600,
                                 color: Colors.white,
                               ),
@@ -707,7 +707,7 @@ class _SingleDemoCardState extends State<_SingleDemoCard> {
                       Text(
                         item.title,
                         style: GoogleFonts.inter(
-                          fontSize: 15,
+                          fontSize: 19,
                           fontWeight: FontWeight.bold,
                           color: AppColors.textPrimary,
                           height: 1.25,
@@ -721,7 +721,7 @@ class _SingleDemoCardState extends State<_SingleDemoCard> {
                       Text(
                         item.faculty,
                         style: GoogleFonts.inter(
-                          fontSize: 13,
+                          fontSize: 17,
                           fontWeight: FontWeight.w500,
                           color: AppColors.textSecondary,
                         ),
@@ -743,7 +743,7 @@ class _SingleDemoCardState extends State<_SingleDemoCard> {
                               Text(
                                 "${item.rating}",
                                 style: GoogleFonts.inter(
-                                  fontSize: 12,
+                                  fontSize: 16,
                                   fontWeight: FontWeight.bold,
                                   color: AppColors.textPrimary,
                                 ),
@@ -752,7 +752,7 @@ class _SingleDemoCardState extends State<_SingleDemoCard> {
                               Text(
                                 "(${item.studentsCount}+ attended)",
                                 style: GoogleFonts.inter(
-                                  fontSize: 11,
+                                  fontSize: 15,
                                   color: AppColors.textMuted,
                                 ),
                               ),
@@ -768,7 +768,7 @@ class _SingleDemoCardState extends State<_SingleDemoCard> {
                             child: const Text(
                               "FREE",
                               style: TextStyle(
-                                fontSize: 10,
+                                fontSize: 14,
                                 fontWeight: FontWeight.bold,
                                 color: Color(0xFF15803D),
                               ),
@@ -802,7 +802,7 @@ class _SingleDemoCardState extends State<_SingleDemoCard> {
                                 label: Text(
                                   "Watch Demo",
                                   style: GoogleFonts.inter(
-                                    fontSize: 12,
+                                    fontSize: 16,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),
@@ -828,7 +828,7 @@ class _SingleDemoCardState extends State<_SingleDemoCard> {
                                 child: Text(
                                   "View Courses",
                                   style: GoogleFonts.inter(
-                                    fontSize: 12,
+                                    fontSize: 16,
                                     fontWeight: FontWeight.bold,
                                   ),
                                 ),

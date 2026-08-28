@@ -256,4 +256,58 @@ class StudentExamService {
       rethrow;
     }
   }
+
+  /// Downloads the watermarked answer key PDF binary data for [examId].
+  ///
+  /// GET `/api/student/exams/:id/answer-key/download`
+  /// Includes `Authorization: Bearer <token>` header.
+  /// Returns raw binary PDF bytes ([List<int>]).
+  /// Throws an [Exception] if session token is missing or if the backend returns an error.
+  Future<List<int>> downloadAnswerKeyPdf(String examId) async {
+    final String url = ApiConstants.studentAnswerKeyDownload(examId);
+    debugPrint('StudentExamService.downloadAnswerKeyPdf → GET $url');
+
+    final String? authToken = await _getAuthToken();
+
+    if (authToken == null || authToken.trim().isEmpty) {
+      throw Exception('Session expired. Please log in again.');
+    }
+
+    final Map<String, String> headers = {
+      'Authorization': 'Bearer $authToken',
+    };
+
+    try {
+      final response = await http.get(Uri.parse(url), headers: headers);
+      debugPrint('downloadAnswerKeyPdf status: ${response.statusCode}');
+
+      if (response.statusCode == 200) {
+        if (response.bodyBytes.isEmpty) {
+          throw Exception('Received empty answer key file from server.');
+        }
+        return response.bodyBytes;
+      } else {
+        String errorMessage =
+            'Failed to download answer key (Status: ${response.statusCode}).';
+        if (response.body.isNotEmpty) {
+          try {
+            final decoded = json.decode(response.body);
+            if (decoded is Map<String, dynamic>) {
+              errorMessage = decoded['message'] as String? ??
+                  decoded['error'] as String? ??
+                  errorMessage;
+            }
+          } catch (e) {
+            debugPrint(
+                'JSON decode error in downloadAnswerKeyPdf error handler: $e');
+          }
+        }
+        throw Exception(errorMessage);
+      }
+    } catch (e) {
+      debugPrint('Error in StudentExamService.downloadAnswerKeyPdf: $e');
+      rethrow;
+    }
+  }
 }
+

@@ -47,10 +47,10 @@ class ResearchMethodologyScreen extends StatelessWidget {
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: const Text(
-                      "Medical Research & Evidence Based Practice",
+                      "Biostatistics & Clinical Research",
                       style: TextStyle(
                         color: Colors.white,
-                        fontSize: 12,
+                        fontSize: 14,
                         fontWeight: FontWeight.bold,
                       ),
                     ),
@@ -59,7 +59,7 @@ class ResearchMethodologyScreen extends StatelessWidget {
                   const Text(
                     "Research Methodology & Biostatistics",
                     style: TextStyle(
-                      fontSize: 36,
+                      fontSize: 38,
                       fontWeight: FontWeight.bold,
                       color: AppColors.textPrimary,
                       height: 1.2,
@@ -67,9 +67,9 @@ class ResearchMethodologyScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   const Text(
-                    "Learn study designs, clinical trial protocols, statistical significance tests, data management, and research ethics in AYUSH medicine.",
+                    "Essential foundation for AIAPGET, MD entrance, and Ph.D. research thesis. Covers clinical trials, study designs, hypothesis testing, sampling methods, and biostatistics.",
                     style: TextStyle(
-                      fontSize: 16,
+                      fontSize: 18,
                       color: AppColors.textSecondary,
                       height: 1.5,
                     ),
@@ -84,7 +84,7 @@ class ResearchMethodologyScreen extends StatelessWidget {
                         borderRadius: BorderRadius.circular(12),
                       ),
                     ),
-                    child: const Text("Start Studying", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                    child: const Text("Start Learning", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
                   ),
                 ],
               ),
@@ -96,17 +96,17 @@ class ResearchMethodologyScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    "Core Modules",
+                    "Course Syllabus",
                     style: TextStyle(
-                      fontSize: 24,
+                      fontSize: 26,
                       fontWeight: FontWeight.bold,
                       color: AppColors.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 20),
-                  _buildCurriculumTile("01", "Epidemiology & Study Designs", "Cohort, case-control, cross-sectional, randomized controlled trials.", "20 Lectures"),
-                  _buildCurriculumTile("02", "Biostatistical Methods", "Mean, median, mode, standard deviation, p-value, Chi-square, t-test, ANOVA.", "25 Lectures"),
-                  _buildCurriculumTile("03", "Ethics & Scientific Writing", "Institutional ethics committee, GCP guidelines, writing research papers.", "15 Lectures"),
+                  _buildCurriculumTile("01", "Research Types & Study Designs", "Observational, interventional, RCTs, cohort, case-control, cross-sectional.", "20 Lectures"),
+                  _buildCurriculumTile("02", "Biostatistics & Hypothesis Testing", "Mean/median/mode, SD, t-test, Chi-square, ANOVA, p-values, confidence intervals.", "25 Lectures"),
+                  _buildCurriculumTile("03", "Sampling & Ethics in Research", "Random sampling, bias control, IEC guidelines, ICMR ethics, thesis writing.", "15 Lectures"),
                 ],
               ),
             ),
@@ -137,7 +137,7 @@ class ResearchMethodologyScreen extends StatelessWidget {
           title,
           style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.textPrimary),
         ),
-        subtitle: Text(duration, style: const TextStyle(color: AppColors.textMuted, fontSize: 12)),
+        subtitle: Text(duration, style: const TextStyle(color: AppColors.textMuted, fontSize: 14)),
         children: [
           Padding(
             padding: const EdgeInsets.only(left: 72, right: 24, bottom: 20),

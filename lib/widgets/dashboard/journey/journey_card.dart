@@ -23,7 +23,7 @@ class JourneyCard extends StatelessWidget {
             child: Text(
               step.number.toString().padLeft(2, "0"),
               style: TextStyle(
-                fontSize: 48,
+                fontSize: 52,
                 fontWeight: FontWeight.w800,
                 color: AppColors.border,
               ),
@@ -44,7 +44,7 @@ class JourneyCard extends StatelessWidget {
               Text(
                 step.title,
                 style: GoogleFonts.inter(
-                  fontSize: 22,
+                  fontSize: 26,
                   fontWeight: FontWeight.w700,
                   color: AppColors.textPrimary,
                 ),
@@ -55,7 +55,7 @@ class JourneyCard extends StatelessWidget {
               Text(
                 step.description,
                 style: GoogleFonts.inter(
-                  fontSize: 14,
+                  fontSize: 18,
                   color: AppColors.textSecondary,
                   height: 1.5,
                 ),

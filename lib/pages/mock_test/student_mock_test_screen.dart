@@ -304,7 +304,7 @@ class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
                 fontWeight: FontWeight.w800,
                 color: colorScheme.onSurfaceVariant,
                 letterSpacing: 1.2,
-                fontSize: 12,
+                fontSize: 16,
               ),
             ),
             Row(

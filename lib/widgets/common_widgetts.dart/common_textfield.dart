@@ -25,7 +25,7 @@ class CommonTextField extends StatelessWidget {
     this.textColor,
     this.borderColor,
     this.focusedBorderColor,
-    this.fontSize = 16,
+    this.fontSize = 18,
     this.fontWeight = FontWeight.normal,
     this.isPassword = false,
   });

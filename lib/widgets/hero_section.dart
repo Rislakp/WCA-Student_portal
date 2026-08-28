@@ -41,7 +41,7 @@ class HeroSection extends StatelessWidget {
                     style: GoogleFonts.inter(
                       color: AppColors.primaryDark,
                       fontWeight: FontWeight.w700,
-                      fontSize: isMobile ? 12 : 13.5,
+                      fontSize: isMobile ? 16 : 17.5,
                       letterSpacing: 0.8,
                     ),
                   ),
@@ -56,7 +56,7 @@ class HeroSection extends StatelessWidget {
               textAlign: TextAlign.left,
               text: TextSpan(
                 style: GoogleFonts.inter(
-                  fontSize: isMobile ? 36 : (isDesktop ? 54 : 44),
+                  fontSize: isMobile ? 40 : (isDesktop ? 58 : 48),
                   fontWeight: FontWeight.w900,
                   color: AppColors.textPrimary,
                   height: 1.12,
@@ -80,7 +80,7 @@ class HeroSection extends StatelessWidget {
             Text(
               "Live classes, timed grand mock test series and personal mentorship from India's top medical faculty — for AIAPGET, NEET PG, NTET, Exit Exam, UPSC and State PSC aspirants.",
               style: GoogleFonts.inter(
-                fontSize: isMobile ? 15.5 : (isDesktop ? 18 : 16.5),
+                fontSize: isMobile ? 19.5 : (isDesktop ? 22 : 20.5),
                 fontWeight: FontWeight.w400,
                 color: const Color(0xFF334155), // Slate 700 for high readability
                 height: 1.65,
@@ -126,7 +126,7 @@ class HeroSection extends StatelessWidget {
                         "4.9/5 Rating",
                         style: GoogleFonts.inter(
                           fontWeight: FontWeight.w700,
-                          fontSize: 13.5,
+                          fontSize: 17.5,
                           color: AppColors.textPrimary,
                         ),
                       ),
@@ -144,7 +144,7 @@ class HeroSection extends StatelessWidget {
                         "1,20,000+ Enrolled Aspirants",
                         style: GoogleFonts.inter(
                           fontWeight: FontWeight.w500,
-                          fontSize: 13.5,
+                          fontSize: 17.5,
                           color: const Color(0xFF64748B),
                         ),
                       ),

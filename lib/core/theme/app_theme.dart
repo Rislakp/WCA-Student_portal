@@ -50,26 +50,26 @@ class AppTheme {
         titleLarge: baseTextTheme.titleLarge?.copyWith(
           color: AppColors.textPrimary,
           fontWeight: FontWeight.w700,
-          fontSize: 20,
+          fontSize: 24,
         ),
         titleMedium: baseTextTheme.titleMedium?.copyWith(
           color: AppColors.textPrimary,
           fontWeight: FontWeight.w600,
-          fontSize: 16,
+          fontSize: 20,
         ),
         bodyLarge: baseTextTheme.bodyLarge?.copyWith(
           color: AppColors.textPrimary,
-          fontSize: 15,
+          fontSize: 19,
           height: 1.5,
         ),
         bodyMedium: baseTextTheme.bodyMedium?.copyWith(
           color: AppColors.textSecondary,
-          fontSize: 14,
+          fontSize: 18,
           height: 1.5,
         ),
         bodySmall: baseTextTheme.bodySmall?.copyWith(
           color: AppColors.textMuted,
-          fontSize: 12,
+          fontSize: 16,
         ),
         labelLarge: baseTextTheme.labelLarge?.copyWith(
           color: AppColors.textPrimary,
@@ -98,7 +98,7 @@ class AppTheme {
           ),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
           textStyle: GoogleFonts.inter(
-            fontSize: 14,
+            fontSize: 18,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -112,7 +112,7 @@ class AppTheme {
           ),
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
           textStyle: GoogleFonts.inter(
-            fontSize: 14,
+            fontSize: 18,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -121,7 +121,7 @@ class AppTheme {
         style: TextButton.styleFrom(
           foregroundColor: AppColors.primary,
           textStyle: GoogleFonts.inter(
-            fontSize: 14,
+            fontSize: 18,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -144,7 +144,7 @@ class AppTheme {
         ),
         hintStyle: GoogleFonts.inter(
           color: AppColors.textMuted,
-          fontSize: 14,
+          fontSize: 18,
         ),
       ),
       dividerTheme: const DividerThemeData(
@@ -159,7 +159,7 @@ class AppTheme {
         iconTheme: const IconThemeData(color: AppColors.textPrimary),
         titleTextStyle: GoogleFonts.inter(
           color: AppColors.textPrimary,
-          fontSize: 18,
+          fontSize: 22,
           fontWeight: FontWeight.w700,
         ),
       ),

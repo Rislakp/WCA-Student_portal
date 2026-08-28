@@ -210,7 +210,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
                 style: GoogleFonts.inter(
                   fontWeight: FontWeight.bold,
                   color: AppColors.textPrimary,
-                  fontSize: 14,
+                  fontSize: 18,
                 ),
               ),
               const SizedBox(height: 2),
@@ -218,7 +218,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
                 user.email.isNotEmpty ? user.email : user.displaySubtitle,
                 style: GoogleFonts.inter(
                   color: AppColors.textSecondary,
-                  fontSize: 12,
+                  fontSize: 16,
                 ),
               ),
             ],
@@ -236,7 +236,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
                 style: GoogleFonts.inter(
                   color: Colors.red,
                   fontWeight: FontWeight.w600,
-                  fontSize: 13,
+                  fontSize: 17,
                 ),
               ),
             ],
@@ -286,7 +286,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
                   style: GoogleFonts.inter(
                     color: Colors.white,
                     fontWeight: FontWeight.bold,
-                    fontSize: 13,
+                    fontSize: 17,
                     letterSpacing: 0.5,
                   ),
                 ),
@@ -302,7 +302,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
                     user.name,
                     style: GoogleFonts.inter(
                       fontWeight: FontWeight.w700,
-                      fontSize: 13,
+                      fontSize: 17,
                       color: AppColors.textPrimary,
                     ),
                     maxLines: 1,
@@ -311,7 +311,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
                   Text(
                     user.displaySubtitle,
                     style: GoogleFonts.inter(
-                      fontSize: 11,
+                      fontSize: 15,
                       fontWeight: FontWeight.w500,
                       color: AppColors.textSecondary,
                     ),
@@ -360,7 +360,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
                 style: GoogleFonts.inter(
                   fontWeight: FontWeight.bold,
                   color: AppColors.textPrimary,
-                  fontSize: 14,
+                  fontSize: 18,
                 ),
               ),
               const SizedBox(height: 2),
@@ -368,7 +368,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
                 user.displaySubtitle,
                 style: GoogleFonts.inter(
                   color: AppColors.textSecondary,
-                  fontSize: 12,
+                  fontSize: 16,
                 ),
               ),
             ],
@@ -386,7 +386,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
                 style: GoogleFonts.inter(
                   color: Colors.red,
                   fontWeight: FontWeight.w600,
-                  fontSize: 13,
+                  fontSize: 17,
                 ),
               ),
             ],
@@ -415,7 +415,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
             style: GoogleFonts.inter(
               color: Colors.white,
               fontWeight: FontWeight.bold,
-              fontSize: 13,
+              fontSize: 17,
             ),
           ),
         ),
@@ -425,21 +425,42 @@ class _CustomAppBarState extends State<CustomAppBar> {
 
   // Widget: Logo Section
   Widget _buildLogoSection({bool isMobile = false}) {
+    final double containerSize = isMobile ? 48.0 : 56.0;
+    final double imageSize = isMobile ? 44.0 : 52.0;
+
     return Row(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Image.asset(
-          'assets/images/WCA_LOGO.jpg',
-          height: isMobile ? 36 : 46,
-          width: isMobile ? 36 : 46,
-          fit: BoxFit.contain,
-          errorBuilder: (context, error, stackTrace) => const Icon(
-            Icons.school_rounded,
-            color: AppColors.primary,
-            size: 32,
+        Container(
+          width: containerSize,
+          height: containerSize,
+          padding: const EdgeInsets.all(2),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Center(
+            child: SizedBox(
+              width: imageSize,
+              height: imageSize,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.asset(
+                  'assets/images/WCA_LOGO.jpg',
+                  fit: BoxFit.contain,
+                  alignment: Alignment.center,
+                  errorBuilder: (context, error, stackTrace) => Icon(
+                    Icons.school_rounded,
+                    color: AppColors.primary,
+                    size: isMobile ? 32 : 38,
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 10),
         Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisAlignment: MainAxisAlignment.center,
@@ -449,7 +470,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
               "White Coat",
               style: GoogleFonts.inter(
                 color: AppColors.textPrimary,
-                fontSize: isMobile ? 17 : 22,
+                fontSize: isMobile ? 21 : 26,
                 fontWeight: FontWeight.bold,
                 height: 1.1,
               ),
@@ -458,7 +479,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
               "ACADEMY",
               style: GoogleFonts.inter(
                 color: AppColors.primary,
-                fontSize: isMobile ? 8 : 10,
+                fontSize: isMobile ? 12 : 14,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 1.5,
               ),
@@ -505,7 +526,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
           "Sign In",
           style: GoogleFonts.inter(
             color: AppColors.textPrimary,
-            fontSize: 15,
+            fontSize: 19,
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -541,7 +562,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
               "Start Learning",
               style: GoogleFonts.inter(
                 color: Colors.white,
-                fontSize: isCompact ? 13 : 14,
+                fontSize: isCompact ? 17 : 18,
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -589,7 +610,7 @@ class _NavMenuItemState extends State<_NavMenuItem> {
             widget.title,
             style: GoogleFonts.inter(
               color: _isHovered ? AppColors.primary : AppColors.textSecondary,
-              fontSize: 15,
+              fontSize: 19,
               fontWeight: FontWeight.w600,
             ),
           ),
