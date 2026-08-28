@@ -642,10 +642,6 @@ class _AppFooterState extends State<AppFooter> {
           onTap: () => _navigate(const AIAPGETScreen()),
         ),
         _FooterLink(
-          label: "NEET PG Foundation",
-          onTap: () => _navigate(const NeetPGScreen()),
-        ),
-        _FooterLink(
           label: "NTET Teacher Eligibility",
           onTap: () => _navigate(const NTETScreen()),
         ),
@@ -722,7 +718,7 @@ class _AppFooterState extends State<AppFooter> {
           label: "About White Coat Academy",
           onTap: () => _showInfoDialog(
             "About White Coat Academy",
-            "White Coat Academy is India's dedicated medical entrance and clinical learning ecosystem. Led by national top-rankers and distinguished professors, our mission is to make quality clinical education and entrance prep accessible to every medical student across India.",
+            "White Coat Academy is a growing, women-led academic initiative established with a vision to create a structured, standardised, clinically relevant and technology-enabled educational ecosystem for Homoeopathic students and doctors across India.",
           ),
         ),
         _FooterLink(
@@ -748,7 +744,7 @@ class _AppFooterState extends State<AppFooter> {
           label: "Contact Student Support",
           onTap: () => _showInfoDialog(
             "Contact Support",
-            "Helpline: +91 98765 43210 (Mon-Sat, 9 AM - 8 PM)\nEmail: whitecoatacademy8@gmail.com\nWhatsApp: +91 98765 43210",
+            "Helpline: +9170121 78283, (Mon-Sat, 9 AM - 8 PM)\nEmail: whitecoatacademy8@gmail.com\nWhatsApp: +91 98765 43210",
           ),
         ),
       ],
@@ -777,7 +773,7 @@ class _AppFooterState extends State<AppFooter> {
           label: "Refund & Cancellation Policy",
           onTap: () => _showInfoDialog(
             "Refund Policy",
-            "We provide a 7-day satisfaction guarantee on select flagship courses. If you are not satisfied with course quality, you may request a refund within 7 days of purchase by writing to billing@whitecoatacademy.in.",
+            "the advance amount paid as token for registration for courses, will not be refunded. In any case if the academy is not able to conduct classes continuously for minimum of one month or more, corresponding amount will be refunded to the account.",
           ),
         ),
         _FooterLink(
