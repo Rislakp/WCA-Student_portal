@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:student_frontend/models/faculty_model.dart';
+import 'package:student_frontend/services/faculty_service.dart';
 
 class FacultyProvider extends ChangeNotifier {
   List<Faculty> _faculties = [];
@@ -100,14 +101,42 @@ class FacultyProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> fetchFaculties() async {
+  Future<void> fetchFaculties({bool forceRefresh = false}) async {
     _isLoading = true;
     _error = null;
     notifyListeners();
 
     try {
-      // 34 Real Faculty Records (Dr Harsha M merged)
-      _faculties = const [
+      final liveList = await FacultyService().getFacultyList();
+      if (liveList.isNotEmpty) {
+        _faculties = liveList;
+      } else {
+        _faculties = _defaultFaculties;
+      }
+    } catch (e) {
+      debugPrint('FacultyProvider.fetchFaculties error: $e');
+      _error = e.toString();
+      if (_faculties.isEmpty) {
+        _faculties = _defaultFaculties;
+      }
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Fetches details for an individual faculty member without requiring authentication.
+  Future<Faculty?> fetchFacultyDetails(String id) async {
+    try {
+      final faculty = await FacultyService().getFacultyById(id);
+      return faculty;
+    } catch (e) {
+      debugPrint('FacultyProvider.fetchFacultyDetails error: $e');
+      rethrow;
+    }
+  }
+
+  static const List<Faculty> _defaultFaculties = [
         Faculty(
           id: '1',
           name: 'Dr. Liza K.B',
@@ -616,11 +645,4 @@ class FacultyProvider extends ChangeNotifier {
           studentsCount: 3800,
         ),
       ];
-    } catch (e) {
-      _error = e.toString();
-    } finally {
-      _isLoading = false;
-      notifyListeners();
-    }
-  }
 }

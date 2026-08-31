@@ -130,20 +130,22 @@ class _LoginModalCardState extends State<LoginModalCard> {
     });
 
     try {
-      final res = await _authService.login(
+      final res = await _authService.loginStudent(
         email: email,
         password: password,
       );
 
       if (!mounted) return;
 
-      final role = (res['role'] ?? 'student').toString().toLowerCase().trim();
-      final bool isAdmin = role == 'admin' || role == 'superadmin';
+      final String? token = res['token']?.toString();
+      final String? loginTimestamp = res['loginTimestamp']?.toString();
+
+      debugPrint(
+        'Student authenticated successfully. Token: $token | Timestamp: $loginTimestamp',
+      );
 
       _showSnackBar(
-        message: isAdmin
-            ? 'Admin authenticated successfully. Welcome!'
-            : 'Sign in successful! Welcome back.',
+        message: 'Sign in successful! Welcome back.',
         isError: false,
       );
 

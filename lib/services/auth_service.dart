@@ -12,6 +12,7 @@ class AuthService {
   static const String _authTokenKey = 'auth_token';
   static const String _userRoleKey = 'user_role';
   static const String _userDataKey = 'user_data';
+  static const String _lastLoginTimestampKey = 'last_login_timestamp';
   static const String _authBoxName = 'authBox';
 
   /// Helper to get or open the Hive [authBox].
@@ -106,6 +107,12 @@ class AuthService {
         }
 
         // ========================================================
+        // RECORD LOGIN TIMESTAMP
+        // ========================================================
+        final DateTime now = DateTime.now();
+        final String loginTimestamp = now.toIso8601String();
+
+        // ========================================================
         // SAVE SESSION DATA LOCALLY USING HIVE & SHAREDPREFERENCES
         // ========================================================
         final Box authBox = await _getAuthBox();
@@ -113,6 +120,7 @@ class AuthService {
         await authBox.put('role', role);
         await authBox.put('isLoggedIn', true);
         await authBox.put('userEmail', emailOrUsername);
+        await authBox.put('loginTimestamp', loginTimestamp);
 
         if (studentId != null && studentId.isNotEmpty) {
           await authBox.put('studentId', studentId);
@@ -129,6 +137,7 @@ class AuthService {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString(_authTokenKey, token);
         await prefs.setString(_userRoleKey, role);
+        await prefs.setString(_lastLoginTimestampKey, loginTimestamp);
 
         if (userObj != null) {
           await prefs.setString(
@@ -137,11 +146,17 @@ class AuthService {
           );
         }
 
+        debugPrint(
+          'AuthService: Login successful for role "$role". Token: $token',
+        );
+
         return {
           'token': token,
           'studentId': studentId,
           'role': role,
           'user': userObj,
+          'loginTimestamp': loginTimestamp,
+          'loginDateTime': now,
           'raw': responseData,
         };
       } else {
@@ -603,6 +618,7 @@ class AuthService {
       await prefs.remove(_authTokenKey);
       await prefs.remove(_userRoleKey);
       await prefs.remove(_userDataKey);
+      await prefs.remove(_lastLoginTimestampKey);
 
       if (context != null && context.mounted) {
         Navigator.of(context).pushNamedAndRemoveUntil('/', (route) => false);
@@ -625,6 +641,35 @@ class AuthService {
     } catch (e) {
       debugPrint('AuthService.getToken error: $e');
       return null;
+    }
+  }
+
+  /// Retrieves the stored login timestamp ISO string.
+  Future<String?> getLastLoginTimestamp() async {
+    try {
+      final Box authBox = await _getAuthBox();
+      final String? timestamp = authBox.get('loginTimestamp');
+      if (timestamp != null && timestamp.isNotEmpty) return timestamp;
+
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getString(_lastLoginTimestampKey);
+    } catch (e) {
+      debugPrint('AuthService.getLastLoginTimestamp error: $e');
+      return null;
+    }
+  }
+
+  /// Explicitly records or updates the login timestamp.
+  Future<void> recordLoginTimestamp([DateTime? timestamp]) async {
+    try {
+      final String tsStr = (timestamp ?? DateTime.now()).toIso8601String();
+      final Box authBox = await _getAuthBox();
+      await authBox.put('loginTimestamp', tsStr);
+
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_lastLoginTimestampKey, tsStr);
+    } catch (e) {
+      debugPrint('AuthService.recordLoginTimestamp error: $e');
     }
   }
 

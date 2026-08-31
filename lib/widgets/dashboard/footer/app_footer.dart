@@ -12,7 +12,6 @@ import 'package:student_frontend/pages/stories/sucess_stories.dart';
 import 'package:student_frontend/widgets/dashboard/categories/screens/aiapget_screen.dart';
 import 'package:student_frontend/widgets/dashboard/categories/screens/exit_exam_screen.dart';
 import 'package:student_frontend/widgets/dashboard/categories/screens/mcq_test_series_screen.dart';
-import 'package:student_frontend/widgets/dashboard/categories/screens/neet_pg_screen.dart';
 import 'package:student_frontend/widgets/dashboard/categories/screens/ntet_screen.dart';
 import 'package:student_frontend/widgets/dashboard/categories/screens/upsc_psc_screen.dart';
 
