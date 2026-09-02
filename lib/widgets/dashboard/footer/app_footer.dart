@@ -306,7 +306,7 @@ class _AppFooterState extends State<AppFooter> {
             child: TextField(
               controller: _newsletterController,
               keyboardType: TextInputType.emailAddress,
-              style: GoogleFonts.inter(color: Colors.white, fontSize: 17),
+              style: GoogleFonts.inter(color: Colors.black, fontSize: 17),
               decoration: InputDecoration(
                 hintText: "Enter your email address",
                 hintStyle: GoogleFonts.inter(
@@ -661,6 +661,7 @@ class _AppFooterState extends State<AppFooter> {
           isHighlighted: true,
           onTap: () => _navigate(const CoursesScreen()),
         ),
+      
       ],
     );
   }
