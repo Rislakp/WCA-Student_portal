@@ -535,44 +535,14 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                     // Dynamic Question Breakdown (if available)
                     if (activeResult.answers.isNotEmpty) ...[
                       const SizedBox(height: 28),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            'Question Breakdown',
-                            style: theme.textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.bold,
-                            ),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Question Breakdown',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.bold,
                           ),
-                          TextButton.icon(
-                            onPressed: () {
-                              final items = buildAnswerKeyItems(
-                                result: activeResult,
-                                questions: widget.questions,
-                                selectedAnswers: widget.selectedAnswers,
-                              );
-                              final targetId = activeResult?.exam.id ??
-                                  widget.examId ??
-                                  widget.resultId ??
-                                  widget.result?.examId ??
-                                  '';
-                              showAnswerKeyModal(
-                                context: context,
-                                examTitle: examTitle,
-                                items: items,
-                                totalCorrect: activeResult?.totalCorrect,
-                                totalWrong: activeResult?.totalWrong,
-                                examId: targetId,
-                              );
-                            },
-                            icon: const Icon(Icons.fact_check_outlined, size: 16),
-                            label: const Text('View Answer Key'),
-                            style: TextButton.styleFrom(
-                              visualDensity: VisualDensity.compact,
-                              padding: const EdgeInsets.symmetric(horizontal: 8),
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                       const SizedBox(height: 8),
                       Container(
