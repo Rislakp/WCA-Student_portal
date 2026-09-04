@@ -10,11 +10,10 @@ class CategoryFilter extends StatelessWidget {
   static const List<String> _filters = [
     "All",
     "AIAPGET",
-    "NEET PG",
     "NTET",
     "Exit Exam",
     "UPSC",
-    "Kerala PSC",
+    "PSC",
     "Organon",
     "Materia Medica",
     "Repertory",

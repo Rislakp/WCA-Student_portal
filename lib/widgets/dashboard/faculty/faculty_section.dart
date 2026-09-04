@@ -12,7 +12,10 @@ class FacultySection extends StatelessWidget {
             final double width = constraints.maxWidth;
             final bool isMobile = width < 640;
 
-            final displayFaculties = facultyProvider.faculties.take(8).toList();
+            final List<Faculty> displayFaculties = facultyProvider.faculties;
+            final int totalFacultyCount = facultyProvider.faculties.isNotEmpty
+                ? facultyProvider.faculties.length
+                : 34;
 
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -43,7 +46,7 @@ class FacultySection extends StatelessWidget {
                 ),
                 const SizedBox(height: 16),
 
-                // Heading + "Meet all faculty" button
+                // Heading + "Meet all faculty" top-right action button
                 if (isMobile) ...[
                   Text(
                     "Learn from India's finest medical educators.",
@@ -68,13 +71,13 @@ class FacultySection extends StatelessWidget {
                       side: const BorderSide(color: AppColors.border),
                       foregroundColor: AppColors.primary,
                     ),
-                    label: const Text('Meet all faculty (34)'),
+                    label: Text('Meet all faculty ($totalFacultyCount)'),
                     icon: const Icon(Icons.arrow_forward_rounded, size: 16),
                     iconAlignment: IconAlignment.end,
                   ),
                 ] else ...[
                   Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
                       Expanded(
                         child: Text(
@@ -100,14 +103,14 @@ class FacultySection extends StatelessWidget {
                           side: const BorderSide(color: AppColors.border),
                           foregroundColor: AppColors.primary,
                         ),
-                        label: const Text('Meet all faculty (34)'),
+                        label: Text('Meet all faculty ($totalFacultyCount)'),
                         icon: const Icon(Icons.arrow_forward_rounded, size: 18),
                         iconAlignment: IconAlignment.end,
                       ),
                     ],
                   ),
                 ],
-                const SizedBox(height: 32),
+                const SizedBox(height: 28),
 
                 if (facultyProvider.isLoading)
                   const Center(
@@ -119,7 +122,7 @@ class FacultySection extends StatelessWidget {
                 else if (facultyProvider.error != null)
                   Center(
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 60),
+                      padding: EdgeInsets.symmetric(vertical: 60),
                       child: Column(
                         children: [
                           Text('Failed to load faculty: ${facultyProvider.error}'),
@@ -132,7 +135,7 @@ class FacultySection extends StatelessWidget {
                       ),
                     ),
                   )
-                else if (facultyProvider.faculties.isEmpty)
+                else if (displayFaculties.isEmpty)
                   const Center(
                     child: Padding(
                       padding: EdgeInsets.symmetric(vertical: 60),
@@ -140,65 +143,22 @@ class FacultySection extends StatelessWidget {
                     ),
                   )
                 else
-                  () {
-                    int crossAxisCount = 4;
-                    if (width < 600) {
-                      crossAxisCount = 1;
-                    } else if (width < 960) {
-                      crossAxisCount = 2;
-                    } else if (width < 1200) {
-                      crossAxisCount = 3;
-                    }
-
-                    return Column(
-                      children: [
-                        GridView.builder(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          itemCount: displayFaculties.length,
-                          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: crossAxisCount,
-                            crossAxisSpacing: 20,
-                            mainAxisSpacing: 20,
-                            mainAxisExtent: 325,
-                          ),
-                          itemBuilder: (context, index) {
-                            return FacultyCard(faculty: displayFaculties[index]);
-                          },
-                        ),
-                        if (facultyProvider.faculties.length > 8) ...[
-                          const SizedBox(height: 28),
-                          Center(
-                            child: ElevatedButton.icon(
-                              onPressed: () {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(builder: (_) => const FacultyScreen()),
-                                );
-                              },
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: const Color(0xFF5F0515), // Deep Wine
-                                foregroundColor: Colors.white,
-                                padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(30),
-                                ),
-                                elevation: 2,
-                              ),
-                              icon: const Icon(Icons.group_rounded, size: 18),
-                              label: Text(
-                                "View All ${facultyProvider.faculties.length} Faculty Members",
-                                style: GoogleFonts.inter(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 18,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    );
-                  }(),
+                  // Single Horizontal Row Layout
+                  SizedBox(
+                    height: 335,
+                    child: ListView.separated(
+                      scrollDirection: Axis.horizontal,
+                      physics: const BouncingScrollPhysics(),
+                      itemCount: displayFaculties.length,
+                      separatorBuilder: (context, index) => const SizedBox(width: 20),
+                      itemBuilder: (context, index) {
+                        return SizedBox(
+                          width: 280,
+                          child: FacultyCard(faculty: displayFaculties[index]),
+                        );
+                      },
+                    ),
+                  ),
               ],
             );
           },

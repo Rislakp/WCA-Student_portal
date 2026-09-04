@@ -40,4 +40,7 @@ class ApiConstants {
   static String studentById(String id) => '$baseUrl/v1/students/$id';
   static String get studentFaculty => '$baseUrl/student/faculty';
   static String studentFacultyById(String id) => '$studentFaculty/$id';
+
+  /// Subscription Endpoints
+  static String get subscriptionPlans => '$baseUrl/v1/subscriptions/plans';
 }

@@ -23,15 +23,6 @@ class AppFooter extends StatefulWidget {
 }
 
 class _AppFooterState extends State<AppFooter> {
-  final TextEditingController _newsletterController = TextEditingController();
-  bool _isSubscribed = false;
-
-  @override
-  void dispose() {
-    _newsletterController.dispose();
-    super.dispose();
-  }
-
   Future<void> _launchExternalUrl(String url) async {
     final uri = Uri.parse(url);
     try {
@@ -52,45 +43,6 @@ class _AppFooterState extends State<AppFooter> {
     }
   }
 
-  void _handleSubscribe() {
-    final email = _newsletterController.text.trim();
-    if (email.isEmpty || !email.contains('@') || !email.contains('.')) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Please enter a valid email address.'),
-          backgroundColor: const Color(0xFF5F0515),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        ),
-      );
-      return;
-    }
-
-    setState(() {
-      _isSubscribed = true;
-    });
-    _newsletterController.clear();
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            const Icon(Icons.check_circle_rounded, color: Colors.white, size: 20),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                'Thank you for subscribing to White Coat Academy updates!',
-                style: GoogleFonts.inter(fontWeight: FontWeight.w600),
-              ),
-            ),
-          ],
-        ),
-        backgroundColor: const Color(0xFFBD851E),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      ),
-    );
-  }
 
   void _showInfoDialog(String title, String content) {
     showDialog(
@@ -171,13 +123,7 @@ class _AppFooterState extends State<AppFooter> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // =========================================================
-                    // 1. TOP NEWSLETTER / CTA BANNER
-                    // =========================================================
-                    _buildNewsletterCard(isMobile, isTablet),
-                    SizedBox(height: isMobile ? 40 : 60),
-
-                    // =========================================================
-                    // 2. MAIN FOOTER CONTENT COLUMNS
+                    // 1. MAIN FOOTER CONTENT COLUMNS
                     // =========================================================
                     _buildFooterColumns(isMobile, isTablet),
                     SizedBox(height: isMobile ? 40 : 56),
@@ -206,154 +152,6 @@ class _AppFooterState extends State<AppFooter> {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Widget: Newsletter Card
-  // ---------------------------------------------------------------------------
-  Widget _buildNewsletterCard(bool isMobile, bool isTablet) {
-    return Container(
-      padding: EdgeInsets.symmetric(
-        horizontal: isMobile ? 20 : 36,
-        vertical: isMobile ? 24 : 32,
-      ),
-      decoration: BoxDecoration(
-        color: const Color(0xFF2C070E),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: const Color(0xFF5F0515), width: 1.5),
-        boxShadow: [
-          BoxShadow(
-            color: const Color(0xFFBD851E).withValues(alpha: 0.08),
-            blurRadius: 30,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: isMobile
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildNewsletterText(),
-                const SizedBox(height: 20),
-                _buildNewsletterInput(isFullWidth: true),
-              ],
-            )
-          : Row(
-              children: [
-                Expanded(flex: 6, child: _buildNewsletterText()),
-                const SizedBox(width: 32),
-                Expanded(flex: 5, child: _buildNewsletterInput(isFullWidth: false)),
-              ],
-            ),
-    );
-  }
-
-  Widget _buildNewsletterText() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            const Icon(
-              Icons.mark_email_read_rounded,
-              color: Color(0xFFBD851E),
-              size: 20,
-            ),
-            const SizedBox(width: 8),
-            Text(
-              "WEEKLY MEDICAL DIGEST",
-              style: GoogleFonts.outfit(
-                color: const Color(0xFFBD851E),
-                fontSize: 15,
-                fontWeight: FontWeight.w800,
-                letterSpacing: 1.5,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        Text(
-          "Stay Ahead in Your Medical Preparation",
-          style: GoogleFonts.outfit(
-            fontSize: 26,
-            fontWeight: FontWeight.bold,
-            color: Colors.white,
-            height: 1.2,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          "Receive high-yield MCQs, exam notifications and free lecture previews directly in your inbox.",
-          style: GoogleFonts.inter(
-            fontSize: 17,
-            color: const Color(0xFFCBD5E1),
-            height: 1.4,
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildNewsletterInput({required bool isFullWidth}) {
-    return Row(
-      children: [
-        Expanded(
-          child: Container(
-            height: 48,
-            decoration: BoxDecoration(
-              color: const Color(0xFF190307),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFF4A0A14)),
-            ),
-            child: TextField(
-              controller: _newsletterController,
-              keyboardType: TextInputType.emailAddress,
-              style: GoogleFonts.inter(color: Colors.black, fontSize: 17),
-              decoration: InputDecoration(
-                hintText: "Enter your email address",
-                hintStyle: GoogleFonts.inter(
-                  color: const Color(0xFF64748B),
-                  fontSize: 17,
-                ),
-                prefixIcon: const Icon(
-                  Icons.email_outlined,
-                  color: Color(0xFF94A3B8),
-                  size: 18,
-                ),
-                border: InputBorder.none,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 14,
-                ),
-              ),
-              onSubmitted: (_) => _handleSubscribe(),
-            ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        SizedBox(
-          height: 48,
-          child: ElevatedButton(
-            onPressed: _handleSubscribe,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFBD851E),
-              foregroundColor: Colors.white,
-              elevation: 0,
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-            ),
-            child: Text(
-              _isSubscribed ? "Subscribed!" : "Subscribe",
-              style: GoogleFonts.inter(
-                fontSize: 17,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
 
   // ---------------------------------------------------------------------------
   // Widget: Main Footer Columns
@@ -570,7 +368,7 @@ class _AppFooterState extends State<AppFooter> {
         ),
         const SizedBox(height: 16),
         Text(
-          "India's modern homeopathy learning platform. Master AIAPGET, PG, NTET, Exit Exam, UPSC & PSC with the country's top faculty.",
+          "India's modern homeopathy learning platform. Master AIAPGET, PG, NTET, Exit Exam, NHM or NAAM ,UPSC & PSC with the country's top faculty.",
           style: GoogleFonts.inter(
             fontSize: 17,
             color: const Color(0xFF94A3B8),
@@ -648,6 +446,10 @@ class _AppFooterState extends State<AppFooter> {
           label: "NExT / Exit Exam",
           onTap: () => _navigate(const ExitExamScreen()),
         ),
+        // _FooterLink(
+        //   label: "NHM & NAAM Exams",
+        //   onTap: () => _navigate(const NHMNAAMScreen()),
+        // ),
         _FooterLink(
           label: "UPSC & State PSC (MO)",
           onTap: () => _navigate(const UPSCPSCScreen()),

@@ -1,8 +1,67 @@
 import 'package:flutter/material.dart';
+import 'package:student_frontend/services/subscription_service.dart';
 import 'pricing_model.dart';
 
 class PricingProvider extends ChangeNotifier {
-  final List<PricingPlanModel> _plans = const [
+  final SubscriptionService _subscriptionService = SubscriptionService();
+
+  List<PricingPlanModel> _plans = [];
+  bool _isLoading = false;
+  String? _error;
+  String? _selectedPlanId;
+
+  PricingProvider() {
+    fetchPlans();
+  }
+
+  List<PricingPlanModel> get plans => _plans.isNotEmpty ? _plans : _defaultPlans;
+  bool get isLoading => _isLoading;
+  String? get error => _error;
+  String? get selectedPlanId => _selectedPlanId;
+
+  void selectPlan(String planId) {
+    _selectedPlanId = planId;
+    notifyListeners();
+  }
+
+  Future<void> fetchPlans({bool forceRefresh = false}) async {
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
+
+    try {
+      final fetchedModels = await _subscriptionService.getSubscriptionPlans();
+      if (fetchedModels.isNotEmpty) {
+        _plans = fetchedModels.map((m) {
+          String dur = m.duration.trim();
+          if (dur.startsWith('/')) dur = dur.substring(1);
+          if (dur.isEmpty) dur = 'month';
+
+          return PricingPlanModel(
+            id: m.id,
+            name: m.title,
+            price: m.rawPrice,
+            duration: dur,
+            features: m.features,
+            isPopular: m.isPopular,
+          );
+        }).toList();
+      } else if (_plans.isEmpty) {
+        _plans = _defaultPlans;
+      }
+    } catch (e) {
+      debugPrint('PricingProvider (pages/pricing) fetchPlans error: $e');
+      _error = e.toString();
+      if (_plans.isEmpty) {
+        _plans = _defaultPlans;
+      }
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  static const List<PricingPlanModel> _defaultPlans = [
     PricingPlanModel(
       id: 'monthly',
       name: 'Monthly',
@@ -63,15 +122,4 @@ class PricingProvider extends ChangeNotifier {
       ],
     ),
   ];
-
-  List<PricingPlanModel> get plans => _plans;
-
-  String? _selectedPlanId;
-
-  String? get selectedPlanId => _selectedPlanId;
-
-  void selectPlan(String planId) {
-    _selectedPlanId = planId;
-    notifyListeners();
-  }
 }

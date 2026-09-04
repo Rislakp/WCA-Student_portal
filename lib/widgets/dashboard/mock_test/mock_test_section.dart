@@ -98,16 +98,7 @@ class _MockTestSectionState extends State<MockTestSection> {
         totalMarks: 480,
         status: 'Not Started',
       ),
-      StudentExamModel(
-        id: 'neet-pg-full-simulation-1',
-        title: 'NEET PG Full-Length Medical Simulation',
-        marksPerQuestion: 4.0,
-        negativeMark: 1.0,
-        durationMinutes: 180,
-        totalQuestions: 200,
-        totalMarks: 800,
-        status: 'Not Started',
-      ),
+    
       StudentExamModel(
         id: 'upsc-mo-comprehensive-1',
         title: 'UPSC & State PSC (MO) Comprehensive Test',

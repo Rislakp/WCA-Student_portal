@@ -160,10 +160,10 @@ class _PricingScreenContent extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               Text(
-                "Simple plans.\nSerious outcomes.",
+                "Simple plans. Serious outcomes.",
                 textAlign: TextAlign.center,
                 style: GoogleFonts.inter(
-                  fontSize: isMobile ? 36 : 48,
+                  fontSize: isMobile ? 32 : 48,
                   fontWeight: FontWeight.w900,
                   color: AppColors.textPrimary,
                   height: 1.15,
@@ -171,10 +171,10 @@ class _PricingScreenContent extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Text(
-                "Choose the best plan for your medical exam preparation journey.",
+                "No hidden fees. Cancel anytime. 7-day money-back guarantee.",
                 textAlign: TextAlign.center,
                 style: GoogleFonts.inter(
-                  fontSize: 20,
+                  fontSize: isMobile ? 16 : 20,
                   color: AppColors.textSecondary,
                   fontWeight: FontWeight.w500,
                 ),

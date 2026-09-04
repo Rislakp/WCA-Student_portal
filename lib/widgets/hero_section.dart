@@ -78,11 +78,12 @@ class HeroSection extends StatelessWidget {
 
             // 3. Subtitle Description (Enhanced font size & superior legibility)
             Text(
-              "Live classes, timed grand mock test series and personal mentorship from India's top medical faculty — for AIAPGET, NEET PG, NTET, Exit Exam, UPSC and State PSC aspirants.",
+              "Live classes, timed grand mock test series and personal mentorship from India's top medical faculty — for AIAPGET, PG, NTET, Exit Exam,UG Class,Clinical Sessions,NHM OR NAAM,MOH/DHA, UPSC and State PSC aspirants.",
               style: GoogleFonts.inter(
                 fontSize: isMobile ? 19.5 : (isDesktop ? 22 : 20.5),
                 fontWeight: FontWeight.w400,
-                color: const Color(0xFF334155), // Slate 700 for high readability
+                color:
+                    const Color(0xFF334155), // Slate 700 for high readability
                 height: 1.65,
                 letterSpacing: -0.2,
               ),
@@ -112,15 +113,19 @@ class HeroSection extends StatelessWidget {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      _buildAvatarBadge(Icons.person, AppColors.primaryLight, AppColors.primary),
-                      _buildAvatarBadge(Icons.school, const Color(0xFFFAEBED), const Color(0xFF5F0515)),
-                      _buildAvatarBadge(Icons.star, AppColors.primaryLight, AppColors.primaryDark),
+                      _buildAvatarBadge(Icons.person, AppColors.primaryLight,
+                          AppColors.primary),
+                      _buildAvatarBadge(Icons.school, const Color(0xFFFAEBED),
+                          const Color(0xFF5F0515)),
+                      _buildAvatarBadge(Icons.star, AppColors.primaryLight,
+                          AppColors.primaryDark),
                     ],
                   ),
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.star_rounded, size: 20, color: Color(0xFFFFB300)),
+                      const Icon(Icons.star_rounded,
+                          size: 20, color: Color(0xFFFFB300)),
                       const SizedBox(width: 5),
                       Text(
                         "4.9/5 Rating",

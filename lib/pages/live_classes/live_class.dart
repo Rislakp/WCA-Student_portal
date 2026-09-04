@@ -11,12 +11,7 @@ class LiveClassesSection extends StatelessWidget {
       date: "Today, 7:00 PM",
       countdown: "02:14:30",
     ),
-    LiveSessionData(
-      title: "NEET PG · Pathology Rapid Revision",
-      instructor: "Dr. Rakesh Iyer",
-      date: "Tomorrow, 6:30 PM",
-      countdown: "26:44:10",
-    ),
+    
     LiveSessionData(
       title: "Materia Medica · Kent's Repertory",
       instructor: "Dr. Priya Sharma",

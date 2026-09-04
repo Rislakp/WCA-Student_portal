@@ -20,7 +20,7 @@ class CourseProvider extends ChangeNotifier {
     ),
     Course(
       instructor: 'Dr. Rakesh Iyer',
-      title: 'NEET PG Homeopathy Foundation',
+      title: ' PG Homeopathy Foundation',
       duration: '6 months',
       studentsCount: '8,920',
       rating: 4.8,

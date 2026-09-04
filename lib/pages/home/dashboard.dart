@@ -18,6 +18,7 @@ class StudentDashboardScreenState extends State<StudentDashboardScreen> {
     Future.microtask(() {
       if (!mounted) return;
       context.read<FacultyProvider>().fetchFaculties();
+      context.read<PricingProvider>().fetchPlans();
     });
   }
 

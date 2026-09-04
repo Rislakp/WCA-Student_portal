@@ -245,6 +245,8 @@ class AuthService {
     required String dateOfBirth,
     required String contactNumber,
     required String qualification,
+    String? customQualification,
+    String? preferredCourse,
   }) async {
     final Uri url = Uri.parse(ApiConstants.register);
 
@@ -254,7 +256,13 @@ class AuthService {
       'password': password,
       'dateOfBirth': dateOfBirth,
       'contactNumber': contactNumber,
-      'qualification': qualification,
+      'qualification': (qualification == 'Other' && customQualification != null && customQualification.isNotEmpty)
+          ? customQualification
+          : qualification,
+      if (customQualification != null && customQualification.isNotEmpty)
+        'customQualification': customQualification,
+      if (preferredCourse != null && preferredCourse.isNotEmpty)
+        'preferredCourse': preferredCourse,
     };
 
     try {
@@ -378,6 +386,12 @@ class AuthService {
             ?.toString() ??
         '';
     final String qualification = userData['qualification']?.toString() ?? '';
+    final String customQualification =
+        userData['customQualification']?.toString() ?? '';
+    final String preferredCourse =
+        (userData['preferredCourse'] ?? userData['preferred_course'])
+            ?.toString() ??
+        '';
 
     final res = await registerStudent(
       name: name,
@@ -386,6 +400,8 @@ class AuthService {
       dateOfBirth: dateOfBirth,
       contactNumber: contactNumber,
       qualification: qualification,
+      customQualification: customQualification,
+      preferredCourse: preferredCourse,
     );
 
     final String? token = res['token'] ?? res['data']?['token'];

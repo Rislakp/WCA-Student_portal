@@ -19,7 +19,7 @@ class LiveClassesPageContent extends StatelessWidget {
         dayLabel: "Today · 7:00 PM",
       ),
       LiveClassModel(
-        title: "NEET PG · Physiology Crash Course",
+        title: " PG · Physiology Crash Course",
         facultyName: "Dr. Sandeep Kumar",
         startTime: now.add(const Duration(hours: 4, minutes: 45)),
         dayLabel: "Today · 9:30 PM",
