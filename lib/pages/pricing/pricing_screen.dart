@@ -24,7 +24,6 @@ class PricingScreen extends StatelessWidget {
 class _PricingScreenContent extends StatelessWidget {
   const _PricingScreenContent();
 
-  static const Color primaryBlue = AppColors.primary;
   static const Color scaffoldBg = AppColors.background;
 
   @override
@@ -93,15 +92,7 @@ class _PricingScreenContent extends StatelessWidget {
                                   plan: plan,
                                   isSelected: isSelected,
                                   onSelect: () {
-                                    provider.selectPlan(plan.id);
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text('Plan selected: ${plan.name}'),
-                                        behavior: SnackBarBehavior.floating,
-                                        backgroundColor: primaryBlue,
-                                        duration: const Duration(seconds: 1),
-                                      ),
-                                    );
+                                    provider.selectSubscriptionPlan(context, plan.id);
                                   },
                                 ),
                               );

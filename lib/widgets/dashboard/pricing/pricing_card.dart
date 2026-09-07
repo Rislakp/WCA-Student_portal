@@ -2,14 +2,19 @@ import 'package:student_frontend/widgets/common_widgetts.dart/import.dart';
 
 class PricingCard extends StatelessWidget {
   final PricingModel plan;
+  final VoidCallback? onGetStarted;
 
   const PricingCard({
     super.key,
     required this.plan,
+    this.onGetStarted,
   });
 
   @override
   Widget build(BuildContext context) {
+    final pricingProvider = context.watch<PricingProvider>();
+    final bool isSubmitting = pricingProvider.isSelecting(plan.id);
+
     return Stack(
       alignment: Alignment.topCenter,
       children: [
@@ -91,14 +96,33 @@ class PricingCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(12),
                     ),
                   ),
-                  onPressed: () {},
-                  child: Text(
-                    "Get started",
-                    style: GoogleFonts.inter(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 18,
-                    ),
-                  ),
+                  onPressed: isSubmitting
+                      ? null
+                      : () {
+                          if (onGetStarted != null) {
+                            onGetStarted!();
+                          } else {
+                            context.read<PricingProvider>().selectSubscriptionPlan(context, plan.id);
+                          }
+                        },
+                  child: isSubmitting
+                      ? SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.5,
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              plan.isPopular ? Colors.white : AppColors.primaryDark,
+                            ),
+                          ),
+                        )
+                      : Text(
+                          "Get started",
+                          style: GoogleFonts.inter(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 18,
+                          ),
+                        ),
                 ),
               )
             ],

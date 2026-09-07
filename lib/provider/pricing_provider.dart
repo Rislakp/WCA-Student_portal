@@ -8,6 +8,7 @@ class PricingProvider extends ChangeNotifier {
   List<PricingModel> _plans = [];
   bool _isLoading = false;
   String? _error;
+  String? _selectingPlanId;
 
   PricingProvider() {
     fetchPlans();
@@ -16,6 +17,72 @@ class PricingProvider extends ChangeNotifier {
   List<PricingModel> get plans => _plans.isNotEmpty ? _plans : _defaultPlans;
   bool get isLoading => _isLoading;
   String? get error => _error;
+  String? get selectingPlanId => _selectingPlanId;
+  bool isSelecting(String planId) => _selectingPlanId == planId;
+
+  /// Call POST `/api/v1/subscriptions/select` to select a subscription plan
+  Future<bool> selectSubscriptionPlan(BuildContext context, String planId) async {
+    if (planId.isEmpty) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Invalid plan selected.'),
+            backgroundColor: Colors.orangeAccent,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return false;
+    }
+
+    _selectingPlanId = planId;
+    notifyListeners();
+
+    try {
+      final responseData = await _subscriptionService.selectSubscriptionPlan(planId: planId);
+      final String successMsg = responseData['message'] as String? ??
+          'Subscription plan selected successfully!';
+
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(successMsg),
+            backgroundColor: Colors.green,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+      return true;
+    } catch (e) {
+      final String rawError = e.toString();
+      final String cleanError = rawError.replaceAll('Exception: ', '');
+
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(cleanError),
+            backgroundColor: Colors.redAccent,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 4),
+            action: cleanError.contains('log in') || cleanError.contains('Authentication required')
+                ? SnackBarAction(
+                    label: 'LOGIN',
+                    textColor: Colors.white,
+                    onPressed: () {
+                      Navigator.pushNamed(context, '/login');
+                    },
+                  )
+                : null,
+          ),
+        );
+      }
+      return false;
+    } finally {
+      _selectingPlanId = null;
+      notifyListeners();
+    }
+  }
 
   Future<void> fetchPlans({bool forceRefresh = false}) async {
     _isLoading = true;

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:student_frontend/core/theme/app_colors.dart';
 import 'package:student_frontend/services/subscription_service.dart';
 import 'pricing_model.dart';
+
 
 class PricingProvider extends ChangeNotifier {
   final SubscriptionService _subscriptionService = SubscriptionService();
@@ -9,6 +11,7 @@ class PricingProvider extends ChangeNotifier {
   bool _isLoading = false;
   String? _error;
   String? _selectedPlanId;
+  String? _subscribingPlanId;
 
   PricingProvider() {
     fetchPlans();
@@ -18,10 +21,64 @@ class PricingProvider extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get error => _error;
   String? get selectedPlanId => _selectedPlanId;
+  String? get subscribingPlanId => _subscribingPlanId;
+  bool isSubscribing(String planId) => _subscribingPlanId == planId;
 
   void selectPlan(String planId) {
     _selectedPlanId = planId;
     notifyListeners();
+  }
+
+  /// Call POST `/api/v1/subscriptions/select` to select a subscription plan
+  Future<bool> selectSubscriptionPlan(BuildContext context, String planId) async {
+    _selectedPlanId = planId;
+    _subscribingPlanId = planId;
+    notifyListeners();
+
+    try {
+      final responseData = await _subscriptionService.selectSubscriptionPlan(planId: planId);
+      final String successMsg = responseData['message'] as String? ??
+          'Subscription plan selected successfully!';
+
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(successMsg),
+            backgroundColor: AppColors.primary,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+      return true;
+    } catch (e) {
+      final String rawError = e.toString();
+      final String cleanError = rawError.replaceAll('Exception: ', '');
+
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(cleanError),
+            backgroundColor: Colors.redAccent,
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 4),
+            action: cleanError.contains('log in') || cleanError.contains('Authentication required')
+                ? SnackBarAction(
+                    label: 'LOGIN',
+                    textColor: Colors.white,
+                    onPressed: () {
+                      Navigator.pushNamed(context, '/login');
+                    },
+                  )
+                : null,
+          ),
+        );
+      }
+      return false;
+    } finally {
+      _subscribingPlanId = null;
+      notifyListeners();
+    }
   }
 
   Future<void> fetchPlans({bool forceRefresh = false}) async {

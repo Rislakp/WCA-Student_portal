@@ -43,4 +43,6 @@ class ApiConstants {
 
   /// Subscription Endpoints
   static String get subscriptionPlans => '$baseUrl/v1/subscriptions/plans';
+  static String get selectSubscription => '$baseUrl/v1/subscriptions/select';
 }
+
