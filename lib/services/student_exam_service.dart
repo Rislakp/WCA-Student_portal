@@ -150,9 +150,11 @@ class StudentExamService {
         // Shape 1: data is a Map containing the exam directly
         if (rawData is Map<String, dynamic>) {
           // Shape 1a: { data: { exam: {...} } } — nested under "exam" key
-          if (rawData.containsKey('exam') && rawData['exam'] is Map<String, dynamic>) {
+          if (rawData.containsKey('exam') &&
+              rawData['exam'] is Map<String, dynamic>) {
             debugPrint('startExam: parsing nested data.exam shape');
-            return ActiveExamModel.fromJson(rawData['exam'] as Map<String, dynamic>);
+            return ActiveExamModel.fromJson(
+                rawData['exam'] as Map<String, dynamic>);
           }
           // Shape 1b: { data: { _id, title, questions, ... } } — flat
           debugPrint('startExam: parsing flat data shape');
@@ -160,7 +162,8 @@ class StudentExamService {
         }
 
         // Shape 2: No data wrapper — root object IS the exam
-        if (responseData.containsKey('_id') || responseData.containsKey('title')) {
+        if (responseData.containsKey('_id') ||
+            responseData.containsKey('title')) {
           debugPrint('startExam: parsing root-level exam shape');
           return ActiveExamModel.fromJson(responseData);
         }
@@ -257,11 +260,12 @@ class StudentExamService {
     }
   }
 
-  /// Downloads the watermarked answer key PDF binary data for [examId].
+  /// Downloads the backend-generated answer key PDF binary data for [examId].
   ///
   /// GET `/api/student/exams/:id/answer-key/download`
   /// Includes `Authorization: Bearer <token>` header.
-  /// Returns raw binary PDF bytes ([List<int>]).
+  /// Returns raw binary PDF bytes ([List<int>]). The PDF watermark is owned by
+  /// the backend because this client does not generate or parse PDF pages.
   /// Throws an [Exception] if session token is missing or if the backend returns an error.
   Future<List<int>> downloadAnswerKeyPdf(String examId) async {
     final String url = ApiConstants.studentAnswerKeyDownload(examId);
@@ -310,4 +314,3 @@ class StudentExamService {
     }
   }
 }
-

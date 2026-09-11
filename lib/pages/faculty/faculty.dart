@@ -61,63 +61,7 @@ class _FacultyScreenState extends State<FacultyScreen> {
       body: SingleChildScrollView(
         child: Column(
           children: [
-            // Hero Banner for Faculty Page
-            Container(
-              width: double.infinity,
-              padding: EdgeInsets.symmetric(
-                horizontal: isMobile ? 20 : (isTablet ? 36 : 60),
-                vertical: isMobile ? 36 : 56,
-              ),
-              decoration: const BoxDecoration(
-                color: Color(0xFFFDF7EB), // Warm Gold Tint
-                border: Border(bottom: BorderSide(color: Color(0xFFE8CF98))),
-              ),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 1360),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: AppColors.primary,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: const Text(
-                          "ESTEEMED ACADEMIC FACULTY",
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
-                            letterSpacing: 1.2,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        "Learn from India's Premier Medical & Homeopathy Educators",
-                        style: GoogleFonts.inter(
-                          fontSize: isMobile ? 30 : (isTablet ? 36 : 44),
-                          fontWeight: FontWeight.w800,
-                          color: const Color(0xFF0F172A),
-                          height: 1.15,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        "34 distinguished professors, gold medalists, medical officers, and national rankers dedicated to your entrance & clinical mastery.",
-                        style: GoogleFonts.inter(
-                          fontSize: isMobile ? 18 : 20,
-                          color: const Color(0xFF475569),
-                          height: 1.5,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+
 
             // Search & Filter Bar
             Padding(
@@ -130,170 +74,23 @@ class _FacultyScreenState extends State<FacultyScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Search Input
-                    Container(
-                      height: 52,
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: AppColors.border),
-                        boxShadow: AppColors.softShadow,
-                      ),
-                      child: TextField(
-                        controller: _searchController,
-                        onChanged: (val) => facultyProvider.setSearchQuery(val),
-                        style: GoogleFonts.inter(fontSize: 18, color: AppColors.textPrimary),
-                        decoration: InputDecoration(
-                          hintText: "Search faculty by name, subject, college, or exam...",
-                          hintStyle: GoogleFonts.inter(color: AppColors.textMuted, fontSize: 17),
-                          prefixIcon: const Icon(Icons.search_rounded, color: AppColors.primary),
-                          suffixIcon: _searchController.text.isNotEmpty
-                              ? IconButton(
-                                  icon: const Icon(Icons.clear_rounded, size: 18),
-                                  onPressed: () {
-                                    _searchController.clear();
-                                    facultyProvider.setSearchQuery('');
-                                  },
-                                )
-                              : null,
-                          border: InputBorder.none,
-                          contentPadding: const EdgeInsets.symmetric(vertical: 16),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-
-                    // Filter Chips: Subjects
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: _subjects.map((subj) {
-                          final isSelected = facultyProvider.selectedSubject == subj;
-                          return Padding(
-                            padding: const EdgeInsets.only(right: 8),
-                            child: FilterChip(
-                              label: Text(subj),
-                              selected: isSelected,
-                              onSelected: (_) => facultyProvider.setSelectedSubject(subj),
-                              selectedColor: AppColors.primary,
-                              labelStyle: TextStyle(
-                                color: isSelected ? Colors.white : AppColors.textPrimary,
-                                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
-                                fontSize: 16,
-                              ),
-                              backgroundColor: const Color(0xFFF1F5F9),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(20),
-                                side: BorderSide(
-                                  color: isSelected ? AppColors.primary : AppColors.border,
-                                ),
-                              ),
-                              showCheckmark: false,
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-
-                    // Filter Chips: Qualification & Exam
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         const Text(
-                          "Degree:",
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF64748B),
-                          ),
+                          'Faculty',
+                          style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: Colors.black87),
                         ),
-                        ..._qualifications.map((qual) {
-                          final isSelected = facultyProvider.selectedQualification == qual;
-                          return ChoiceChip(
-                            label: Text(qual),
-                            selected: isSelected,
-                            onSelected: (_) => facultyProvider.setSelectedQualification(qual),
-                            selectedColor: const Color(0xFF5F0515), // Deep Wine
-                            labelStyle: TextStyle(
-                              color: isSelected ? Colors.white : const Color(0xFF334155),
-                              fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                              fontSize: 15,
-                            ),
-                            backgroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                              side: BorderSide(
-                                color: isSelected
-                                    ? const Color(0xFF5F0515)
-                                    : const Color(0xFFCBD5E1),
-                              ),
-                            ),
-                            showCheckmark: false,
-                          );
-                        }),
-                        const SizedBox(width: 12),
-                        const Text(
-                          "Exam:",
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                            color: Color(0xFF64748B),
-                          ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Learn from India\'s Premier Medical & Homeopathy Educators.',
+                          style: TextStyle(fontSize: 16, color: Colors.grey[700]),
                         ),
-                        ..._certifications.map((cert) {
-                          final isSelected = facultyProvider.selectedCertification == cert;
-                          return ChoiceChip(
-                            label: Text(cert),
-                            selected: isSelected,
-                            onSelected: (_) => facultyProvider.setSelectedCertification(cert),
-                            selectedColor: AppColors.primary,
-                            labelStyle: TextStyle(
-                              color: isSelected ? Colors.white : const Color(0xFF334155),
-                              fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
-                              fontSize: 15,
-                            ),
-                            backgroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
-                              side: BorderSide(
-                                color: isSelected ? AppColors.primary : const Color(0xFFCBD5E1),
-                              ),
-                            ),
-                            showCheckmark: false,
-                          );
-                        }),
-                        if (facultyProvider.searchQuery.isNotEmpty ||
-                            facultyProvider.selectedSubject != 'All' ||
-                            facultyProvider.selectedQualification != 'All' ||
-                            facultyProvider.selectedCertification != 'All')
-                          TextButton.icon(
-                            onPressed: () {
-                              _searchController.clear();
-                              facultyProvider.resetFilters();
-                            },
-                            icon: const Icon(Icons.refresh_rounded, size: 14),
-                            label: const Text("Reset Filters", style: TextStyle(fontSize: 16)),
-                            style: TextButton.styleFrom(
-                              foregroundColor: const Color(0xFF5F0515),
-                            ),
-                          ),
+                        const SizedBox(height: 24),
+                        const Divider(),
+                        const SizedBox(height: 24),
                       ],
                     ),
-                    const SizedBox(height: 28),
-
-                    // Results Count
-                    Text(
-                      "Showing ${facultyProvider.filteredFaculties.length} Educators",
-                      style: GoogleFonts.inter(
-                        fontSize: 18,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
 
                     // Faculty Grid
                     if (facultyProvider.isLoading)
@@ -367,8 +164,8 @@ class _FacultyScreenState extends State<FacultyScreen> {
                 ),
               ),
             ),
-            const SizedBox(height: 60),
-            const AppFooter(),
+            // const SizedBox(height: 60),
+            // const AppFooter(),
           ],
         ),
       ),

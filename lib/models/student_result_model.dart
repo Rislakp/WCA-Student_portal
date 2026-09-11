@@ -62,7 +62,7 @@ class StudentResult {
     } else if (json['examId'] != null) {
       examInfo = ExamResultInfo(
         id: json['examId'].toString(),
-        title: json['examTitle']?.toString() ?? 'Grand Mock Test Result',
+        title: json['examTitle']?.toString() ?? 'Mock Test Result',
         marksPerQuestion: 0,
         negativeMark: 0.0,
         durationMinutes: 0,
@@ -71,7 +71,7 @@ class StudentResult {
     } else {
       examInfo = const ExamResultInfo(
         id: '',
-        title: 'Grand Mock Test Result',
+        title: 'Mock Test Result',
         marksPerQuestion: 0,
         negativeMark: 0.0,
         durationMinutes: 0,
@@ -291,7 +291,7 @@ class ExamResultInfo {
       id: json['_id']?.toString() ?? json['id']?.toString() ?? '',
       title: json['title']?.toString() ??
           json['name']?.toString() ??
-          'Grand Mock Test Result',
+          'Mock Test Result',
       marksPerQuestion: (json['marksPerQuestion'] as num?)?.toInt() ?? 0,
       negativeMark: negMark,
       durationMinutes: (json['durationMinutes'] as num?)?.toInt() ?? 0,

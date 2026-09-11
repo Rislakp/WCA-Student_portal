@@ -3,28 +3,40 @@ class UserModel {
   final String name;
   final String email;
   final String role; // 'student', 'admin', 'superadmin', etc.
+  final bool isApproved;
+  final String accountStatus; // 'pending', 'approved', 'rejected'
   final String? phone;
   final String? contactNumber;
   final String? qualification;
   final String? dateOfBirth;
   final String? course;
   final String? enrolledCourse;
+  final List<dynamic> subscriptions;
 
   const UserModel({
     required this.id,
     required this.name,
     required this.email,
     required this.role,
+    this.isApproved = false,
+    this.accountStatus = 'pending',
     this.phone,
     this.contactNumber,
     this.qualification,
     this.dateOfBirth,
     this.course,
     this.enrolledCourse,
+    this.subscriptions = const [],
   });
 
   bool get isAdmin => role.toLowerCase() == 'admin' || role.toLowerCase() == 'superadmin';
   bool get isStudent => role.toLowerCase() == 'student';
+  bool get checkIsApproved {
+    final status = accountStatus.toLowerCase().trim();
+    return isApproved || status == 'approved' || status == 'active' || isAdmin;
+  }
+  bool get isPending => !checkIsApproved && (accountStatus.toLowerCase().trim() == 'pending' || accountStatus.trim().isEmpty);
+  bool get isRejected => accountStatus.toLowerCase().trim() == 'rejected';
 
   /// Helper to derive student initials for the avatar badge (e.g. "Dr. Sarah" -> "DS", "Alex" -> "AL")
   String get initials {
@@ -58,17 +70,36 @@ class UserModel {
   }
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
+    final String statusStr = (json['accountStatus'] ?? json['status'] ?? json['approvalStatus'] ?? '').toString().toLowerCase().trim();
+    final String roleStr = (json['role'] ?? 'student').toString().toLowerCase().trim();
+    final bool isAdminUser = roleStr == 'admin' || roleStr == 'superadmin';
+    final bool parsedApproved = json['isApproved'] == true ||
+        json['approved'] == true ||
+        statusStr == 'approved' ||
+        statusStr == 'active' ||
+        isAdminUser;
+    final String parsedStatus = statusStr.isNotEmpty ? statusStr : (parsedApproved ? 'approved' : 'pending');
+
     return UserModel(
       id: (json['id'] ?? json['_id'] ?? '').toString(),
       name: (json['name'] ?? json['username'] ?? json['displayName'] ?? '').toString(),
       email: (json['email'] ?? '').toString(),
-      role: (json['role'] ?? 'student').toString().toLowerCase().trim(),
+      role: roleStr,
+      isApproved: parsedApproved,
+      accountStatus: parsedStatus,
       phone: (json['phone'] ?? json['contactNumber'])?.toString(),
       contactNumber: (json['contactNumber'] ?? json['phone'])?.toString(),
       qualification: json['qualification']?.toString(),
       dateOfBirth: (json['dateOfBirth'] ?? json['dob'])?.toString(),
       course: (json['course'] ?? json['enrolledCourse'] ?? json['courseName'])?.toString(),
       enrolledCourse: (json['enrolledCourse'] ?? json['course'])?.toString(),
+      subscriptions: json['subscriptions'] is List
+          ? List<dynamic>.from(json['subscriptions'])
+          : (json['enrolledCourses'] is List
+              ? List<dynamic>.from(json['enrolledCourses'])
+              : (json['enrolledCoursesList'] is List
+                  ? List<dynamic>.from(json['enrolledCoursesList'])
+                  : const [])),
     );
   }
 
@@ -78,12 +109,15 @@ class UserModel {
       'name': name,
       'email': email,
       'role': role,
+      'isApproved': isApproved,
+      'accountStatus': accountStatus,
       if (phone != null) 'phone': phone,
       if (contactNumber != null) 'contactNumber': contactNumber,
       if (qualification != null) 'qualification': qualification,
       if (dateOfBirth != null) 'dateOfBirth': dateOfBirth,
       if (course != null) 'course': course,
       if (enrolledCourse != null) 'enrolledCourse': enrolledCourse,
+      if (subscriptions.isNotEmpty) 'subscriptions': subscriptions,
     };
   }
 }

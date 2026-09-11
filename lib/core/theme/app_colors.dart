@@ -7,29 +7,29 @@ class AppColors {
   AppColors._();
 
   // ---------------------------------------------------------------------------
-  // Primary Gold Palette (#BD851E)
+  // Primary Deep Red Palette (#711322)
   // ---------------------------------------------------------------------------
-  static const Color primary = Color(0xFFBD851E); // Gold / Primary
-  static const Color primaryDark = Color(0xFF8D6211); // Dark Gold (high contrast)
-  static const Color primaryLight = Color(0xFFFDF7EB); // Warm soft cream/gold tint
-  static const Color primaryHover = Color(0xFFA67316); // Rich Gold on hover
-  static const Color primaryBorder = Color(0xFFE8CF98); // Light gold border
+  static const Color primary = Color(0xFF711322);
+  static const Color primaryDark = Color(0xFF5A0F1B);
+  static const Color primaryLight = Color(0xFFFAEBED);
+  static const Color primaryHover = Color(0xFF8B172A);
+  static const Color primaryBorder = Color(0xFFDCAAB1);
 
   // ---------------------------------------------------------------------------
-  // Accent Deep Red Palette (#5F0515)
+  // Secondary Deep Blue Palette (#17222F)
   // ---------------------------------------------------------------------------
-  static const Color accent = Color(0xFF5F0515); // Deep Red / Accent
-  static const Color accentDark = Color(0xFF45030E); // Dark Maroon/Red
-  static const Color accentLight = Color(0xFFFAEBED); // Soft red container tint
-  static const Color accentHover = Color(0xFF750A1C); // Deep Red on hover
-  static const Color accentBorder = Color(0xFFDCAAB1); // Soft red border
+  static const Color accent = Color(0xFF17222F);
+  static const Color accentDark = Color(0xFF0F1720);
+  static const Color accentLight = Color(0xFFE2E8F0);
+  static const Color accentHover = Color(0xFF1F2E40);
+  static const Color accentBorder = Color(0xFFCBD5E1);
 
   // ---------------------------------------------------------------------------
   // Secondary & Dark Tone Palette
   // ---------------------------------------------------------------------------
-  static const Color secondary = Color(0xFF5F0515); // Deep Red as secondary accent
-  static const Color secondaryLight = Color(0xFFFAEBED);
-  static const Color navy = Color(0xFF5F0515); // Deep Red Accent
+  static const Color secondary = Color(0xFF17222F);
+  static const Color secondaryLight = Color(0xFFE2E8F0);
+  static const Color navy = Color(0xFF17222F);
 
   // ---------------------------------------------------------------------------
   // Backgrounds & Surfaces (Clean White)

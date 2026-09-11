@@ -9,6 +9,7 @@ import 'package:student_frontend/pages/faculty/faculty.dart';
 import 'package:student_frontend/pages/mock_test/mock_test.dart';
 import 'package:student_frontend/responsive/extensions.dart';
 import 'package:student_frontend/services/auth_service.dart';
+import 'package:student_frontend/widgets/dashboard/brand_title.dart';
 
 class CustomAppBar extends StatefulWidget implements PreferredSizeWidget {
   const CustomAppBar({super.key});
@@ -72,6 +73,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
   // --- MOBILE LAYOUT (<600px) ---
   Widget _buildMobileAppBar(BuildContext context) {
     return AppBar(
+      automaticallyImplyLeading: false,
       backgroundColor: Colors.white,
       elevation: 0,
       scrolledUnderElevation: 0,
@@ -105,6 +107,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
   // --- TABLET LAYOUT (600px - 1023px) ---
   Widget _buildTabletAppBar(BuildContext context) {
     return AppBar(
+      automaticallyImplyLeading: false,
       backgroundColor: Colors.white,
       elevation: 0,
       scrolledUnderElevation: 0,
@@ -134,6 +137,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
   // --- DESKTOP LAYOUT (>=1024px) ---
   Widget _buildDesktopAppBar(BuildContext context) {
     return AppBar(
+      automaticallyImplyLeading: false,
       backgroundColor: Colors.white,
       elevation: 0,
       scrolledUnderElevation: 0,
@@ -428,65 +432,53 @@ class _CustomAppBarState extends State<CustomAppBar> {
     final double containerSize = isMobile ? 48.0 : 56.0;
     final double imageSize = isMobile ? 44.0 : 52.0;
 
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Container(
-          width: containerSize,
-          height: containerSize,
-          padding: const EdgeInsets.all(2),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Center(
-            child: SizedBox(
-              width: imageSize,
-              height: imageSize,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Image.asset(
-                  'assets/images/WCA_LOGO.jpg',
-                  fit: BoxFit.contain,
-                  alignment: Alignment.center,
-                  errorBuilder: (context, error, stackTrace) => Icon(
-                    Icons.school_rounded,
-                    color: AppColors.primary,
-                    size: isMobile ? 32 : 38,
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: () {
+          Navigator.pushNamedAndRemoveUntil(context, '/dashboard', (route) => false);
+        },
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Container(
+              width: containerSize,
+              height: containerSize,
+              padding: const EdgeInsets.all(2),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Center(
+                child: SizedBox(
+                  width: imageSize,
+                  height: imageSize,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.asset(
+                      'assets/images/WCA_LOGO.jpg',
+                      fit: BoxFit.contain,
+                      alignment: Alignment.center,
+                      errorBuilder: (context, error, stackTrace) => Icon(
+                        Icons.school_rounded,
+                        color: AppColors.primary,
+                        size: isMobile ? 32 : 38,
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              "White Coat",
-              style: GoogleFonts.inter(
-                color: AppColors.textPrimary,
-                fontSize: isMobile ? 21 : 26,
-                fontWeight: FontWeight.bold,
-                height: 1.1,
-              ),
-            ),
-            Text(
-              "ACADEMY",
-              style: GoogleFonts.inter(
-                color: AppColors.primary,
-                fontSize: isMobile ? 12 : 14,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.5,
-              ),
+            const SizedBox(width: 10),
+            BrandTitle(
+              isMobile: isMobile,
+              textColor: AppColors.textPrimary,
+              academyColor: AppColors.primary,
             ),
           ],
         ),
-      ],
+      ),
     );
   }
 

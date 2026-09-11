@@ -106,6 +106,40 @@ class AuthService {
           }
         }
 
+        // Parse approval status from userObj or responseData
+        UserModel? userModel;
+        if (userObj != null) {
+          final Map<String, dynamic> uMap = userObj is Map
+              ? Map<String, dynamic>.from(userObj)
+              : (userObj is String ? (jsonDecode(userObj) is Map ? Map<String, dynamic>.from(jsonDecode(userObj)) : {}) : {});
+          if (uMap.isNotEmpty) {
+            userModel = UserModel.fromJson(uMap);
+          }
+        }
+
+        final String rawRespStatus = (userModel?.accountStatus ??
+            responseData['accountStatus'] ??
+            responseData['status'] ??
+            responseData['approvalStatus'] ??
+            '').toString().toLowerCase().trim();
+
+        // Check if account status is Rejected -> Block login completely and clear tokens
+        if (rawRespStatus == 'rejected' || userModel?.isRejected == true) {
+          await logout();
+          throw Exception('Your account has been rejected by the admin. You cannot log in.');
+        }
+
+        final bool isApproved = userModel?.checkIsApproved ??
+            responseData['isApproved'] == true ||
+            responseData['approved'] == true ||
+            rawRespStatus == 'approved' ||
+            rawRespStatus == 'active' ||
+            role == 'admin' ||
+            role == 'superadmin';
+
+        final String accountStatus = userModel?.accountStatus ??
+            (responseData['accountStatus'] ?? responseData['status'] ?? (isApproved ? 'active' : 'pending')).toString();
+
         // ========================================================
         // RECORD LOGIN TIMESTAMP
         // ========================================================
@@ -121,6 +155,8 @@ class AuthService {
         await authBox.put('isLoggedIn', true);
         await authBox.put('userEmail', emailOrUsername);
         await authBox.put('loginTimestamp', loginTimestamp);
+        await authBox.put('isApproved', isApproved);
+        await authBox.put('accountStatus', accountStatus);
 
         if (studentId != null && studentId.isNotEmpty) {
           await authBox.put('studentId', studentId);
@@ -138,6 +174,8 @@ class AuthService {
         await prefs.setString(_authTokenKey, token);
         await prefs.setString(_userRoleKey, role);
         await prefs.setString(_lastLoginTimestampKey, loginTimestamp);
+        await prefs.setBool('isApproved', isApproved);
+        await prefs.setString('accountStatus', accountStatus);
 
         if (userObj != null) {
           await prefs.setString(
@@ -147,7 +185,7 @@ class AuthService {
         }
 
         debugPrint(
-          'AuthService: Login successful for role "$role". Token: $token',
+          'AuthService: Login successful for role "$role". Token: $token | Approved: $isApproved ($accountStatus)',
         );
 
         return {
@@ -155,6 +193,9 @@ class AuthService {
           'studentId': studentId,
           'role': role,
           'user': userObj,
+          'userModel': userModel,
+          'isApproved': isApproved,
+          'accountStatus': accountStatus,
           'loginTimestamp': loginTimestamp,
           'loginDateTime': now,
           'raw': responseData,
@@ -174,11 +215,17 @@ class AuthService {
         } else if (response.statusCode == 401) {
           errorMessage = 'Invalid email or password';
         } else if (response.statusCode == 403) {
-          errorMessage = 'Access denied: Insufficient permissions.';
+          errorMessage = 'Your account has been rejected by the admin. You cannot log in.';
         } else {
           errorMessage =
               'Login failed (Status ${response.statusCode}). Please check your credentials.';
         }
+
+        if (response.statusCode == 403 &&
+            (errorMessage.toLowerCase().contains('role') || errorMessage.toLowerCase().contains('student access'))) {
+          errorMessage = 'Access denied: Student access only.';
+        }
+
         throw Exception(errorMessage);
       }
     } on http.ClientException catch (e) {
@@ -199,13 +246,13 @@ class AuthService {
     }
   }
 
-  /// Performs Student Login using HTTP POST to [ApiConstants.studentLogin].
+  /// Performs Student Login using HTTP POST to [ApiConstants.login] (/api/auth/login).
   Future<Map<String, dynamic>> loginStudent({
     required String email,
     required String password,
   }) async {
     return await _performLogin(
-      endpointUrl: ApiConstants.studentLogin,
+      endpointUrl: ApiConstants.login,
       emailOrUsername: email,
       password: password,
       expectedRole: 'student',
@@ -309,6 +356,24 @@ class AuthService {
               userObj['id']?.toString();
         }
 
+        UserModel? userModel;
+        if (userObj != null) {
+          final Map<String, dynamic> uMap = userObj is Map
+              ? Map<String, dynamic>.from(userObj)
+              : (userObj is String ? (jsonDecode(userObj) is Map ? Map<String, dynamic>.from(jsonDecode(userObj)) : {}) : {});
+          if (uMap.isNotEmpty) {
+            userModel = UserModel.fromJson(uMap);
+          }
+        }
+
+        final bool isApproved = userModel?.checkIsApproved ??
+            responseData['isApproved'] == true ||
+            responseData['approved'] == true ||
+            responseData['accountStatus'] == 'approved';
+
+        final String accountStatus = userModel?.accountStatus ??
+            (responseData['accountStatus'] ?? responseData['status'] ?? (isApproved ? 'approved' : 'pending')).toString();
+
         // Save token and user data locally (Hive & SharedPreferences)
         final Box authBox = await _getAuthBox();
         if (token != null && token.isNotEmpty) {
@@ -317,6 +382,9 @@ class AuthService {
           await authBox.put('isLoggedIn', true);
           await saveToken(token);
         }
+
+        await authBox.put('isApproved', isApproved);
+        await authBox.put('accountStatus', accountStatus);
 
         if (studentId != null && studentId.isNotEmpty) {
           await authBox.put('studentId', studentId);
@@ -331,6 +399,8 @@ class AuthService {
 
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString(_userRoleKey, 'student');
+        await prefs.setBool('isApproved', isApproved);
+        await prefs.setString('accountStatus', accountStatus);
 
         return responseData;
       } else {
@@ -778,6 +848,151 @@ class AuthService {
     } catch (e) {
       debugPrint('AuthService.getCurrentUser error: $e');
       return null;
+    }
+  }
+
+  /// Re-fetches the current student user profile from backend (/api/auth/me or /api/v1/student/profile)
+  /// using Bearer token, performs flexible approval checks (isApproved == true, status == "Approved" or "Active"),
+  /// and updates cached approval status in Hive & SharedPreferences.
+  Future<UserModel?> fetchUserProfile() async {
+    try {
+      final token = await getToken();
+      if (token == null || token.isEmpty) return null;
+
+      final Map<String, String> headers = {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $token',
+      };
+
+      // 1. Call Fresh Profile Endpoint (/api/auth/me)
+      http.Response response = await http.get(
+        Uri.parse(ApiConstants.me),
+        headers: headers,
+      );
+
+      // Fallback endpoint if /api/auth/me returns 404 or 405
+      if (response.statusCode == 404 || response.statusCode == 405) {
+        response = await http.get(
+          Uri.parse('${ApiConstants.baseUrl}/v1/student/profile'),
+          headers: headers,
+        );
+      }
+
+      if (response.statusCode == 403) {
+        // User account was explicitly rejected by administrator
+        final Box authBox = await _getAuthBox();
+        await authBox.put('isApproved', false);
+        await authBox.put('accountStatus', 'rejected');
+
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setBool('isApproved', false);
+        await prefs.setString('accountStatus', 'rejected');
+
+        return const UserModel(
+          id: '',
+          name: 'Student',
+          email: '',
+          role: 'student',
+          isApproved: false,
+          accountStatus: 'rejected',
+        );
+      }
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        dynamic decoded;
+        try {
+          decoded = json.decode(response.body);
+        } catch (_) {
+          decoded = null;
+        }
+
+        Map<String, dynamic>? userData;
+        if (decoded is Map<String, dynamic>) {
+          if (decoded['user'] is Map<String, dynamic>) {
+            userData = Map<String, dynamic>.from(decoded['user']);
+          } else if (decoded['data'] is Map<String, dynamic> &&
+              decoded['data']['user'] is Map<String, dynamic>) {
+            userData = Map<String, dynamic>.from(decoded['data']['user']);
+          } else if (decoded['data'] is Map<String, dynamic>) {
+            userData = Map<String, dynamic>.from(decoded['data']);
+          } else if (decoded['student'] is Map<String, dynamic>) {
+            userData = Map<String, dynamic>.from(decoded['student']);
+          } else if (decoded['profile'] is Map<String, dynamic>) {
+            userData = Map<String, dynamic>.from(decoded['profile']);
+          } else {
+            userData = Map<String, dynamic>.from(decoded);
+          }
+        }
+
+        if (userData != null) {
+          final dynamic rawApproved = userData['isApproved'] ?? userData['approved'];
+          final String rawStatus = (userData['status'] ?? userData['accountStatus'] ?? userData['approvalStatus'] ?? '').toString().trim();
+          final String statusLower = rawStatus.toLowerCase();
+
+          if (statusLower == 'rejected') {
+            userData['isApproved'] = false;
+            userData['accountStatus'] = 'rejected';
+            userData['status'] = 'rejected';
+          } else {
+            final bool isApprovedVal = rawApproved == true ||
+                statusLower == 'approved' ||
+                statusLower == 'active';
+
+            if (isApprovedVal) {
+              userData['isApproved'] = true;
+              userData['accountStatus'] = statusLower.isNotEmpty ? statusLower : 'approved';
+              userData['status'] = rawStatus.isNotEmpty ? rawStatus : 'Approved';
+            }
+          }
+
+          final user = UserModel.fromJson(userData);
+
+          // Update Local Storage (Hive & SharedPreferences)
+          final Box authBox = await _getAuthBox();
+          await authBox.put('user', jsonEncode(user.toJson()));
+          await authBox.put('isApproved', user.checkIsApproved);
+          await authBox.put('accountStatus', user.accountStatus);
+
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(_userDataKey, jsonEncode(user.toJson()));
+          await prefs.setBool('isApproved', user.checkIsApproved);
+          await prefs.setString('accountStatus', user.accountStatus);
+
+          debugPrint(
+            'AuthService.fetchUserProfile: User profile updated. Approved: ${user.checkIsApproved} (${user.accountStatus})',
+          );
+          return user;
+        }
+      }
+      return await getCurrentUser();
+    } catch (e) {
+      debugPrint('AuthService.fetchUserProfile error: $e');
+      return await getCurrentUser();
+    }
+  }
+
+  /// Convenience method called by the Pending Landing Screen to check if admin approved the student.
+  Future<UserModel?> checkApprovalStatus() async {
+    return await fetchUserProfile();
+  }
+
+  /// Checks if current student user account is approved.
+  Future<bool> isApproved() async {
+    try {
+      final Box authBox = await _getAuthBox();
+      final bool? hiveApproved = authBox.get('isApproved');
+      if (hiveApproved != null) return hiveApproved;
+
+      final prefs = await SharedPreferences.getInstance();
+      final bool? prefsApproved = prefs.getBool('isApproved');
+      if (prefsApproved != null) return prefsApproved;
+
+      final user = await getCurrentUser();
+      return user?.checkIsApproved ?? false;
+    } catch (e) {
+      debugPrint('AuthService.isApproved error: $e');
+      return false;
     }
   }
 }

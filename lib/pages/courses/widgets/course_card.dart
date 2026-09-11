@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
+import 'package:provider/provider.dart';
 import 'package:student_frontend/core/theme/app_colors.dart';
+import 'package:student_frontend/core/theme/app_text_styles.dart';
 import '../models/course_model.dart';
-import 'badge_chip.dart';
+import '../provider/course_provider.dart';
+import '../course_detail_screen.dart';
+import 'course_enroll_dialog.dart';
 
 class CourseCard extends StatefulWidget {
   final CourseModel course;
@@ -18,247 +21,299 @@ class CourseCard extends StatefulWidget {
 
 class _CourseCardState extends State<CourseCard> {
   bool _isHovered = false;
-  bool _isBookmarked = false;
 
   @override
   Widget build(BuildContext context) {
-    final double originalPrice = widget.course.price;
-    final double discountPrice = widget.course.discountPrice;
+    final course = widget.course;
+    final provider = context.watch<CourseProvider>();
+    final bool isEnrolled = provider.isEnrolled(course);
+
+    final isPublished = course.isPublished;
+    final priceStr = course.price > 0
+        ? '₹${course.price.toStringAsFixed(0)}'
+        : 'Free';
+
+    final String? bannerImage = course.courseBanner;
 
     return MouseRegion(
       onEnter: (_) => setState(() => _isHovered = true),
       onExit: (_) => setState(() => _isHovered = false),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        transform: Matrix4.translationValues(0.0, _isHovered ? -6.0 : 0.0, 0.0),
+        transform: Matrix4.translationValues(0.0, _isHovered ? -4.0 : 0.0, 0.0),
         decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: AppColors.border),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFF0F172A).withValues(alpha: _isHovered ? 0.08 : 0.03),
-              blurRadius: _isHovered ? 20 : 10,
-              offset: const Offset(0, 6),
-            ),
-          ],
+          color: AppColors.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: _isHovered ? AppColors.primaryBorder : AppColors.border,
+          ),
+          boxShadow: _isHovered ? AppColors.hoverShadow : AppColors.softShadow,
         ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(20),
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () {},
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Top Image Container with Medical Blue Gradient
-                  AspectRatio(
-                    aspectRatio: 16 / 9,
-                    child: Stack(
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => CourseDetailScreen.navigate(context, course),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Top Banner Area (height: 150)
+            Stack(
+              children: [
+                Container(
+                  height: 150,
+                  width: double.infinity,
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [AppColors.primary, AppColors.primaryDark],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: bannerImage != null && bannerImage.isNotEmpty
+                      ? Image.network(
+                          bannerImage,
+                          fit: BoxFit.cover,
+                          errorBuilder: (context, error, stackTrace) =>
+                              _buildFallbackBanner(),
+                        )
+                      : _buildFallbackBanner(),
+                ),
+
+                // Status Badge (Top Left)
+                Positioned(
+                  top: 12,
+                  left: 12,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isPublished
+                          ? AppColors.successBg
+                          : AppColors.warningBg,
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.1),
+                          blurRadius: 4,
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         Container(
-                          decoration: const BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [AppColors.primaryLight, Color(0xFFFBF2DE)],
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
-                          ),
-                          child: Center(
-                            child: Icon(
-                              Icons.menu_book_rounded,
-                              size: 40,
-                              color: AppColors.primary.withValues(alpha: 0.4),
-                            ),
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: isPublished
+                                ? AppColors.success
+                                : AppColors.warning,
+                            shape: BoxShape.circle,
                           ),
                         ),
-                        // Badge Chip top-left
-                        if (widget.course.badge.isNotEmpty)
-                          Positioned(
-                            top: 12,
-                            left: 12,
-                            child: BadgeChip(label: widget.course.badge),
-                          ),
-                        // Bookmark icon top-right
-                        Positioned(
-                          top: 12,
-                          right: 12,
-                          child: Material(
-                            color: Colors.white,
-                            shape: const CircleBorder(),
-                            elevation: 1,
-                            shadowColor: Colors.black26,
-                            child: IconButton(
-                              icon: Icon(
-                                _isBookmarked ? Icons.bookmark_rounded : Icons.bookmark_outline_rounded,
-                                color: _isBookmarked ? AppColors.primary : AppColors.textMuted,
-                                size: 18,
-                              ),
-                              onPressed: () {
-                                setState(() {
-                                  _isBookmarked = !_isBookmarked;
-                                });
-                              },
-                              constraints: const BoxConstraints(
-                                minWidth: 36,
-                                minHeight: 36,
-                              ),
-                              padding: EdgeInsets.zero,
-                            ),
+                        const SizedBox(width: 6),
+                        Text(
+                          course.status.isNotEmpty ? course.status : 'Published',
+                          style: AppTextStyles.caption.copyWith(
+                            color: isPublished
+                                ? AppColors.successText
+                                : AppColors.warningText,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 11,
                           ),
                         ),
                       ],
                     ),
                   ),
+                ),
 
-                  // Card Metadata Content
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16.0),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                widget.course.category,
-                                style: GoogleFonts.inter(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.primaryDark,
-                                  letterSpacing: 0.5,
-                                ),
-                              ),
-                              Row(
-                                children: [
-                                  const Icon(Icons.schedule_rounded, size: 12, color: AppColors.textMuted),
-                                  const SizedBox(width: 4),
-                                  Text(
-                                    widget.course.duration,
-                                    style: GoogleFonts.inter(
-                                      fontSize: 11,
-                                      color: AppColors.textMuted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-
-                          Text(
-                            widget.course.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.inter(
-                              fontSize: 15,
-                              fontWeight: FontWeight.bold,
-                              color: AppColors.textPrimary,
-                              height: 1.3,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-
-                          Text(
-                            widget.course.faculty,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.inter(
-                              fontSize: 13,
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                          const Spacer(),
-
-                          Row(
-                            children: [
-                              const Icon(Icons.star_rounded, size: 16, color: Colors.amber),
-                              const SizedBox(width: 4),
-                              Text(
-                                widget.course.rating.toStringAsFixed(1),
-                                style: GoogleFonts.inter(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                "(${widget.course.students}+)",
-                                style: GoogleFonts.inter(
-                                  fontSize: 12,
-                                  color: AppColors.textMuted,
-                                ),
-                              ),
-                              const Spacer(),
-                              Text(
-                                widget.course.language,
-                                style: GoogleFonts.inter(
-                                  fontSize: 11,
-                                  color: AppColors.textMuted,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const Divider(height: 20, color: AppColors.border),
-
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    "₹${originalPrice.toInt()}",
-                                    style: GoogleFonts.inter(
-                                      fontSize: 12,
-                                      color: AppColors.textMuted,
-                                      decoration: TextDecoration.lineThrough,
-                                    ),
-                                  ),
-                                  Text(
-                                    "₹${discountPrice.toInt()}",
-                                    style: GoogleFonts.inter(
-                                      fontSize: 18,
-                                      fontWeight: FontWeight.w800,
-                                      color: AppColors.primary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              ElevatedButton(
-                                onPressed: () {},
-                                style: ElevatedButton.styleFrom(
-                                  backgroundColor: AppColors.primary,
-                                  foregroundColor: Colors.white,
-                                  elevation: 0,
-                                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                                  shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                ),
-                                child: Text(
-                                  "Enroll",
-                                  style: GoogleFonts.inter(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
+                // Price Badge (Top Right)
+                Positioned(
+                  top: 12,
+                  right: 12,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(20),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.12),
+                          blurRadius: 6,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: Text(
+                      priceStr,
+                      style: AppTextStyles.titleSmall.copyWith(
+                        color: AppColors.primary,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 13,
                       ),
                     ),
                   ),
+                ),
+              ],
+            ),
+
+            // Content Area
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Title
+                  Text(
+                    course.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTextStyles.titleSmall.copyWith(
+                      color: AppColors.textPrimary,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
+                      height: 1.25,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+
+                  // Instructor Row
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.person_outline_rounded,
+                        size: 14,
+                        color: AppColors.textMuted,
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          course.instructor.isNotEmpty
+                              ? course.instructor
+                              : 'Faculty Member',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyles.caption.copyWith(
+                            color: AppColors.textMuted,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+
+                  // Duration & Enrolled Count Row
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.warningBg,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.schedule_rounded,
+                              size: 12,
+                              color: AppColors.warningText,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              course.duration.isNotEmpty
+                                  ? course.duration
+                                  : 'Self-Paced',
+                              style: AppTextStyles.caption.copyWith(
+                                color: AppColors.warningText,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 11,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  const Divider(height: 1, color: AppColors.divider),
+                  const SizedBox(height: 6),
+
+                  // Conditional Action Area: Show either "View" OR "Enroll", never both
+                  if (isEnrolled)
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        onPressed: () =>
+                            CourseDetailScreen.navigate(context, course),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primaryLight,
+                          foregroundColor: AppColors.primary,
+                          elevation: 0,
+                          side: const BorderSide(color: AppColors.primaryBorder),
+                          padding: const EdgeInsets.symmetric(vertical: 9),
+                          textStyle: AppTextStyles.caption.copyWith(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                        child: const Text('View'),
+                      ),
+                    )
+                  else
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        onPressed: () =>
+                            CourseEnrollDialog.show(context, course),
+                        icon: const Icon(Icons.school_rounded, size: 15),
+                        label: const Text('Enroll'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          foregroundColor: AppColors.textOnPrimary,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(vertical: 9),
+                          textStyle: AppTextStyles.caption.copyWith(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
-          ),
+          ],
         ),
+      ),
+    ),
+  );
+}
+
+  static Widget _buildFallbackBanner() {
+    return Center(
+      child: Icon(
+        Icons.workspace_premium_rounded,
+        size: 46,
+        color: AppColors.textOnPrimary.withValues(alpha: 0.85),
       ),
     );
   }

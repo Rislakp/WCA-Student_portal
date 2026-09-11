@@ -10,7 +10,6 @@ class DashboardTablet extends StatelessWidget {
       appBar: const CustomAppBar(),
       body: LayoutBuilder(
         builder: (context, constraints) {
-          final bool isWideTablet = constraints.maxWidth >= 850;
 
           return SingleChildScrollView(
             child: Column(
@@ -20,21 +19,6 @@ class DashboardTablet extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (isWideTablet)
-                        const Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Expanded(flex: 5, child: HeroSection()),
-                            SizedBox(width: 24),
-                            Expanded(flex: 5, child: DemoClassVideo()),
-                          ],
-                        )
-                      else ...[
-                        const HeroSection(),
-                        const SizedBox(height: 32),
-                        const DemoClassVideo(),
-                      ],
-                      const SizedBox(height: 60),
                       const CategoryScreen(),
                       const SizedBox(height: 60),
                       const MockTestSection(),
@@ -50,7 +34,7 @@ class DashboardTablet extends StatelessWidget {
                     ],
                   ),
                 ),
-                const AppFooter(),
+                // const AppFooter(),
               ],
             ),
           );

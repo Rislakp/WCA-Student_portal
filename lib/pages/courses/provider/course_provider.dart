@@ -1,190 +1,297 @@
 import 'package:flutter/material.dart';
+import 'package:student_frontend/models/auth_model.dart';
+import 'package:student_frontend/services/auth_service.dart';
 import '../models/course_model.dart';
+import '../../../services/course_service.dart';
 
 class CourseProvider extends ChangeNotifier {
-  String _searchQuery = "";
-  String _selectedCategory = "All";
+  final CourseService _courseService = CourseService();
+  final AuthService _authService = AuthService();
 
+  List<CourseModel> _allCourses = [];
+  bool _isLoading = true;
+  String? _errorMessage;
+  String _searchQuery = "";
+  String _selectedCategory = "All Categories";
+
+  UserModel? _currentUser;
+  final Set<String> _enrolledCourseIds = {};
+  final Set<String> _enrolledTitles = {};
+
+  CourseProvider() {
+    fetchCourses();
+  }
+
+  bool get isLoading => _isLoading;
+  String? get errorMessage => _errorMessage;
   String get searchQuery => _searchQuery;
   String get selectedCategory => _selectedCategory;
+  UserModel? get currentUser => _currentUser;
+  int get totalCoursesCount => _allCourses.length;
+
+  int get enrolledCoursesCount {
+    return _allCourses.where((c) => isEnrolled(c)).length;
+  }
+
+  int get publishedCoursesCount {
+    return _allCourses.where((c) => c.isPublished).length;
+  }
+
+  List<String> get availableCategories {
+    final Set<String> categories = {'All Categories'};
+    for (final c in _allCourses) {
+      if (c.category.trim().isNotEmpty) {
+        categories.add(c.category.trim());
+      }
+    }
+    return categories.toList();
+  }
 
   void setSearchQuery(String query) {
-    _searchQuery = query;
+    _searchQuery = query.trim();
     notifyListeners();
   }
 
   void setSelectedCategory(String category) {
-    _selectedCategory = category;
+    _selectedCategory = category.trim();
     notifyListeners();
   }
 
   void resetFilters() {
     _searchQuery = "";
-    _selectedCategory = "All";
+    _selectedCategory = "All Categories";
     notifyListeners();
   }
 
-  final List<CourseModel> _courses = const [
-    CourseModel(
-      title: "Mastering Organon of Medicine & Philosophy",
-      faculty: "Dr. Aditya Sharma (AIR 3)",
-      rating: 4.9,
-      students: 850,
-      price: 4999,
-      discountPrice: 2499,
-      badge: "BESTSELLER",
-      category: "Organon",
-      duration: "45 Hours",
-      language: "English",
-    ),
-    CourseModel(
-      title: "Clinical Repertory & Case Taking in Practice",
-      faculty: "Dr. Rajesh Venkataraman",
-      rating: 4.8,
-      students: 1200,
-      price: 5999,
-      discountPrice: 2999,
-      badge: "TRENDING",
-      category: "Repertory",
-      duration: "30 Hours",
-      language: "Bilingual",
-    ),
-    CourseModel(
-      title: "AIAPGET Complete Homeopathy Crack Course",
-      faculty: "Dr. Neha Verma (AIR 1)",
-      rating: 5.0,
-      students: 2300,
-      price: 15999,
-      discountPrice: 8999,
-      badge: "BESTSELLER",
-      category: "AIAPGET",
-      duration: "120 Hours",
-      language: "English",
-    ),
-    // CourseModel(
-    //   title: "NEET PG Homeopathy Foundation Course",
-    //   faculty: "Dr. Sandeep Kumar",
-    //   rating: 4.7,
-    //   students: 450,
-    //   price: 11999,
-    //   discountPrice: 6499,
-    //   badge: "NEW",
-    //   category: "NEET PG",
-    //   duration: "80 Hours",
-    //   language: "English",
-    // ),
-    CourseModel(
-      title: "Materia Medica Keynotes & Comparative Study",
-      faculty: "Dr. Ananya Mukherjee",
-      rating: 4.9,
-      students: 1600,
-      price: 3999,
-      discountPrice: 1999,
-      badge: "BESTSELLER",
-      category: "Materia Medica",
-      duration: "50 Hours",
-      language: "Bilingual",
-    ),
-    CourseModel(
-      title: "UPSC Homeopathic Medical Officer Prep",
-      faculty: "Dr. Vikrant Singh",
-      rating: 4.8,
-      students: 920,
-      price: 12999,
-      discountPrice: 7999,
-      badge: "TRENDING",
-      category: "UPSC",
-      duration: "95 Hours",
-      language: "English",
-    ),
-    CourseModel(
-      title: "Kerala PSC Medical Officer Exam Course",
-      faculty: "Dr. Lakshmi Nair",
-      rating: 4.9,
-      students: 1100,
-      price: 8999,
-      discountPrice: 4999,
-      badge: "BESTSELLER",
-      category: "Kerala PSC",
-      duration: "75 Hours",
-      language: "Bilingual",
-    ),
-    CourseModel(
-      title: "Advanced Pediatric Clinical Homeopathy",
-      faculty: "Dr. Srinivas Rao",
-      rating: 4.8,
-      students: 780,
-      price: 6999,
-      discountPrice: 3499,
-      badge: "NEW",
-      category: "Clinical",
-      duration: "35 Hours",
-      language: "English",
-    ),
-    CourseModel(
-      title: "National Teachers Eligibility Test (NTET) Prep",
-      faculty: "Dr. Priyanka Mehta",
-      rating: 4.6,
-      students: 310,
-      price: 7999,
-      discountPrice: 3999,
-      badge: "NEW",
-      category: "NTET",
-      duration: "40 Hours",
-      language: "English",
-    ),
-    CourseModel(
-      title: "Homeopathic Therapeutics in Gynaecology",
-      faculty: "Dr. Meenakshi Iyer",
-      rating: 4.9,
-      students: 880,
-      price: 4999,
-      discountPrice: 2499,
-      badge: "TRENDING",
-      category: "Clinical",
-      duration: "28 Hours",
-      language: "English",
-    ),
-    CourseModel(
-      title: "Kent's Repertory Masterclass & Analysis",
-      faculty: "Dr. Harsh Vardhan",
-      rating: 4.7,
-      students: 650,
-      price: 3499,
-      discountPrice: 1699,
-      badge: "NEW",
-      category: "Repertory",
-      duration: "25 Hours",
-      language: "Bilingual",
-    ),
-    CourseModel(
-      title: "Boenninghausen's Method and Therapeutics",
-      faculty: "Dr. Amit Patwardhan",
-      rating: 4.8,
-      students: 540,
-      price: 3499,
-      discountPrice: 1699,
-      badge: "NEW",
-      category: "Repertory",
-      duration: "22 Hours",
-      language: "English",
-    ),
-  ];
+  /// Fetches the course catalog and synchronizes the student's profile & subscriptions.
+  Future<void> fetchCourses() async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
 
+    try {
+      // 1. Fetch authenticated user profile & enrollments
+      try {
+        _currentUser = await _authService.fetchUserProfile();
+        _currentUser ??= await _authService.getCurrentUser();
+        _syncUserEnrollments();
+      } catch (e) {
+        debugPrint('CourseProvider: Could not fetch student profile: $e');
+      }
+
+      // 2. Fetch courses list
+      _allCourses = await _courseService.getActiveCourses();
+    } catch (error) {
+      _errorMessage = error.toString().replaceFirst('Exception: ', '');
+      _allCourses = [];
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  void _syncUserEnrollments() {
+    if (_currentUser == null) return;
+
+    final user = _currentUser!;
+    if (user.course != null && user.course!.trim().isNotEmpty) {
+      final c = user.course!.trim().toLowerCase();
+      _enrolledTitles.add(c);
+      _enrolledCourseIds.add(user.course!.trim());
+    }
+
+    if (user.enrolledCourse != null && user.enrolledCourse!.trim().isNotEmpty) {
+      final ec = user.enrolledCourse!.trim().toLowerCase();
+      _enrolledTitles.add(ec);
+      _enrolledCourseIds.add(user.enrolledCourse!.trim());
+    }
+
+    for (final sub in user.subscriptions) {
+      if (sub is String && sub.trim().isNotEmpty) {
+        _enrolledCourseIds.add(sub.trim());
+      } else if (sub is Map) {
+        final subCourseId = (sub['courseId'] ??
+                sub['course'] ??
+                sub['id'] ??
+                sub['_id'] ??
+                sub['subscriptionId'])
+            ?.toString()
+            .trim();
+        if (subCourseId != null && subCourseId.isNotEmpty) {
+          _enrolledCourseIds.add(subCourseId);
+        }
+        final subCourseTitle = (sub['title'] ??
+                sub['courseTitle'] ??
+                sub['name'] ??
+                sub['planName'])
+            ?.toString()
+            .trim()
+            .toLowerCase();
+        if (subCourseTitle != null && subCourseTitle.isNotEmpty) {
+          _enrolledTitles.add(subCourseTitle);
+        }
+      }
+    }
+  }
+
+  /// Checks whether the logged-in student is enrolled in the given course.
+  bool isEnrolled(CourseModel course) {
+    // 1. Explicit in-memory / session enrollment
+    final cleanId = course.id.trim();
+    final cleanTitle = course.title.trim().toLowerCase();
+
+    if (_enrolledCourseIds.contains(cleanId)) return true;
+    if (_enrolledTitles.contains(cleanTitle)) return true;
+
+    // 2. Evaluation against authenticated student user object
+    if (_currentUser != null) {
+      final student = _currentUser!;
+
+      // Check student subscriptions array
+      for (final sub in student.subscriptions) {
+        if (sub is String) {
+          final s = sub.trim();
+          if (s == cleanId || s.toLowerCase() == cleanTitle) return true;
+        } else if (sub is Map) {
+          final subCourseId = (sub['courseId'] ??
+                  sub['course'] ??
+                  sub['id'] ??
+                  sub['_id'] ??
+                  sub['subscriptionId'])
+              ?.toString()
+              .trim();
+          if (subCourseId != null &&
+              subCourseId.isNotEmpty &&
+              (subCourseId == cleanId ||
+                  subCourseId.toLowerCase() == cleanId.toLowerCase())) {
+            return true;
+          }
+
+          final subTitle = (sub['title'] ??
+                  sub['courseTitle'] ??
+                  sub['name'] ??
+                  sub['planName'])
+              ?.toString()
+              .trim()
+              .toLowerCase();
+          if (subTitle != null &&
+              subTitle.isNotEmpty &&
+              (subTitle == cleanTitle || cleanTitle.contains(subTitle))) {
+            return true;
+          }
+        }
+      }
+
+      // Direct match on student's assigned course ID or name
+      final sCourse = (student.course ?? '').trim().toLowerCase();
+      final sEnrolled = (student.enrolledCourse ?? '').trim().toLowerCase();
+
+      if (sCourse.isNotEmpty &&
+          (sCourse == cleanTitle ||
+              sCourse == cleanId.toLowerCase() ||
+              cleanTitle.contains(sCourse))) {
+        return true;
+      }
+
+      if (sEnrolled.isNotEmpty &&
+          (sEnrolled == cleanTitle ||
+              sEnrolled == cleanId.toLowerCase() ||
+              cleanTitle.contains(sEnrolled))) {
+        return true;
+      }
+
+      // If student has an active full-access subscription or active trial
+      final status = student.accountStatus.toLowerCase().trim();
+      final isAccountActive =
+          student.checkIsApproved || status == 'active' || status == 'approved';
+
+      // If user holds a valid active membership
+      if (isAccountActive &&
+          student.role == 'student' &&
+          (student.course?.isNotEmpty == true ||
+              student.enrolledCourse?.isNotEmpty == true)) {
+        if (cleanId == student.id) return true;
+      }
+    }
+
+    return false;
+  }
+
+  /// Handles enrolling the student into a course.
+  Future<bool> enrollInCourse(BuildContext context, CourseModel course) async {
+    final isLoggedIn = await _authService.isLoggedIn();
+    if (!isLoggedIn) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text(
+              'Please sign in to enroll in this course.',
+              style: TextStyle(fontWeight: FontWeight.w600),
+            ),
+            backgroundColor: const Color(0xFF711322),
+            behavior: SnackBarBehavior.floating,
+            action: SnackBarAction(
+              label: 'LOGIN',
+              textColor: Colors.white,
+              onPressed: () {
+                Navigator.of(context).pushNamed('/login');
+              },
+            ),
+          ),
+        );
+      }
+      return false;
+    }
+
+    // Mark enrollment in session
+    _enrolledCourseIds.add(course.id.trim());
+    _enrolledTitles.add(course.title.trim().toLowerCase());
+    notifyListeners();
+
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Successfully enrolled in "${course.title}"!',
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          backgroundColor: const Color(0xFF10B981),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
+
+    return true;
+  }
+
+  /// Filtered course list according to selected category and search input.
   List<CourseModel> get courses {
-    return _courses.where((course) {
-      if (_selectedCategory != "All") {
-        if (course.category != _selectedCategory) {
+    return _allCourses.where((course) {
+      // Category filtering
+      if (_selectedCategory != "All Categories" &&
+          _selectedCategory != "All") {
+        if (course.category.toLowerCase().trim() !=
+            _selectedCategory.toLowerCase().trim()) {
           return false;
         }
       }
+
+      // Search query filtering
       if (_searchQuery.isNotEmpty) {
         final query = _searchQuery.toLowerCase();
-        final matchTitle = course.title.toLowerCase().contains(query);
-        final matchFaculty = course.faculty.toLowerCase().contains(query);
-        final matchCategory = course.category.toLowerCase().contains(query);
-        return matchTitle || matchFaculty || matchCategory;
+        final matchesTitle = course.title.toLowerCase().contains(query);
+        final matchesInstructor =
+            course.instructor.toLowerCase().contains(query);
+        final matchesCategory = course.category.toLowerCase().contains(query);
+        final matchesDesc = course.description.toLowerCase().contains(query);
+
+        return matchesTitle ||
+            matchesInstructor ||
+            matchesCategory ||
+            matchesDesc;
       }
+
       return true;
     }).toList();
   }

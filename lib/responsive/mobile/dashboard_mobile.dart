@@ -82,10 +82,6 @@ class DashboardMobile extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: const [
-                  HeroSection(),
-                  SizedBox(height: 32),
-                  DemoClassVideo(),
-                  SizedBox(height: 48),
                   CategoryScreen(),
                   SizedBox(height: 48),
                   MockTestSection(),
@@ -101,7 +97,7 @@ class DashboardMobile extends StatelessWidget {
                 ],
               ),
             ),
-            const AppFooter(),
+            // const AppFooter(),
           ],
         ),
       ),

@@ -1,6 +1,7 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:student_frontend/auth/pending_approval_screen.dart';
 import 'package:student_frontend/auth/sign_up_screen.dart';
 import 'package:student_frontend/auth/widgets/custom_text_field.dart';
 import 'package:student_frontend/services/auth_service.dart';
@@ -137,26 +138,43 @@ class _LoginModalCardState extends State<LoginModalCard> {
 
       if (!mounted) return;
 
+      final String accountStatus = (res['accountStatus'] ?? res['status'] ?? '').toString().toLowerCase().trim();
+      final bool isRejected = accountStatus == 'rejected';
+
+      if (isRejected) {
+        await _authService.logout();
+        if (!mounted) return;
+        _showRejectionDialog(
+          'Your account has been rejected by the admin. You cannot log in.',
+        );
+        return;
+      }
+
       final String? token = res['token']?.toString();
       final String? loginTimestamp = res['loginTimestamp']?.toString();
+      final bool isApproved = res['isApproved'] == true;
 
       debugPrint(
-        'Student authenticated successfully. Token: $token | Timestamp: $loginTimestamp',
+        'Student authenticated successfully. Token: $token | Timestamp: $loginTimestamp | Approved: $isApproved',
       );
 
       _showSnackBar(
-        message: 'Sign in successful! Welcome back.',
+        message: isApproved
+            ? 'Sign in successful! Welcome back.'
+            : 'Sign in successful. Your account is pending admin approval.',
         isError: false,
       );
 
       // Trigger AppBar auth state refresh
       CustomAppBar.authNotifier.value++;
 
-      // Close modal on success and navigate to student dashboard
+      // Close modal on success and navigate
       Navigator.of(context).maybePop();
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
-          builder: (_) => const StudentDashboardScreen(),
+          builder: (_) => isApproved
+              ? const StudentDashboardScreen()
+              : const PendingApprovalScreen(),
         ),
       );
     } on http.ClientException catch (e) {
@@ -174,12 +192,23 @@ class _LoginModalCardState extends State<LoginModalCard> {
       final String errorMessage =
           e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
 
-      _showSnackBar(
-        message: errorMessage.isEmpty
-            ? 'Sign in failed. Please check your credentials.'
-            : errorMessage,
-        isError: true,
-      );
+      final bool isRejectedError = errorMessage.toLowerCase().contains('reject') ||
+          errorMessage.toLowerCase().contains('403') ||
+          errorMessage.toLowerCase().contains('forbidden') ||
+          errorMessage.toLowerCase().contains('denied');
+
+      if (isRejectedError) {
+        _showRejectionDialog(
+          'Your account has been rejected by the admin. You cannot log in.',
+        );
+      } else {
+        _showSnackBar(
+          message: errorMessage.isEmpty
+              ? 'Sign in failed. Please check your credentials.'
+              : errorMessage,
+          isError: true,
+        );
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -187,6 +216,85 @@ class _LoginModalCardState extends State<LoginModalCard> {
         });
       }
     }
+  }
+
+  void _showRejectionDialog(String message) {
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+        ),
+        backgroundColor: Colors.white,
+        contentPadding: const EdgeInsets.all(24),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: const Color(0xFFFEE2E2),
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: const Color(0xFFEF4444).withValues(alpha: 0.4),
+                  width: 3,
+                ),
+              ),
+              child: const Icon(
+                Icons.gpp_bad_rounded,
+                color: Color(0xFFDC2626),
+                size: 36,
+              ),
+            ),
+            const SizedBox(height: 18),
+            Text(
+              'Account Application Rejected',
+              style: GoogleFonts.inter(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: const Color(0xFF0F172A),
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              message,
+              style: GoogleFonts.inter(
+                fontSize: 14,
+                color: const Color(0xFF64748B),
+                height: 1.5,
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 24),
+            SizedBox(
+              width: double.infinity,
+              height: 44,
+              child: ElevatedButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xFFDC2626),
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  elevation: 0,
+                ),
+                child: Text(
+                  'Dismiss',
+                  style: GoogleFonts.inter(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   // ============================================================

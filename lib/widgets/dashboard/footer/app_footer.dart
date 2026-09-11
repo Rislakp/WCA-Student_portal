@@ -14,6 +14,7 @@ import 'package:student_frontend/widgets/dashboard/categories/screens/exit_exam_
 import 'package:student_frontend/widgets/dashboard/categories/screens/mcq_test_series_screen.dart';
 import 'package:student_frontend/widgets/dashboard/categories/screens/ntet_screen.dart';
 import 'package:student_frontend/widgets/dashboard/categories/screens/upsc_psc_screen.dart';
+import 'package:student_frontend/widgets/dashboard/brand_title.dart';
 
 class AppFooter extends StatefulWidget {
   const AppFooter({super.key});
@@ -340,29 +341,10 @@ class _AppFooterState extends State<AppFooter> {
               ),
             ),
             const SizedBox(width: 12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  "White Coat",
-                  style: GoogleFonts.inter(
-                    color: Colors.white,
-                    fontSize: 26,
-                    fontWeight: FontWeight.w800,
-                    height: 1.1,
-                  ),
-                ),
-                Text(
-                  "ACADEMY",
-                  style: GoogleFonts.inter(
-                    color: const Color(0xFFBD851E),
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 2.0,
-                  ),
-                ),
-              ],
+            const BrandTitle(
+              isMobile: false,
+              textColor: Colors.white,
+              academyColor: Color(0xFFBD851E),
             ),
           ],
         ),
@@ -609,7 +591,7 @@ class _AppFooterState extends State<AppFooter> {
 
           // Copyright
           Text(
-            "© 2026 White Coat Academy. All rights reserved.",
+            "© 2026 Lysoftware. All rights reserved.",
             style: GoogleFonts.inter(
               fontSize: 16,
               color: const Color(0xFF64748B),
@@ -636,18 +618,10 @@ class _AppFooterState extends State<AppFooter> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              "© 2026 White Coat Academy. All rights reserved.",
+              "© 2026 Lysoftware. All rights reserved.",
               style: GoogleFonts.inter(
                 fontSize: 17,
                 color: const Color(0xFF64748B),
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              "Crafted with precision for medical & homeopathy aspirants.",
-              style: GoogleFonts.inter(
-                fontSize: 16,
-                color: const Color(0xFF475569),
               ),
             ),
           ],

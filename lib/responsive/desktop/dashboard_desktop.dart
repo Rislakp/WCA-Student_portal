@@ -21,17 +21,6 @@ class DashboardDesktop extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: const [
-                      // Sided row of Hero and Demo Video on Desktop
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(flex: 5, child: HeroSection()),
-                          SizedBox(width: 48),
-                          Expanded(flex: 5, child: DemoClassVideo()),
-                        ],
-                      ),
-
-                      SizedBox(height: 60),
                       CategoryScreen(),
 
                       SizedBox(height: 80),
@@ -54,7 +43,7 @@ class DashboardDesktop extends StatelessWidget {
                 ),
               ),
             ),
-            const AppFooter(),
+            // const AppFooter(),
           ],
         ),
       ),

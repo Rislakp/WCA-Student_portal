@@ -1,5 +1,9 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:universal_html/html.dart' as html;
+import 'package:url_launcher/url_launcher.dart';
+import 'package:http/http.dart' as http;
+import '../../utils/document_viewer_utils.dart';
 
 /// Utility helper for cross-platform and web-compatible binary file downloading.
 class FileDownloadHelper {
@@ -30,4 +34,116 @@ class FileDownloadHelper {
       rethrow;
     }
   }
+
+  /// Downloads a file directly from a raw or relative URL (resolving Cloudinary / backend URLs).
+  static Future<void> downloadFromUrl(
+    BuildContext context,
+    String rawUrl, {
+    String? fileName,
+  }) async {
+    final resolvedUrl = DocumentViewerUtils.resolveUrl(rawUrl);
+    if (resolvedUrl.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to download: invalid or empty file URL'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+
+    final effectiveName = fileName ??
+        (resolvedUrl.contains('/')
+            ? resolvedUrl.split('/').last.split('?').first
+            : 'document.pdf');
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Starting download for $effectiveName...'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+
+    if (kIsWeb) {
+      try {
+        final response = await http.get(Uri.parse(resolvedUrl));
+        if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
+          final isPdf = effectiveName.toLowerCase().endsWith('.pdf');
+          downloadBytes(
+            response.bodyBytes,
+            effectiveName,
+            mimeType: isPdf ? 'application/pdf' : 'application/octet-stream',
+          );
+          return;
+        }
+      } catch (e) {
+        debugPrint('Direct byte download failed, falling back to anchor click: $e');
+      }
+
+      try {
+        final anchor = html.AnchorElement(href: resolvedUrl)
+          ..setAttribute('download', effectiveName)
+          ..setAttribute('target', '_blank')
+          ..style.display = 'none';
+        html.document.body?.children.add(anchor);
+        anchor.click();
+        anchor.remove();
+        return;
+      } catch (e) {
+        debugPrint('Anchor fallback failed: $e');
+      }
+    }
+
+    // Native platform or ultimate fallback
+    final uri = Uri.parse(resolvedUrl);
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not open file: $e'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+    }
+  }
+
+  /// Opens a preview of a document / PDF securely in a new browser tab or external viewer.
+  static Future<void> previewDocument(
+    BuildContext context,
+    String rawUrl, {
+    String? title,
+  }) async {
+    final resolvedUrl = DocumentViewerUtils.resolveUrl(rawUrl);
+    if (resolvedUrl.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to preview: invalid or empty file URL'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+
+    final uri = Uri.parse(resolvedUrl);
+    try {
+      if (kIsWeb) {
+        await launchUrl(uri, mode: LaunchMode.platformDefault);
+      } else {
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Could not open preview: $e'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+    }
+  }
 }
+
