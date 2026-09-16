@@ -9,10 +9,12 @@ import 'package:student_frontend/pages/mock_test/result_summary_screen.dart';
 /// navigate questions, and submit responses for evaluation.
 class ActiveExamScreen extends StatefulWidget {
   final ActiveExamModel activeExam;
+  final String? testType;
 
   const ActiveExamScreen({
     super.key,
     required this.activeExam,
+    this.testType,
   });
 
   @override
@@ -209,9 +211,13 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
         }
       }
 
+      final String? effectiveTestType =
+          widget.testType ?? widget.activeExam.testType;
+
       final TestResultModel result = await _examService.submitExam(
         widget.activeExam.id,
         submissionAnswers,
+        testType: effectiveTestType,
       );
 
       if (!mounted) return;
@@ -227,6 +233,7 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
           builder: (context) => ResultSummaryScreen(
             examId: widget.activeExam.id,
             result: result,
+            testType: result.testType ?? effectiveTestType,
             totalExamMarks: result.totalMarks > 0
                 ? result.totalMarks
                 : calculatedTotalMarks,
@@ -429,6 +436,11 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
     final colorScheme = theme.colorScheme;
     final bool isTimerLow = _remainingSeconds <= 300; // Warning threshold: 5 min
 
+    final bool isCourse =
+        (widget.testType ?? widget.activeExam.testType ?? '')
+            .toLowerCase()
+            .contains('course');
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       decoration: BoxDecoration(
@@ -441,16 +453,57 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Expanded(
-            child: Text(
-              widget.activeExam.title.isNotEmpty
-                  ? widget.activeExam.title
-                  : 'Grand Mock Test',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.bold,
-                color: colorScheme.onSurface,
-              ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isCourse
+                            ? const Color(0xFFEFF6FF)
+                            : colorScheme.primaryContainer.withValues(alpha: 0.5),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: isCourse
+                              ? const Color(0xFFBFDBFE)
+                              : colorScheme.primary.withValues(alpha: 0.3),
+                          width: 1,
+                        ),
+                      ),
+                      child: Text(
+                        isCourse ? 'COURSE TEST' : 'GRAND MOCK',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: isCourse
+                              ? const Color(0xFF1D4ED8)
+                              : colorScheme.primary,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 10,
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  widget.activeExam.title.isNotEmpty
+                      ? widget.activeExam.title
+                      : (isCourse ? 'Course Test' : 'Grand Mock Test'),
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: colorScheme.onSurface,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
             ),
           ),
           const SizedBox(width: 12),

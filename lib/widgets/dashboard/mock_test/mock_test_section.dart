@@ -6,7 +6,7 @@ import 'package:student_frontend/core/theme/app_colors.dart';
 import 'package:student_frontend/models/active_exam_model.dart';
 import 'package:student_frontend/models/student_exam_model.dart';
 import 'package:student_frontend/pages/mock_test/active_exam_screen.dart';
-import 'package:student_frontend/pages/mock_test/student_mock_test_screen.dart';
+import 'package:student_frontend/pages/mock_test/all_mock_tests_screen.dart';
 import 'package:student_frontend/services/auth_service.dart';
 import 'package:student_frontend/services/student_exam_service.dart';
 import 'package:student_frontend/widgets/dashboard/appbar.dart';
@@ -141,8 +141,9 @@ class _MockTestSectionState extends State<MockTestSection> {
     );
 
     try {
+      final String examTypeContext = exam.testType ?? 'grand_mock';
       final ActiveExamModel activeExam =
-          await _examService.startExam(exam.id);
+          await _examService.startExam(exam.id, testType: examTypeContext);
 
       if (!mounted) return;
       Navigator.of(context).pop(); // Close loading dialog
@@ -150,9 +151,16 @@ class _MockTestSectionState extends State<MockTestSection> {
       // Navigate to existing ActiveExamScreen
       Navigator.of(context).push(
         MaterialPageRoute(
-          builder: (context) => ActiveExamScreen(activeExam: activeExam),
+          builder: (context) => ActiveExamScreen(
+            activeExam: activeExam,
+            testType: examTypeContext,
+          ),
         ),
-      );
+      ).then((_) {
+        if (mounted) {
+          _checkAuthAndFetchExams();
+        }
+      });
     } catch (e) {
       if (!mounted) return;
       Navigator.of(context).pop(); // Close loading dialog
@@ -175,8 +183,12 @@ class _MockTestSectionState extends State<MockTestSection> {
   void _navigateToAllMockTests() {
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => const StudentMockTestScreen()),
-    );
+      MaterialPageRoute(builder: (_) => const AllMockTestsScreen()),
+    ).then((_) {
+      if (mounted) {
+        _checkAuthAndFetchExams();
+      }
+    });
   }
 
   @override
@@ -228,16 +240,42 @@ class _MockTestSectionState extends State<MockTestSection> {
                     ),
                   ),
                 )
+              else if (isMobile)
+                // Single horizontal scrolling row showcase for mobile view
+                SizedBox(
+                  height: 390,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
+                    clipBehavior: Clip.none,
+                    itemCount: _exams.length.clamp(0, 5),
+                    separatorBuilder: (_, __) => const SizedBox(width: 16),
+                    itemBuilder: (context, index) {
+                      final exam = _exams[index];
+                      return SizedBox(
+                        width: (width - 48).clamp(280.0, 330.0),
+                        child: _MockTestCard(
+                          exam: exam,
+                          isLoggedIn: _isLoggedIn,
+                          onStartExam: () => _handleStartExam(exam),
+                          onAuthRequired: () => SignupScreen.show(context),
+                          onLoginRequired: () => LoginScreen.show(context),
+                        ),
+                      );
+                    },
+                  ),
+                )
               else
+                // Fixed single-row showcase on desktop/tablet (strictly limited to 1 row of up to 3 cards)
                 GridView.builder(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
-                  itemCount: _exams.length.clamp(0, 6),
+                  itemCount: _exams.length.clamp(0, columns),
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: columns,
-                    crossAxisSpacing: 24,
-                    mainAxisSpacing: 24,
-                    mainAxisExtent: isMobile ? 400 : 380,
+                    crossAxisSpacing: 20,
+                    mainAxisSpacing: 20,
+                    mainAxisExtent: 365,
                   ),
                   itemBuilder: (context, index) {
                     final exam = _exams[index];
@@ -429,32 +467,39 @@ class _MockTestCardState extends State<_MockTestCard> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: AppColors.primaryLight,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: AppColors.primaryBorder),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: const [
-                      Icon(Icons.quiz_rounded,
-                          size: 14, color: AppColors.primary),
-                      SizedBox(width: 5),
-                      Text(
-                        'FULL SIMULATION',
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.primaryDark,
-                          letterSpacing: 0.5,
+                Flexible(
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: AppColors.primaryLight,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: AppColors.primaryBorder),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: const [
+                        Icon(Icons.quiz_rounded,
+                            size: 13, color: AppColors.primary),
+                        SizedBox(width: 5),
+                        Flexible(
+                          child: Text(
+                            'FULL SIMULATION',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.primaryDark,
+                              letterSpacing: 0.5,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
+                const SizedBox(width: 8),
                 if (widget.isLoggedIn && isCompleted)
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -466,7 +511,7 @@ class _MockTestCardState extends State<_MockTestCard> {
                     child: const Text(
                       'COMPLETED',
                       style: TextStyle(
-                        fontSize: 14,
+                        fontSize: 12,
                         fontWeight: FontWeight.bold,
                         color: Color(0xFF15803D),
                       ),
@@ -483,7 +528,7 @@ class _MockTestCardState extends State<_MockTestCard> {
                     child: const Text(
                       'TIMED EXAM',
                       style: TextStyle(
-                        fontSize: 14,
+                        fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: Color(0xFF64748B),
                       ),
@@ -491,13 +536,13 @@ class _MockTestCardState extends State<_MockTestCard> {
                   ),
               ],
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
 
             // 2. Exam Title
             Text(
               exam.title.isNotEmpty ? exam.title : 'Grand Mock Test',
               style: GoogleFonts.inter(
-                fontSize: 21,
+                fontSize: 18,
                 fontWeight: FontWeight.bold,
                 color: AppColors.textPrimary,
                 height: 1.25,
@@ -511,18 +556,18 @@ class _MockTestCardState extends State<_MockTestCard> {
             Text(
               'Full-length examination simulation designed to evaluate your national entrance rank.',
               style: GoogleFonts.inter(
-                fontSize: 16,
+                fontSize: 14,
                 color: AppColors.textSecondary,
                 height: 1.4,
               ),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
 
             // 4. Metric Stats Box (200 Questions, 800 Marks, 180 Mins, Marking)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
                 color: const Color(0xFFF8FAFC),
                 borderRadius: BorderRadius.circular(12),
@@ -537,7 +582,7 @@ class _MockTestCardState extends State<_MockTestCard> {
                       value: '${exam.totalQuestions}',
                     ),
                   ),
-                  Container(width: 1, height: 28, color: const Color(0xFFCBD5E1)),
+                  Container(width: 1, height: 26, color: const Color(0xFFCBD5E1)),
                   Expanded(
                     child: _buildMetricItem(
                       icon: Icons.emoji_events_outlined,
@@ -545,7 +590,7 @@ class _MockTestCardState extends State<_MockTestCard> {
                       value: '${exam.totalMarks}',
                     ),
                   ),
-                  Container(width: 1, height: 28, color: const Color(0xFFCBD5E1)),
+                  Container(width: 1, height: 26, color: const Color(0xFFCBD5E1)),
                   Expanded(
                     child: _buildMetricItem(
                       icon: Icons.timer_outlined,
@@ -571,7 +616,7 @@ class _MockTestCardState extends State<_MockTestCard> {
                     child: Text(
                       'Registration required to attend the mock test.',
                       style: TextStyle(
-                        fontSize: 15,
+                        fontSize: 13,
                         color: Color(0xFF64748B),
                         fontWeight: FontWeight.w500,
                       ),
@@ -584,7 +629,7 @@ class _MockTestCardState extends State<_MockTestCard> {
               const SizedBox(height: 8),
               SizedBox(
                 width: double.infinity,
-                height: 44,
+                height: 42,
                 child: ElevatedButton.icon(
                   onPressed: widget.onAuthRequired,
                   style: ElevatedButton.styleFrom(
@@ -592,14 +637,14 @@ class _MockTestCardState extends State<_MockTestCard> {
                     foregroundColor: Colors.white,
                     elevation: 0,
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(10),
                     ),
                   ),
                   icon: const Icon(Icons.person_add_alt_1_rounded, size: 16),
                   label: Text(
                     'Sign Up to Attend',
                     style: GoogleFonts.inter(
-                      fontSize: 17,
+                      fontSize: 15,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -609,7 +654,7 @@ class _MockTestCardState extends State<_MockTestCard> {
               // Logged-in student action
               SizedBox(
                 width: double.infinity,
-                height: 44,
+                height: 42,
                 child: ElevatedButton.icon(
                   onPressed: widget.onStartExam,
                   style: ElevatedButton.styleFrom(
@@ -621,7 +666,7 @@ class _MockTestCardState extends State<_MockTestCard> {
                         : Colors.white,
                     elevation: 0,
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(10),
                     ),
                   ),
                   icon: Icon(
@@ -633,7 +678,7 @@ class _MockTestCardState extends State<_MockTestCard> {
                   label: Text(
                     isCompleted ? 'Attempted' : 'Start Mock Test',
                     style: GoogleFonts.inter(
-                      fontSize: 17,
+                      fontSize: 15,
                       fontWeight: FontWeight.bold,
                     ),
                   ),
@@ -659,23 +704,31 @@ class _MockTestCardState extends State<_MockTestCard> {
           children: [
             Icon(icon, size: 13, color: AppColors.primary),
             const SizedBox(width: 4),
-            Text(
-              value,
-              style: GoogleFonts.inter(
-                fontSize: 17,
-                fontWeight: FontWeight.w700,
-                color: const Color(0xFF0F172A),
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  value,
+                  style: GoogleFonts.inter(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFF0F172A),
+                  ),
+                ),
               ),
             ),
           ],
         ),
         const SizedBox(height: 2),
-        Text(
-          label,
-          style: GoogleFonts.inter(
-            fontSize: 14,
-            color: const Color(0xFF64748B),
-            fontWeight: FontWeight.w500,
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            label,
+            style: GoogleFonts.inter(
+              fontSize: 12,
+              color: const Color(0xFF64748B),
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ),
       ],

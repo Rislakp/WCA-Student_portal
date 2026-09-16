@@ -36,20 +36,26 @@ class AppTextStyles {
   // Headlines & Titles
   // ---------------------------------------------------------------------------
   static TextStyle headlineLarge = GoogleFonts.inter(
-    fontSize: 30,
-    fontWeight: FontWeight.w700,
+    fontSize: 32,
+    fontWeight: FontWeight.bold,
     color: AppColors.textPrimary,
   );
 
   static TextStyle headlineMedium = GoogleFonts.inter(
-    fontSize: 26,
-    fontWeight: FontWeight.w700,
+    fontSize: 28,
+    fontWeight: FontWeight.bold,
     color: AppColors.textPrimary,
   );
 
   static TextStyle headlineSmall = GoogleFonts.inter(
-    fontSize: 22,
-    fontWeight: FontWeight.w600,
+    fontSize: 24,
+    fontWeight: FontWeight.bold,
+    color: AppColors.textPrimary,
+  );
+
+  static TextStyle titleLarge = GoogleFonts.inter(
+    fontSize: 28,
+    fontWeight: FontWeight.bold,
     color: AppColors.textPrimary,
   );
 

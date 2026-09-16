@@ -97,7 +97,11 @@ class FileDownloadHelper {
     // Native platform or ultimate fallback
     final uri = Uri.parse(resolvedUrl);
     try {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
+      await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+        webOnlyWindowName: '_blank',
+      );
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -129,11 +133,11 @@ class FileDownloadHelper {
 
     final uri = Uri.parse(resolvedUrl);
     try {
-      if (kIsWeb) {
-        await launchUrl(uri, mode: LaunchMode.platformDefault);
-      } else {
-        await launchUrl(uri, mode: LaunchMode.externalApplication);
-      }
+      await launchUrl(
+        uri,
+        mode: LaunchMode.externalApplication,
+        webOnlyWindowName: '_blank',
+      );
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

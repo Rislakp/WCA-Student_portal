@@ -5,6 +5,7 @@ class TestResultModel {
   final String? resultId;
   final String? examId;
   final String? examTitle;
+  final String? testType;
   final double score;
   final int totalMarks;
   final int totalAttempted;
@@ -20,6 +21,7 @@ class TestResultModel {
     this.resultId,
     this.examId,
     this.examTitle,
+    this.testType,
     required this.score,
     required this.totalMarks,
     required this.totalAttempted,
@@ -34,6 +36,18 @@ class TestResultModel {
 
   /// Computed penalty value deducted for wrong answers.
   double get calculatedPenalty => (totalWrong * negativeMark).abs();
+
+  /// Helper to check if this exam result is for a course test.
+  bool get isCourseTest {
+    final type = (testType ?? '').toLowerCase().trim();
+    return type == 'course_test' || type == 'course' || type.contains('course');
+  }
+
+  /// Helper to check if this exam result is for a grand mock test.
+  bool get isGrandMock => !isCourseTest;
+
+  /// Display test type label.
+  String get displayTestType => isCourseTest ? 'Course Test' : 'Grand Mock';
 
   /// Factory constructor to safely parse a [TestResultModel] from backend JSON response.
   factory TestResultModel.fromJson(Map<String, dynamic> json) {
@@ -103,6 +117,7 @@ class TestResultModel {
       resultId: data['_id'] as String? ?? data['resultId'] as String?,
       examId: data['examId'] as String?,
       examTitle: data['examTitle'] as String? ?? data['title'] as String?,
+      testType: data['testType'] as String? ?? data['type'] as String?,
       score: finalScore,
       totalMarks: totalM,
       totalAttempted: totalAtt,
@@ -122,6 +137,7 @@ class TestResultModel {
       if (resultId != null) '_id': resultId,
       if (examId != null) 'examId': examId,
       if (examTitle != null) 'examTitle': examTitle,
+      if (testType != null) 'testType': testType,
       'score': score,
       'totalMarks': totalMarks,
       'totalAttempted': totalAttempted,
@@ -136,6 +152,6 @@ class TestResultModel {
 
   @override
   String toString() {
-    return 'TestResultModel(score: $score/$totalMarks, attempted: $totalAttempted, correct: $totalCorrect, wrong: $totalWrong, penalty: $calculatedPenalty)';
+    return 'TestResultModel(score: $score/$totalMarks, testType: $testType, attempted: $totalAttempted, correct: $totalCorrect, wrong: $totalWrong, penalty: $calculatedPenalty)';
   }
 }

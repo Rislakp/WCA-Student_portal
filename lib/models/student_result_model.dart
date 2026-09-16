@@ -6,6 +6,7 @@ class StudentResult {
   final String id;
   final String studentId;
   final ExamResultInfo exam;
+  final String? testType;
   final double score;
   final int totalMarks;
   final int totalAttempted;
@@ -22,6 +23,7 @@ class StudentResult {
     required this.id,
     required this.studentId,
     required this.exam,
+    this.testType,
     required this.score,
     required this.totalMarks,
     required this.totalAttempted,
@@ -34,6 +36,18 @@ class StudentResult {
     this.createdAt,
     this.updatedAt,
   });
+
+  /// Helper to check if this exam result is for a course test.
+  bool get isCourseTest {
+    final type = (testType ?? exam.testType ?? '').toLowerCase().trim();
+    return type == 'course_test' || type == 'course' || type.contains('course');
+  }
+
+  /// Helper to check if this exam result is for a grand mock test.
+  bool get isGrandMock => !isCourseTest;
+
+  /// User-friendly display label for the test type.
+  String get displayTestType => isCourseTest ? 'Course Test' : 'Grand Mock';
 
   /// Calculates the percentage of total score safely.
   double get percentage =>
@@ -214,6 +228,7 @@ class StudentResult {
       id: json['_id']?.toString() ?? json['id']?.toString() ?? '',
       studentId: json['studentId']?.toString() ?? '',
       exam: examInfo,
+      testType: json['testType']?.toString() ?? json['type']?.toString() ?? examInfo.testType,
       score: finalScore,
       totalMarks: rawTotalMarks > 0 ? rawTotalMarks : (totalQCount * marksPerQ).round(),
       totalAttempted: finalAttempted,
@@ -233,6 +248,7 @@ class StudentResult {
       '_id': id,
       'studentId': studentId,
       'examId': exam.toJson(),
+      if (testType != null) 'testType': testType,
       'score': score,
       'totalMarks': totalMarks,
       'totalAttempted': totalAttempted,
@@ -252,6 +268,7 @@ class StudentResult {
 class ExamResultInfo {
   final String id;
   final String title;
+  final String? testType;
   final int marksPerQuestion;
   final double negativeMark;
   final int durationMinutes;
@@ -261,12 +278,25 @@ class ExamResultInfo {
   const ExamResultInfo({
     required this.id,
     required this.title,
+    this.testType,
     required this.marksPerQuestion,
     this.negativeMark = 0.0,
     required this.durationMinutes,
     required this.totalQuestions,
     this.rawQuestions = const [],
   });
+
+  /// Helper to check if this exam is a course test.
+  bool get isCourseTest {
+    final type = (testType ?? '').toLowerCase().trim();
+    return type == 'course_test' || type == 'course' || type.contains('course');
+  }
+
+  /// Helper to check if this exam is a grand mock test.
+  bool get isGrandMock => !isCourseTest;
+
+  /// User-friendly display label for the test type.
+  String get displayTestType => isCourseTest ? 'Course Test' : 'Grand Mock';
 
   factory ExamResultInfo.fromJson(Map<String, dynamic> json) {
     List<Map<String, dynamic>> questionsList = [];
@@ -292,6 +322,7 @@ class ExamResultInfo {
       title: json['title']?.toString() ??
           json['name']?.toString() ??
           'Mock Test Result',
+      testType: json['testType']?.toString() ?? json['type']?.toString(),
       marksPerQuestion: (json['marksPerQuestion'] as num?)?.toInt() ?? 0,
       negativeMark: negMark,
       durationMinutes: (json['durationMinutes'] as num?)?.toInt() ?? 0,
@@ -304,6 +335,7 @@ class ExamResultInfo {
     return {
       '_id': id,
       'title': title,
+      if (testType != null) 'testType': testType,
       'marksPerQuestion': marksPerQuestion,
       'negativeMark': negativeMark,
       'durationMinutes': durationMinutes,

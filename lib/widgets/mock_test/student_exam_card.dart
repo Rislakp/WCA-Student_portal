@@ -58,10 +58,12 @@ class StudentExamCard extends StatelessWidget {
             const SizedBox(height: 4),
 
             // -----------------------------------------------------------
-            // 2. Subtitle: Medical Entrance Pattern
+            // 2. Subtitle: Medical Entrance Pattern / Course Curriculum Assessment
             // -----------------------------------------------------------
             Text(
-              'Medical Entrance Pattern',
+              exam.isCourseTest
+                  ? 'Course Curriculum Assessment'
+                  : 'Medical Entrance Pattern',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colorScheme.onSurfaceVariant,
                 fontWeight: FontWeight.w500,
@@ -105,27 +107,38 @@ class StudentExamCard extends StatelessWidget {
     );
   }
 
-  /// Builds a small header badge.
+  /// Builds a small header badge dynamically showing 'Course Test' or 'Grand Mock'.
   Widget _buildPatternBadge(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final bool isCourse = exam.isCourseTest;
+
+    final Color badgeBg = isCourse
+        ? const Color(0xFFEFF6FF)
+        : colorScheme.primaryContainer.withValues(alpha: 0.4);
+    final Color badgeBorder = isCourse
+        ? const Color(0xFFBFDBFE)
+        : colorScheme.primary.withValues(alpha: 0.3);
+    final Color badgeText = isCourse
+        ? const Color(0xFF1D4ED8)
+        : colorScheme.primary;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: colorScheme.primaryContainer.withValues(alpha: 0.4),
+        color: badgeBg,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: colorScheme.primary.withValues(alpha: 0.3),
+          color: badgeBorder,
           width: 1,
         ),
       ),
       child: Text(
-        'Grand Mock',
+        isCourse ? 'Course Test' : 'Grand Mock',
         style: theme.textTheme.labelSmall?.copyWith(
-          color: colorScheme.primary,
+          color: badgeText,
           fontWeight: FontWeight.w700,
-          fontSize: 15,
+          fontSize: 12,
         ),
       ),
     );
@@ -136,7 +149,9 @@ class StudentExamCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    return Row(
+    return Wrap(
+      spacing: 12,
+      runSpacing: 6,
       children: [
         _buildStatItem(
           context,
@@ -144,14 +159,12 @@ class StudentExamCard extends StatelessWidget {
           label: '${exam.totalQuestions} Qs',
           color: colorScheme.onSurfaceVariant,
         ),
-        const SizedBox(width: 14),
         _buildStatItem(
           context,
           icon: Icons.timer_outlined,
           label: '${exam.durationMinutes} mins',
           color: colorScheme.onSurfaceVariant,
         ),
-        const SizedBox(width: 14),
         _buildStatItem(
           context,
           icon: Icons.emoji_events_outlined,
@@ -171,15 +184,16 @@ class StudentExamCard extends StatelessWidget {
     final theme = Theme.of(context);
 
     return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 15, color: color),
-        const SizedBox(width: 5),
+        Icon(icon, size: 14, color: color),
+        const SizedBox(width: 4),
         Text(
           label,
           style: theme.textTheme.bodySmall?.copyWith(
             color: color,
             fontWeight: FontWeight.w500,
-            fontSize: 16,
+            fontSize: 13,
           ),
         ),
       ],
@@ -274,7 +288,7 @@ class StudentExamCard extends StatelessWidget {
             style: theme.textTheme.labelSmall?.copyWith(
               color: textColor,
               fontWeight: FontWeight.w700,
-              fontSize: 15,
+              fontSize: 12,
             ),
           ),
         ],
@@ -311,7 +325,7 @@ class StudentExamCard extends StatelessWidget {
           ),
           textStyle: theme.textTheme.labelMedium?.copyWith(
             fontWeight: FontWeight.w700,
-            fontSize: 17,
+            fontSize: 14,
           ),
         ),
       );
@@ -335,7 +349,7 @@ class StudentExamCard extends StatelessWidget {
         ),
         textStyle: theme.textTheme.labelMedium?.copyWith(
           fontWeight: FontWeight.w700,
-          fontSize: 17,
+          fontSize: 14,
         ),
       ),
       child: const Text('Start Test >'),

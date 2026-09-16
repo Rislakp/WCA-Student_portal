@@ -1,39 +1,53 @@
 import '../core/constants/api_constants.dart';
 
 class DocumentViewerUtils {
-  /// Converts a backend-relative media path into an absolute URL.
+  /// Converts a media path or relative upload path into an absolute HTTPS cloud URL.
   ///
   /// Handles:
-  ///  - Already-absolute URLs (http/https/blob/data) -> returned as-is.
   ///  - Accidental markdown link syntax `[text](url)` -> inner URL is extracted.
-  ///  - Relative paths with or without a leading slash or `uploads/` prefix.
+  ///  - Cloudinary URLs embedded in `/uploads/...` paths -> extracted and sanitized.
+  ///  - Protocol-relative URLs (`//res.cloudinary.com/...`) -> upgraded to `https://...`.
+  ///  - Insecure HTTP URLs (`http://...`) -> upgraded to `https://...` to prevent mixed-content blocks.
+  ///  - Cloudinary URLs without scheme (`res.cloudinary.com/...`) -> prepended with `https://`.
+  ///  - Already-absolute URLs (http/https/blob/data) -> validated and returned.
+  ///  - Relative `/uploads/...` paths -> resolved against the absolute backend origin.
   static String resolveUrl(String path) {
     String p = path.trim();
     if (p.isEmpty) return '';
 
-    // Strip accidental markdown link wrapper: [label](url) -> url
+    // 1. Strip accidental markdown link wrapper: [label](url) -> url
     final mdMatch = RegExp(r'^\[.*?\]\((.+?)\)$').firstMatch(p);
     if (mdMatch != null) {
       p = mdMatch.group(1)!.trim();
     }
 
-    // Protocol-relative URLs: //res.cloudinary.com/... -> https://res.cloudinary.com/...
+    // 2. Extract embedded Cloudinary URL if accidentally prepended with /uploads/ or similar
+    if (p.contains('cloudinary.com')) {
+      final cloudMatch = RegExp(r'(https?:\/\/[^\s\)]*cloudinary\.com[^\s\)]*)').firstMatch(p);
+      if (cloudMatch != null) {
+        p = cloudMatch.group(1)!;
+      } else if (p.contains('res.cloudinary.com')) {
+        final idx = p.indexOf('res.cloudinary.com');
+        p = 'https://${p.substring(idx)}';
+      }
+    }
+
+    // 3. Protocol-relative URLs: //res.cloudinary.com/... -> https://res.cloudinary.com/...
     if (p.startsWith('//')) {
       p = 'https:$p';
     }
 
-    // Force secure HTTPS for Cloudinary assets to avoid browser mixed-content blocks
-    if (p.startsWith('http://res.cloudinary.com/')) {
+    // 4. Force secure HTTPS for all cloud assets and HTTP URLs to prevent browser mixed-content blocks
+    if (p.startsWith('http://')) {
       p = 'https://${p.substring('http://'.length)}';
     }
 
-    if (p.startsWith('http://') ||
-        p.startsWith('https://') ||
-        p.startsWith('data:') ||
-        p.startsWith('blob:')) {
+    // 5. If already an absolute URL (https, data, blob), return validated
+    if (p.startsWith('https://') || p.startsWith('data:') || p.startsWith('blob:')) {
       return p;
     }
 
+    // 6. Resolve relative paths against backend origin
     String origin = 'https://homeopathybackend-1.onrender.com';
     try {
       final baseUri = Uri.parse(ApiConstants.baseUrl);
@@ -48,6 +62,18 @@ class DocumentViewerUtils {
             ? '/$p'
             : '/uploads/$p';
     return '$origin$relativePath';
+  }
+
+  /// Validates whether the given URL is an absolute HTTPS cloud URL.
+  static bool isAbsoluteCloudUrl(String url) {
+    final resolved = resolveUrl(url);
+    return resolved.startsWith('https://');
+  }
+
+  /// Checks whether the resolved URL is hosted on Cloudinary.
+  static bool isCloudinaryUrl(String url) {
+    final resolved = resolveUrl(url);
+    return resolved.contains('cloudinary.com');
   }
 
   /// Resolves a raw path to an absolute URL and percent-encodes safely.

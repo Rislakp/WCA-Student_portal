@@ -169,6 +169,7 @@ class SanitizedQuestionModel {
 class ActiveExamModel {
   final String id;
   final String title;
+  final String? testType;
   final double marksPerQuestion;
   final double negativeMark;
   final int durationMinutes;
@@ -178,12 +179,25 @@ class ActiveExamModel {
   const ActiveExamModel({
     required this.id,
     required this.title,
+    this.testType,
     required this.marksPerQuestion,
     this.negativeMark = 0.0,
     required this.durationMinutes,
     required this.totalQuestions,
     required this.questions,
   });
+
+  /// Helper to check if this exam is a course-specific test.
+  bool get isCourseTest {
+    final type = (testType ?? '').toLowerCase().trim();
+    return type == 'course_test' || type == 'course' || type.contains('course');
+  }
+
+  /// Helper to check if this exam is a grand mock test.
+  bool get isGrandMock => !isCourseTest;
+
+  /// User-friendly display label for the test type.
+  String get displayTestType => isCourseTest ? 'Course Test' : 'Grand Mock';
 
   /// Factory constructor to parse an [ActiveExamModel] from JSON.
   factory ActiveExamModel.fromJson(Map<String, dynamic> json) {
@@ -192,6 +206,7 @@ class ActiveExamModel {
     return ActiveExamModel(
       id: json['_id'] as String? ?? json['id'] as String? ?? '',
       title: json['title'] as String? ?? '',
+      testType: json['testType'] as String? ?? json['type'] as String?,
       marksPerQuestion: (json['marksPerQuestion'] as num?)?.toDouble() ?? 0.0,
       negativeMark: (json['negativeMark'] as num?)?.toDouble() ??
           (json['negativeMarks'] as num?)?.toDouble() ??
@@ -211,6 +226,7 @@ class ActiveExamModel {
     return {
       '_id': id,
       'title': title,
+      if (testType != null) 'testType': testType,
       'marksPerQuestion': marksPerQuestion,
       'negativeMark': negativeMark,
       'durationMinutes': durationMinutes,
@@ -221,6 +237,6 @@ class ActiveExamModel {
 
   @override
   String toString() {
-    return 'ActiveExamModel(id: $id, title: $title, durationMinutes: $durationMinutes, negativeMark: $negativeMark, questionsCount: ${questions.length})';
+    return 'ActiveExamModel(id: $id, title: $title, testType: $testType, durationMinutes: $durationMinutes, negativeMark: $negativeMark, questionsCount: ${questions.length})';
   }
 }

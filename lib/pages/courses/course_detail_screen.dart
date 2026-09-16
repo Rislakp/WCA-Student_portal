@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:student_frontend/core/theme/app_colors.dart';
 import 'package:student_frontend/core/utils/download_helper.dart';
+import 'package:student_frontend/services/course_service.dart';
 import 'package:student_frontend/utils/document_viewer_utils.dart';
 import 'models/course_model.dart';
 import 'provider/course_provider.dart';
@@ -39,18 +40,151 @@ class CourseDetailScreen extends StatefulWidget {
 }
 
 class _CourseDetailScreenState extends State<CourseDetailScreen> {
+  final CourseService _courseService = CourseService();
+  late CourseModel _course;
+  bool _isLoadingCourse = false;
+
   final Map<int, bool> _expandedModules = {};
+  final Set<String> _completedLessons = {};
+  double _studyTimeHours = 2.0;
+  final List<Map<String, dynamic>> _activityLogs = [];
 
   @override
   void initState() {
     super.initState();
-    // Default expand the first module
+    _course = widget.course;
     _expandedModules[0] = true;
+    _initSampleActivity();
+    _fetchCourseDetails();
+  }
+
+  void _initSampleActivity() {
+    _activityLogs.addAll([
+      {
+        'icon': Icons.play_circle_filled_rounded,
+        'iconBg': const Color(0xFFEFF6FF),
+        'iconColor': const Color(0xFF2563EB),
+        'title': 'Watched Video Lecture',
+        'subtitle': 'Orientation & Hahnemannian Principles',
+        'time': 'Today, 10:30 AM',
+      },
+      {
+        'icon': Icons.description_rounded,
+        'iconBg': const Color(0xFFFEF2F2),
+        'iconColor': const Color(0xFFDC2626),
+        'title': 'Accessed Study Notes',
+        'subtitle': 'Aphorisms 1 - 17 Study Guide.pdf',
+        'time': 'Yesterday',
+      },
+      {
+        'icon': Icons.verified_user_rounded,
+        'iconBg': const Color(0xFFDCFCE7),
+        'iconColor': const Color(0xFF15803D),
+        'title': 'Enrollment Verified',
+        'subtitle': 'Lifetime Portal Access Granted',
+        'time': '3 days ago',
+      },
+    ]);
+  }
+
+  Future<void> _fetchCourseDetails() async {
+    setState(() => _isLoadingCourse = true);
+    try {
+      final detailedCourse = await _courseService.getCourseById(_course.id);
+      if (detailedCourse != null && mounted) {
+        setState(() {
+          _course = detailedCourse;
+          if (_course.modules.isNotEmpty) {
+            _expandedModules[0] = true;
+          }
+        });
+      }
+    } catch (e) {
+      debugPrint('Error loading course details: $e');
+    } finally {
+      if (mounted) {
+        setState(() => _isLoadingCourse = false);
+      }
+    }
+  }
+
+  void _recordActivity({
+    required String type,
+    required String title,
+    required String subtitle,
+  }) {
+    setState(() {
+      _completedLessons.add(subtitle);
+      _studyTimeHours += 0.5;
+
+      IconData icon = Icons.play_circle_filled_rounded;
+      Color iconBg = const Color(0xFFEFF6FF);
+      Color iconColor = const Color(0xFF2563EB);
+
+      if (type == 'download') {
+        icon = Icons.download_rounded;
+        iconBg = const Color(0xFFF0FDF4);
+        iconColor = const Color(0xFF16A34A);
+      } else if (type == 'preview') {
+        icon = Icons.visibility_rounded;
+        iconBg = const Color(0xFFFEF2F2);
+        iconColor = const Color(0xFFDC2626);
+      }
+
+      _activityLogs.insert(0, {
+        'icon': icon,
+        'iconBg': iconBg,
+        'iconColor': iconColor,
+        'title': title,
+        'subtitle': subtitle,
+        'time': 'Just now',
+      });
+      if (_activityLogs.length > 8) {
+        _activityLogs.removeLast();
+      }
+    });
+  }
+
+  void _promptEnrollment(String action) {
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: const [
+            Icon(Icons.lock_rounded, color: AppColors.primary, size: 22),
+            SizedBox(width: 10),
+            Text('Enrollment Required'),
+          ],
+        ),
+        content: Text(
+          'Please enroll in "${_course.title}" to $action and unlock lifetime access to all learning materials.',
+          style: GoogleFonts.inter(fontSize: 14, color: AppColors.textSecondary),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              CourseEnrollDialog.show(context, _course);
+            },
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Enroll Now'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final course = widget.course;
+    final course = _course;
     final screenWidth = MediaQuery.of(context).size.width;
     final isDesktop = screenWidth >= 1024;
     final isTablet = screenWidth >= 700 && screenWidth < 1024;
@@ -385,6 +519,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   // Main Curriculum Content Section
   // ─────────────────────────────────────────────────────────────────────────────
   Widget _buildMainCurriculumContent(CourseModel course) {
+    final isEnrolled = context.watch<CourseProvider>().isEnrolled(course);
     final modules = course.modules;
     int totalLessonsCount = 0;
     int totalVideosCount = 0;
@@ -407,6 +542,99 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // Real-time backend loading indicator
+        if (_isLoadingCourse)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: const LinearProgressIndicator(
+                backgroundColor: Color(0xFFE2E8F0),
+                valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
+                minHeight: 4,
+              ),
+            ),
+          ),
+
+        // Access Control Verification Banner
+        if (!isEnrolled)
+          Container(
+            margin: const EdgeInsets.only(bottom: 16),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFFFBEB),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFFDE68A)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.amber.withValues(alpha: 0.08),
+                  blurRadius: 10,
+                  offset: const Offset(0, 3),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF3C7),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: const Icon(
+                    Icons.lock_person_rounded,
+                    color: Color(0xFFD97706),
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Course Access Restricted (Preview Mode)',
+                        style: GoogleFonts.inter(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF92400E),
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        'Enroll or subscribe to unlock lifetime access to all interactive HD video lectures and downloadable PDF notes.',
+                        style: GoogleFonts.inter(
+                          fontSize: 12,
+                          color: const Color(0xFFB45309),
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                ElevatedButton.icon(
+                  onPressed: () => CourseEnrollDialog.show(context, course),
+                  icon: const Icon(Icons.school_rounded, size: 16),
+                  label: const Text('Enroll Now'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    textStyle: GoogleFonts.inter(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
         // Section Header & Navigation Tabs
         Container(
           padding: const EdgeInsets.all(18),
@@ -528,6 +756,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               moduleIndex: modIndex + 1,
               moduleData: mod,
               isExpanded: isExpanded,
+              isEnrolled: isEnrolled,
               onToggle: () {
                 setState(() {
                   _expandedModules[modIndex] = !isExpanded;
@@ -580,6 +809,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     required int moduleIndex,
     required Map<String, dynamic> moduleData,
     required bool isExpanded,
+    required bool isEnrolled,
     required VoidCallback onToggle,
   }) {
     final String title = (moduleData['moduleTitle'] ??
@@ -717,6 +947,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     context: context,
                     lessonIndex: lessonIdx + 1,
                     lesson: lesson,
+                    isEnrolled: isEnrolled,
                   );
                 },
               ),
@@ -730,6 +961,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     required BuildContext context,
     required int lessonIndex,
     required Map lesson,
+    required bool isEnrolled,
   }) {
     final rawType = (lesson['lessonType'] ?? lesson['type'] ?? 'Recorded Video').toString();
     final isVideoOrLive = rawType.toLowerCase().contains('video') ||
@@ -1047,11 +1279,11 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
 
             // Live Class Meeting Link
             if (meetingUrl.isNotEmpty) ...[
-              _buildMeetingLinkTile(context, meetingUrl),
+              _buildMeetingLinkTile(context, meetingUrl, isEnrolled),
               const SizedBox(height: 8),
             ],
 
-            // Video Parts - Displays proper "Play" action button
+            // Video Parts - Displays proper "Play" action button (access gated)
             if (videoParts.isNotEmpty) ...[
               ...videoParts.map((vp) {
                 final vpTitle = vp['title'] ?? 'Video Lecture';
@@ -1063,11 +1295,12 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   title: vpTitle,
                   subtitle: vpSubtitle,
                   videoUrl: vpUrl,
+                  isEnrolled: isEnrolled,
                 );
               }),
             ],
 
-            // PDF Notes & Documents - Displays both "Preview" and "Download" action buttons
+            // PDF Notes & Documents - Displays both "Preview" and "Download" action buttons (access gated)
             if (pdfNotes.isNotEmpty) ...[
               ...pdfNotes.map((pdf) {
                 final pdfTitle = pdf['title'] ?? 'Study Notes.pdf';
@@ -1079,6 +1312,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   title: pdfTitle,
                   subtitle: pdfSubtitle,
                   pdfUrl: pdfUrl,
+                  isEnrolled: isEnrolled,
                 );
               }),
             ],
@@ -1093,6 +1327,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     ? durationOrPages
                     : 'HD Video Stream',
                 videoUrl: mediaUrlOrPath.isNotEmpty ? mediaUrlOrPath : fileOrLink,
+                isEnrolled: isEnrolled,
               )
             else
               _buildPdfActionTile(
@@ -1102,6 +1337,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     ? durationOrPages
                     : 'PDF Document',
                 pdfUrl: mediaUrlOrPath.isNotEmpty ? mediaUrlOrPath : fileOrLink,
+                isEnrolled: isEnrolled,
               ),
           ],
         ],
@@ -1117,6 +1353,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     required String title,
     required String subtitle,
     required String videoUrl,
+    required bool isEnrolled,
   }) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -1132,14 +1369,14 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             width: 34,
             height: 34,
             decoration: BoxDecoration(
-              color: AppColors.primaryLight,
+              color: isEnrolled ? AppColors.primaryLight : const Color(0xFFF1F5F9),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: const Center(
+            child: Center(
               child: Icon(
-                Icons.play_circle_fill_rounded,
+                isEnrolled ? Icons.play_circle_fill_rounded : Icons.lock_outline_rounded,
                 size: 20,
-                color: AppColors.primary,
+                color: isEnrolled ? AppColors.primary : AppColors.textMuted,
               ),
             ),
           ),
@@ -1190,9 +1427,13 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             ),
           ),
           const SizedBox(width: 10),
-          // PLAY Action Button (Matching Admin view)
+          // PLAY Action Button (Gated & triggers Cloudinary streaming modal)
           ElevatedButton.icon(
             onPressed: () {
+              if (!isEnrolled) {
+                _promptEnrollment('stream "$title"');
+                return;
+              }
               if (videoUrl.trim().isEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
@@ -1203,22 +1444,30 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 return;
               }
               final resolvedUrl = DocumentViewerUtils.resolveUrl(videoUrl);
+              _recordActivity(
+                type: 'video',
+                title: 'Watched Video Lecture',
+                subtitle: title,
+              );
               VideoPlayerModal.show(
                 context,
                 videoUrl: resolvedUrl,
                 title: title,
               );
             },
-            icon: const Icon(Icons.play_arrow_rounded, size: 18),
+            icon: Icon(
+              isEnrolled ? Icons.play_arrow_rounded : Icons.lock_rounded,
+              size: 18,
+            ),
             label: Text(
-              'Play',
+              isEnrolled ? 'Play' : 'Locked',
               style: GoogleFonts.inter(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w700,
               ),
             ),
             style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
+              backgroundColor: isEnrolled ? AppColors.primary : const Color(0xFF94A3B8),
               foregroundColor: AppColors.textOnPrimary,
               elevation: 0,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -1237,6 +1486,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     required String title,
     required String subtitle,
     required String pdfUrl,
+    required bool isEnrolled,
   }) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -1252,14 +1502,14 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             width: 34,
             height: 34,
             decoration: BoxDecoration(
-              color: const Color(0xFFFEE2E2),
+              color: isEnrolled ? const Color(0xFFFEE2E2) : const Color(0xFFF1F5F9),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: const Center(
+            child: Center(
               child: Icon(
-                Icons.picture_as_pdf_rounded,
+                isEnrolled ? Icons.picture_as_pdf_rounded : Icons.lock_outline_rounded,
                 size: 18,
-                color: Color(0xFFDC2626),
+                color: isEnrolled ? const Color(0xFFDC2626) : AppColors.textMuted,
               ),
             ),
           ),
@@ -1311,9 +1561,13 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
           ),
           const SizedBox(width: 10),
 
-          // PREVIEW Action Button (Matching Admin view)
+          // PREVIEW Action Button
           OutlinedButton.icon(
             onPressed: () {
+              if (!isEnrolled) {
+                _promptEnrollment('preview "$title"');
+                return;
+              }
               if (pdfUrl.trim().isEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
@@ -1323,23 +1577,34 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 );
                 return;
               }
+              final resolvedUrl = DocumentViewerUtils.resolveUrl(pdfUrl);
+              _recordActivity(
+                type: 'preview',
+                title: 'Previewed Study Notes',
+                subtitle: title,
+              );
               FileDownloadHelper.previewDocument(
                 context,
-                pdfUrl,
+                resolvedUrl,
                 title: title,
               );
             },
-            icon: const Icon(Icons.visibility_rounded, size: 15),
+            icon: Icon(
+              isEnrolled ? Icons.visibility_rounded : Icons.lock_outline_rounded,
+              size: 15,
+            ),
             label: Text(
-              'Preview',
+              isEnrolled ? 'Preview' : 'Locked',
               style: GoogleFonts.inter(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
               ),
             ),
             style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.primary,
-              side: const BorderSide(color: AppColors.primary),
+              foregroundColor: isEnrolled ? AppColors.primary : AppColors.textMuted,
+              side: BorderSide(
+                color: isEnrolled ? AppColors.primary : const Color(0xFFCBD5E1),
+              ),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(8),
@@ -1348,9 +1613,13 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
           ),
           const SizedBox(width: 8),
 
-          // DOWNLOAD Action Button (Matching Admin view)
+          // DOWNLOAD Action Button
           ElevatedButton.icon(
             onPressed: () {
+              if (!isEnrolled) {
+                _promptEnrollment('download "$title"');
+                return;
+              }
               if (pdfUrl.trim().isEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
@@ -1360,22 +1629,31 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 );
                 return;
               }
+              final resolvedUrl = DocumentViewerUtils.resolveUrl(pdfUrl);
+              _recordActivity(
+                type: 'download',
+                title: 'Downloaded Study Material',
+                subtitle: title,
+              );
               FileDownloadHelper.downloadFromUrl(
                 context,
-                pdfUrl,
+                resolvedUrl,
                 fileName: title,
               );
             },
-            icon: const Icon(Icons.download_rounded, size: 15),
+            icon: Icon(
+              isEnrolled ? Icons.download_rounded : Icons.lock_rounded,
+              size: 15,
+            ),
             label: Text(
-              'Download',
+              isEnrolled ? 'Download' : 'Locked',
               style: GoogleFonts.inter(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
               ),
             ),
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF0F766E),
+              backgroundColor: isEnrolled ? const Color(0xFF0F766E) : const Color(0xFF94A3B8),
               foregroundColor: Colors.white,
               elevation: 0,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -1389,7 +1667,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     );
   }
 
-  Widget _buildMeetingLinkTile(BuildContext context, String meetingUrl) {
+  Widget _buildMeetingLinkTile(BuildContext context, String meetingUrl, bool isEnrolled) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
@@ -1412,15 +1690,29 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             ),
           ),
           ElevatedButton.icon(
-            onPressed: () => FileDownloadHelper.previewDocument(
-              context,
-              meetingUrl,
-              title: 'Live Class Session',
+            onPressed: () {
+              if (!isEnrolled) {
+                _promptEnrollment('join the live session');
+                return;
+              }
+              _recordActivity(
+                type: 'live',
+                title: 'Joined Live Class',
+                subtitle: 'Live Interactive Session',
+              );
+              FileDownloadHelper.previewDocument(
+                context,
+                meetingUrl,
+                title: 'Live Class Session',
+              );
+            },
+            icon: Icon(
+              isEnrolled ? Icons.open_in_new_rounded : Icons.lock_rounded,
+              size: 14,
             ),
-            icon: const Icon(Icons.open_in_new_rounded, size: 14),
-            label: const Text('Join Class'),
+            label: Text(isEnrolled ? 'Join Class' : 'Locked'),
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF4F46E5),
+              backgroundColor: isEnrolled ? const Color(0xFF4F46E5) : const Color(0xFF94A3B8),
               foregroundColor: Colors.white,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               shape: RoundedRectangleBorder(
@@ -1651,8 +1943,13 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     }
     if (totalLessons == 0) totalLessons = 8;
 
-    final int completedLessons = isEnrolled ? (totalLessons > 2 ? 2 : 1) : 0;
-    final double progressRatio = isEnrolled ? (completedLessons / totalLessons) : 0.0;
+    final int baseCount = isEnrolled ? 1 : 0;
+    final int completedLessons = isEnrolled
+        ? (_completedLessons.length + baseCount).clamp(0, totalLessons)
+        : 0;
+    final double progressRatio = isEnrolled && totalLessons > 0
+        ? (completedLessons / totalLessons).clamp(0.0, 1.0)
+        : 0.0;
     final int progressPercent = (progressRatio * 100).toInt();
 
     return Container(
@@ -1762,14 +2059,16 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 Container(width: 1, height: 26, color: const Color(0xFFCBD5E1)),
                 _buildMetricCol(
                   label: 'Study Time',
-                  value: isEnrolled ? '3.5 hrs' : '0 hrs',
+                  value: isEnrolled ? '${_studyTimeHours.toStringAsFixed(1)} hrs' : '0 hrs',
                   icon: Icons.access_time_rounded,
                   color: const Color(0xFF2563EB),
                 ),
                 Container(width: 1, height: 26, color: const Color(0xFFCBD5E1)),
                 _buildMetricCol(
                   label: 'Status',
-                  value: isEnrolled ? 'In Progress' : 'Pending',
+                  value: isEnrolled
+                      ? (completedLessons >= totalLessons ? 'Completed' : 'In Progress')
+                      : 'Pending',
                   icon: Icons.flag_rounded,
                   color: isEnrolled ? const Color(0xFF16A34A) : AppColors.textMuted,
                 ),
@@ -1789,32 +2088,20 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
           ),
           const SizedBox(height: 10),
 
-          if (isEnrolled) ...[
-            _buildActivityItem(
-              icon: Icons.play_circle_filled_rounded,
-              iconBg: const Color(0xFFEFF6FF),
-              iconColor: const Color(0xFF2563EB),
-              title: 'Watched Video Lecture',
-              subtitle: 'Lesson 1 • Fundamentals & Scope',
-              time: 'Yesterday',
-            ),
-            _buildActivityItem(
-              icon: Icons.description_rounded,
-              iconBg: const Color(0xFFFEF2F2),
-              iconColor: const Color(0xFFDC2626),
-              title: 'Downloaded Clinical PDF',
-              subtitle: 'Comprehensive Module 1 Study Guide',
-              time: '2 days ago',
-            ),
-            _buildActivityItem(
-              icon: Icons.verified_user_rounded,
-              iconBg: const Color(0xFFDCFCE7),
-              iconColor: const Color(0xFF15803D),
-              title: 'Enrollment Confirmed',
-              subtitle: 'Lifetime Portal Access Granted',
-              time: 'Recent',
-              isLast: true,
-            ),
+          if (isEnrolled && _activityLogs.isNotEmpty) ...[
+            ..._activityLogs.asMap().entries.map((entry) {
+              final idx = entry.key;
+              final act = entry.value;
+              return _buildActivityItem(
+                icon: act['icon'] as IconData? ?? Icons.history_edu_rounded,
+                iconBg: act['iconBg'] as Color? ?? const Color(0xFFEFF6FF),
+                iconColor: act['iconColor'] as Color? ?? AppColors.primary,
+                title: (act['title'] ?? 'Course Activity').toString(),
+                subtitle: (act['subtitle'] ?? '').toString(),
+                time: (act['time'] ?? 'Recent').toString(),
+                isLast: idx == _activityLogs.length - 1,
+              );
+            }),
           ] else ...[
             Container(
               padding: const EdgeInsets.all(12),

@@ -49,6 +49,45 @@ class CourseService {
     return _getDefaultCourses();
   }
 
+  /// Fetches detailed course data including curriculum modules and lessons from `/api/courses/:id`.
+  Future<CourseModel?> getCourseById(String id) async {
+    final cleanId = id.trim();
+    if (cleanId.isEmpty) return null;
+
+    final Uri url = Uri.parse(ApiConstants.courseById(cleanId));
+    debugPrint('CourseService.getCourseById -> GET $url');
+
+    try {
+      final token = await _authService.getToken();
+      final headers = {
+        'Accept': 'application/json',
+        if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+      };
+
+      final response = await http
+          .get(url, headers: headers)
+          .timeout(const Duration(seconds: 10));
+
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final decoded = json.decode(response.body);
+        final dynamic raw = decoded is Map && decoded.containsKey('data')
+            ? decoded['data']
+            : (decoded is Map && decoded.containsKey('course')
+                ? decoded['course']
+                : decoded);
+
+        if (raw is Map<String, dynamic>) {
+          return CourseModel.fromJson(raw);
+        } else if (raw is Map) {
+          return CourseModel.fromJson(Map<String, dynamic>.from(raw));
+        }
+      }
+    } catch (e) {
+      debugPrint('CourseService.getCourseById error: $e');
+    }
+    return null;
+  }
+
   /// Extracts course items list flexibly from various JSON wrapper formats.
   static List<dynamic>? _extractList(dynamic decoded) {
     if (decoded is List<dynamic>) return decoded;

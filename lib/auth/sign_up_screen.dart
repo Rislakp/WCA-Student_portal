@@ -88,10 +88,9 @@ class _SignInModalCardState extends State<SignInModalCard> {
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _dobController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
-  final TextEditingController _customQualificationController =
+  final TextEditingController _qualificationController =
       TextEditingController();
 
-  String? _selectedQualification;
   String? _selectedPreferredCourse;
   List<String> _preferredCourseOptions = [];
   bool _isLoadingCourses = true;
@@ -100,14 +99,6 @@ class _SignInModalCardState extends State<SignInModalCard> {
   final AuthService _authService = AuthService();
   final CourseService _courseService = CourseService();
   bool _isLoading = false;
-
-  static const List<String> _qualificationOptions = [
-    'BHMS',
-    'MD (Hom)',
-    'PhD (Hom)',
-    'DHMS',
-    'Other',
-  ];
 
   @override
   void initState() {
@@ -145,7 +136,7 @@ class _SignInModalCardState extends State<SignInModalCard> {
     _emailController.dispose();
     _dobController.dispose();
     _passwordController.dispose();
-    _customQualificationController.dispose();
+    _qualificationController.dispose();
     super.dispose();
   }
 
@@ -198,9 +189,7 @@ class _SignInModalCardState extends State<SignInModalCard> {
     final String email = _emailController.text.trim();
     final String dateOfBirth = _dobController.text.trim();
     final String password = _passwordController.text.trim();
-    final String qualification = _selectedQualification ?? '';
-    final String customQualification =
-        _customQualificationController.text.trim();
+    final String qualification = _qualificationController.text.trim();
     final String preferredCourse = _selectedPreferredCourse ?? '';
 
     FocusScope.of(context).unfocus();
@@ -217,8 +206,6 @@ class _SignInModalCardState extends State<SignInModalCard> {
         dateOfBirth: dateOfBirth,
         contactNumber: contactNumber,
         qualification: qualification,
-        customQualification:
-            qualification == 'Other' ? customQualification : null,
         preferredCourse: preferredCourse,
       );
 
@@ -647,62 +634,26 @@ class _SignInModalCardState extends State<SignInModalCard> {
                 const SizedBox(height: 14),
 
                 // ==================================================
-                // 6. QUALIFICATION DROPDOWN
+                // 6. QUALIFICATION
                 // ==================================================
-                _buildDropdownField(
+                CustomTextFormField(
                   label: 'Qualification',
-                  hintText: 'Select qualification',
+                  controller: _qualificationController,
+                  hintText: 'e.g. BHMS',
                   prefixIcon: Icons.school_outlined,
-                  value: _selectedQualification,
-                  items: _qualificationOptions,
-                  onChanged: (val) {
-                    setState(() {
-                      _selectedQualification = val;
-                      if (val != 'Other') {
-                        _customQualificationController.clear();
-                      }
-                    });
-                  },
-                  validator: (val) {
-                    if (val == null || val.isEmpty) {
-                      return 'Please select your qualification';
+                  isSmallScreen: isSmallScreen,
+                  validator: (value) {
+                    if (value == null || value.trim().isEmpty) {
+                      return 'Please enter your qualification';
                     }
                     return null;
                   },
-                  isSmallScreen: isSmallScreen,
-                ),
-
-                // ==================================================
-                // 7. CUSTOM QUALIFICATION FIELD (WHEN 'OTHER' SELECTED)
-                // ==================================================
-                AnimatedSize(
-                  duration: const Duration(milliseconds: 250),
-                  curve: Curves.easeInOut,
-                  child: _selectedQualification == 'Other'
-                      ? Padding(
-                          padding: const EdgeInsets.only(top: 14),
-                          child: CustomTextFormField(
-                            label: 'Specify Qualification',
-                            controller: _customQualificationController,
-                            hintText: 'Please specify your qualification...',
-                            prefixIcon: Icons.edit_note_outlined,
-                            isSmallScreen: isSmallScreen,
-                            validator: (value) {
-                              if (_selectedQualification == 'Other' &&
-                                  (value == null || value.trim().isEmpty)) {
-                                return 'Please specify your qualification';
-                              }
-                              return null;
-                            },
-                          ),
-                        )
-                      : const SizedBox.shrink(),
                 ),
 
                 const SizedBox(height: 14),
 
                 // ==================================================
-                // 8. PREFERRED COURSE SELECTION FIELD
+                // 7. PREFERRED COURSE SELECTION FIELD
                 // ==================================================
                 _buildDropdownField(
                   label: 'Which course do you prefer?',

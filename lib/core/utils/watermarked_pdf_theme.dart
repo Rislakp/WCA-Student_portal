@@ -23,27 +23,19 @@ class WatermarkedPdfTheme {
     );
   }
 
-  static pw.Widget buildPdfWatermark(pw.ImageProvider logoImage) {
+  static pw.Widget buildPdfWatermark(
+    pw.ImageProvider logoImage, {
+    double size = 320,
+    double opacity = 0.10,
+  }) {
     return pw.Center(
-      child: pw.Transform.rotate(
-        angle: -0.785398, // -45 degree diagonal angle
-        child: pw.Opacity(
-          opacity: 0.12,
-          child: pw.Row(
-            mainAxisSize: pw.MainAxisSize.min,
-            children: [
-              pw.Image(logoImage, width: 45, height: 45),
-              pw.SizedBox(width: 12),
-              pw.Text(
-                'WHITE COAT ACADEMY',
-                style: pw.TextStyle(
-                  fontSize: 32,
-                  fontWeight: pw.FontWeight.bold,
-                  color: PdfColors.grey700,
-                ),
-              ),
-            ],
-          ),
+      child: pw.Opacity(
+        opacity: opacity,
+        child: pw.Image(
+          logoImage,
+          width: size,
+          height: size,
+          fit: pw.BoxFit.contain,
         ),
       ),
     );

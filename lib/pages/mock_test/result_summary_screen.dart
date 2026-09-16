@@ -12,6 +12,7 @@ import 'package:student_frontend/widgets/mock_test/answer_key_dialog.dart';
 class ResultSummaryScreen extends StatefulWidget {
   final String? examId;
   final String? resultId;
+  final String? testType;
   final TestResultModel? result;
   final int? totalExamMarks;
   final double? negativeMark;
@@ -22,6 +23,7 @@ class ResultSummaryScreen extends StatefulWidget {
     super.key,
     this.examId,
     this.resultId,
+    this.testType,
     this.result,
     this.totalExamMarks,
     this.negativeMark,
@@ -152,7 +154,18 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
           style: TextStyle(fontWeight: FontWeight.bold),
         ),
         centerTitle: true,
-        automaticallyImplyLeading: false, // Prevent physical back button
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back_rounded),
+          tooltip: 'Back',
+          onPressed: () {
+            if (Navigator.of(context).canPop()) {
+              Navigator.of(context).pop(true);
+            } else {
+              Navigator.of(context).popUntil((route) => route.isFirst);
+            }
+          },
+        ),
       ),
       body: Consumer<StudentResultProvider>(
         builder: (context, provider, child) {
@@ -224,17 +237,26 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
           // Fallback to widget.result if API results list is empty
           if (activeResult == null && widget.result != null) {
             final fallback = widget.result!;
+            final String fallbackType =
+                widget.testType ?? fallback.testType ?? 'grand_mock';
+            final bool isFallbackCourse = fallbackType.toLowerCase().contains('course');
+
             activeResult = StudentResult(
               id: fallback.resultId ?? '',
               studentId: '',
               exam: ExamResultInfo(
                 id: fallback.examId ?? '',
-                title: fallback.examTitle ?? 'Grand Mock Test Result',
+                title: fallback.examTitle ??
+                    (isFallbackCourse
+                        ? 'Course Test Result'
+                        : 'Grand Mock Test Result'),
+                testType: fallbackType,
                 marksPerQuestion: 0,
                 negativeMark: fallback.negativeMark,
                 durationMinutes: 0,
                 totalQuestions: fallback.totalAttempted,
               ),
+              testType: fallbackType,
               score: fallback.score.toDouble(),
               totalMarks: widget.totalExamMarks ?? fallback.totalMarks,
               totalAttempted: fallback.totalAttempted,
@@ -286,9 +308,16 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
           // ------------------------------------------------------------------
           // 5. SUCCESS STATE WITH DYNAMIC DATA & RECALCULATED MATH
           // ------------------------------------------------------------------
+          final bool isCourse = (widget.testType ??
+                  activeResult.testType ??
+                  activeResult.exam.testType ??
+                  '')
+              .toLowerCase()
+              .contains('course');
+
           final String examTitle = activeResult.exam.title.isNotEmpty
               ? activeResult.exam.title
-              : 'Grand Mock Test Result';
+              : (isCourse ? 'Course Test Result' : 'Grand Mock Test Result');
 
           final bool isCompleted =
               activeResult.status.toLowerCase() == 'completed' ||
@@ -374,7 +403,36 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                         size: 32,
                       ),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 16),
+
+                    // Test Type Tag
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: isCourse
+                            ? const Color(0xFFEFF6FF)
+                            : colorScheme.primaryContainer.withValues(alpha: 0.4),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: isCourse
+                              ? const Color(0xFFBFDBFE)
+                              : colorScheme.primary.withValues(alpha: 0.3),
+                          width: 1,
+                        ),
+                      ),
+                      child: Text(
+                        isCourse ? 'COURSE TEST RESULT' : 'GRAND MOCK RESULT',
+                        style: TextStyle(
+                          color: isCourse
+                              ? const Color(0xFF1D4ED8)
+                              : colorScheme.primary,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 11,
+                          letterSpacing: 0.6,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
 
                     // Dynamic Exam Title
                     Text(
@@ -756,8 +814,11 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                       height: 48,
                       child: FilledButton.icon(
                         onPressed: () {
-                          // Pop all routes until the main dashboard is reached
-                          Navigator.of(context).popUntil((route) => route.isFirst);
+                          if (Navigator.of(context).canPop()) {
+                            Navigator.of(context).pop(true);
+                          } else {
+                            Navigator.of(context).popUntil((route) => route.isFirst);
+                          }
                         },
                         icon: const Icon(Icons.home_rounded, size: 20),
                         label: const Text('Back to Dashboard'),

@@ -38,14 +38,20 @@ class StudentExamService {
     return prefs.getString('auth_token');
   }
 
-  /// Fetches all available Grand Mock exams for the authenticated student.
+  /// Fetches available exams for the authenticated student, optionally filtered by [testType].
   ///
-  /// GET `/api/student/exams`
+  /// GET `/api/student/exams` (or `/api/student/exams?testType=grand_mock|course_test`)
   /// Includes `Authorization: Bearer <token>` header.
   /// Throws an [Exception] if token is missing/empty or if the HTTP response
   /// indicates an error.
-  Future<List<StudentExamModel>> getAvailableExams({String? token}) async {
-    final Uri url = Uri.parse(ApiConstants.studentExams);
+  Future<List<StudentExamModel>> getAvailableExams({
+    String? token,
+    String? testType,
+  }) async {
+    Uri url = Uri.parse(ApiConstants.studentExams);
+    if (testType != null && testType.trim().isNotEmpty) {
+      url = url.replace(queryParameters: {'testType': testType.trim()});
+    }
     debugPrint('StudentExamService.getAvailableExams → GET $url');
 
     final String? authToken = token ?? await _getAuthToken();
@@ -102,6 +108,7 @@ class StudentExamService {
   }
 
   /// Initiates an active exam session and fetches sanitized questions for [examId].
+  /// Optionally attaches [testType] context to the active exam session model.
   ///
   /// GET `/api/student/exams/:id/start`
   /// Includes `Authorization: Bearer <token>` header.
@@ -111,7 +118,7 @@ class StudentExamService {
   ///   • `{ success, data: { exam: { _id, title, questions, ... } } }` — nested exam key
   ///
   /// Throws an [Exception] if session token is missing or API returns an error status.
-  Future<ActiveExamModel> startExam(String examId) async {
+  Future<ActiveExamModel> startExam(String examId, {String? testType}) async {
     final String baseUrl = ApiConstants.studentExams;
     final Uri url = Uri.parse('$baseUrl/$examId/start');
     debugPrint('StudentExamService.startExam → GET $url');
@@ -147,25 +154,47 @@ class StudentExamService {
       if (response.statusCode == 200) {
         final dynamic rawData = responseData['data'];
 
+        ActiveExamModel? parsedExam;
+
         // Shape 1: data is a Map containing the exam directly
         if (rawData is Map<String, dynamic>) {
           // Shape 1a: { data: { exam: {...} } } — nested under "exam" key
           if (rawData.containsKey('exam') &&
               rawData['exam'] is Map<String, dynamic>) {
             debugPrint('startExam: parsing nested data.exam shape');
-            return ActiveExamModel.fromJson(
+            parsedExam = ActiveExamModel.fromJson(
                 rawData['exam'] as Map<String, dynamic>);
+          } else {
+            // Shape 1b: { data: { _id, title, questions, ... } } — flat
+            debugPrint('startExam: parsing flat data shape');
+            parsedExam = ActiveExamModel.fromJson(rawData);
           }
-          // Shape 1b: { data: { _id, title, questions, ... } } — flat
-          debugPrint('startExam: parsing flat data shape');
-          return ActiveExamModel.fromJson(rawData);
         }
 
         // Shape 2: No data wrapper — root object IS the exam
-        if (responseData.containsKey('_id') ||
-            responseData.containsKey('title')) {
+        if (parsedExam == null &&
+            (responseData.containsKey('_id') || responseData.containsKey('title'))) {
           debugPrint('startExam: parsing root-level exam shape');
-          return ActiveExamModel.fromJson(responseData);
+          parsedExam = ActiveExamModel.fromJson(responseData);
+        }
+
+        if (parsedExam != null) {
+          // Ensure testType is retained if provided by caller or missing in backend response
+          if ((parsedExam.testType == null || parsedExam.testType!.isEmpty) &&
+              testType != null &&
+              testType.isNotEmpty) {
+            parsedExam = ActiveExamModel(
+              id: parsedExam.id,
+              title: parsedExam.title,
+              testType: testType,
+              marksPerQuestion: parsedExam.marksPerQuestion,
+              negativeMark: parsedExam.negativeMark,
+              durationMinutes: parsedExam.durationMinutes,
+              totalQuestions: parsedExam.totalQuestions,
+              questions: parsedExam.questions,
+            );
+          }
+          return parsedExam;
         }
 
         final String errorMessage = responseData['message'] as String? ??
@@ -184,14 +213,16 @@ class StudentExamService {
   }
 
   /// Submits the student's answered questions for [examId] to backend.
+  /// Passes along [testType] context to the backend payload and evaluation result.
   ///
   /// POST `/api/student/exams/:id/submit`
-  /// Payload format: `{ "answers": [ { "questionId": "...", "selectedOption": "A" } ] }`
+  /// Payload format: `{ "answers": [ { "questionId": "...", "selectedOption": "A" } ], "testType": "..." }`
   /// Returns parsed [TestResultModel] on 200/201 success response.
   Future<TestResultModel> submitExam(
     String examId,
-    Map<String, String> selectedAnswers,
-  ) async {
+    Map<String, String> selectedAnswers, {
+    String? testType,
+  }) async {
     final Uri url = Uri.parse('${ApiConstants.studentExams}/$examId/submit');
     debugPrint('StudentExamService.submitExam → POST $url');
 
@@ -217,6 +248,7 @@ class StudentExamService {
 
     final Map<String, dynamic> body = {
       'answers': formattedAnswers,
+      if (testType != null && testType.isNotEmpty) 'testType': testType,
     };
 
     try {
@@ -244,7 +276,28 @@ class StudentExamService {
       if (response.statusCode == 200 || response.statusCode == 201) {
         final dynamic data = responseData['data'] ?? responseData;
         if (data is Map<String, dynamic>) {
-          return TestResultModel.fromJson(data);
+          final result = TestResultModel.fromJson(data);
+          if ((result.testType == null || result.testType!.isEmpty) &&
+              testType != null &&
+              testType.isNotEmpty) {
+            return TestResultModel(
+              resultId: result.resultId,
+              examId: result.examId,
+              examTitle: result.examTitle,
+              testType: testType,
+              score: result.score,
+              totalMarks: result.totalMarks,
+              totalAttempted: result.totalAttempted,
+              totalCorrect: result.totalCorrect,
+              totalWrong: result.totalWrong,
+              status: result.status,
+              percentage: result.percentage,
+              negativeMark: result.negativeMark,
+              penalty: result.penalty,
+              answers: result.answers,
+            );
+          }
+          return result;
         } else {
           throw Exception('Invalid submission response format from backend.');
         }

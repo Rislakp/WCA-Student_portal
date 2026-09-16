@@ -50,7 +50,15 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
 
   Future<void> _initPlayer() async {
     try {
-      final uri = Uri.parse(widget.videoUrl);
+      final resolved = DocumentViewerUtils.resolveUrl(widget.videoUrl);
+      if (resolved.isEmpty) {
+        throw Exception('Video link is missing or empty.');
+      }
+      if (!resolved.startsWith('https://') && !resolved.startsWith('http://')) {
+        throw Exception('Invalid media URL: Expected an absolute cloud URL (https://...).');
+      }
+
+      final uri = Uri.parse(resolved);
       _controller = VideoPlayerController.networkUrl(uri);
       await _controller!.initialize();
       if (mounted) {
@@ -65,7 +73,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
       if (mounted) {
         setState(() {
           _hasError = true;
-          _errorMessage = e.toString();
+          _errorMessage = e.toString().replaceAll('Exception: ', '').trim();
         });
       }
     }
@@ -136,12 +144,31 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
                   IconButton(
                     icon: const Icon(Icons.open_in_new_rounded,
                         color: Colors.white70, size: 20),
-                    tooltip: 'Open in new tab',
+                    tooltip: 'Open in Browser',
                     onPressed: () {
-                      launchUrl(
-                        Uri.parse(widget.videoUrl),
-                        mode: LaunchMode.externalApplication,
-                      );
+                      final resolved = DocumentViewerUtils.resolveUrl(widget.videoUrl);
+                      if (resolved.isNotEmpty) {
+                        launchUrl(
+                          Uri.parse(resolved),
+                          mode: LaunchMode.externalApplication,
+                          webOnlyWindowName: '_blank',
+                        );
+                      }
+                    },
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.download_rounded,
+                        color: Colors.white70, size: 20),
+                    tooltip: 'Download Video',
+                    onPressed: () {
+                      final resolved = DocumentViewerUtils.resolveUrl(widget.videoUrl);
+                      if (resolved.isNotEmpty) {
+                        launchUrl(
+                          Uri.parse(resolved),
+                          mode: LaunchMode.externalApplication,
+                          webOnlyWindowName: '_blank',
+                        );
+                      }
                     },
                   ),
                   IconButton(
@@ -202,6 +229,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
   }
 
   Widget _buildErrorView() {
+    final resolved = DocumentViewerUtils.resolveUrl(widget.videoUrl);
+
     return Padding(
       padding: const EdgeInsets.all(24.0),
       child: Column(
@@ -222,7 +251,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
           Text(
             _errorMessage.isNotEmpty
                 ? _errorMessage
-                : 'The media format or browser security policy prevented direct playback.',
+                : 'The media format, server file path, or browser security policy prevented direct playback.',
             style: GoogleFonts.inter(
               color: Colors.white60,
               fontSize: 12,
@@ -230,23 +259,54 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 18),
-          ElevatedButton.icon(
-            onPressed: () {
-              launchUrl(
-                Uri.parse(widget.videoUrl),
-                mode: LaunchMode.externalApplication,
-              );
-            },
-            icon: const Icon(Icons.open_in_browser_rounded, size: 18),
-            label: const Text('Open in External Player'),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.primary,
-              foregroundColor: AppColors.textOnPrimary,
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            alignment: WrapAlignment.center,
+            children: [
+              ElevatedButton.icon(
+                onPressed: () {
+                  if (resolved.isNotEmpty) {
+                    launchUrl(
+                      Uri.parse(resolved),
+                      mode: LaunchMode.externalApplication,
+                      webOnlyWindowName: '_blank',
+                    );
+                  }
+                },
+                icon: const Icon(Icons.open_in_browser_rounded, size: 18),
+                label: const Text('Open in Browser'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: AppColors.textOnPrimary,
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
               ),
-            ),
+              OutlinedButton.icon(
+                onPressed: () {
+                  if (resolved.isNotEmpty) {
+                    launchUrl(
+                      Uri.parse(resolved),
+                      mode: LaunchMode.externalApplication,
+                      webOnlyWindowName: '_blank',
+                    );
+                  }
+                },
+                icon: const Icon(Icons.download_rounded, size: 18),
+                label: const Text('Download Video'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: const BorderSide(color: Colors.white38),
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),

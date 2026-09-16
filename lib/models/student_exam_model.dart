@@ -11,6 +11,7 @@ class StudentExamModel {
   final int totalMarks;
   final DateTime? lastAttemptedAt;
   final String? resultId;
+  final String? testType;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -26,6 +27,7 @@ class StudentExamModel {
     required this.totalMarks,
     this.lastAttemptedAt,
     this.resultId,
+    this.testType,
     this.createdAt,
     this.updatedAt,
   });
@@ -42,6 +44,18 @@ class StudentExamModel {
 
   /// Alias for [isAttempted].
   bool get isCompleted => isAttempted;
+
+  /// Helper to check if this exam is a course-specific test.
+  bool get isCourseTest {
+    final type = (testType ?? '').toLowerCase().trim();
+    return type == 'course_test' || type == 'course' || type.contains('course');
+  }
+
+  /// Helper to check if this exam is a grand mock test.
+  bool get isGrandMock => !isCourseTest;
+
+  /// User-friendly display label for the test type.
+  String get displayTestType => isCourseTest ? 'Course Test' : 'Grand Mock';
 
   /// Factory constructor to parse a [StudentExamModel] from JSON map.
   factory StudentExamModel.fromJson(Map<String, dynamic> json) {
@@ -68,6 +82,7 @@ class StudentExamModel {
           ? DateTime.tryParse(json['lastAttemptedAt'].toString())
           : null,
       resultId: json['resultId'] as String?,
+      testType: json['testType'] as String? ?? json['type'] as String?,
       createdAt: json['createdAt'] != null
           ? DateTime.tryParse(json['createdAt'].toString())
           : null,
@@ -89,6 +104,7 @@ class StudentExamModel {
       'status': status,
       'previousScore': previousScore,
       'totalMarks': totalMarks,
+      if (testType != null) 'testType': testType,
       if (lastAttemptedAt != null)
         'lastAttemptedAt': lastAttemptedAt!.toIso8601String(),
       if (resultId != null) 'resultId': resultId,
@@ -99,6 +115,6 @@ class StudentExamModel {
 
   @override
   String toString() {
-    return 'StudentExamModel(id: $id, title: $title, status: $status, previousScore: $previousScore, totalMarks: $totalMarks, negativeMark: $negativeMark)';
+    return 'StudentExamModel(id: $id, title: $title, testType: $testType, status: $status, previousScore: $previousScore, totalMarks: $totalMarks, negativeMark: $negativeMark)';
   }
 }
