@@ -330,7 +330,7 @@ class _SignInModalCardState extends State<SignInModalCard> {
         ),
         const SizedBox(height: 6),
         DropdownButtonFormField<String>(
-          value: items.contains(value) ? value : null,
+          initialValue: items.contains(value) ? value : null,
           isExpanded: true,
           icon: const Icon(
             Icons.keyboard_arrow_down_rounded,

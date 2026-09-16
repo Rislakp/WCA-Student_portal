@@ -67,6 +67,9 @@ dev_dependencies:
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
 
+dependency_overrides:
+  objective_c: 0.1.0 # Bypasses version 9.4.1 that triggers native hooks
+
 # The following section is specific to Flutter packages.
 flutter:
 
