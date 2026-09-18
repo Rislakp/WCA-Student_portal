@@ -249,36 +249,10 @@ class _CourseCardState extends State<CourseCard> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    const Divider(height: 1, color: AppColors.divider),
-                    const SizedBox(height: 6),
-
-                    // Conditional Action Area: Show either "View" OR "Enroll", never both
-                    if (isEnrolled)
-                      SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton(
-                          onPressed: () =>
-                              CourseDetailScreen.navigate(context, course),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.primaryLight,
-                            foregroundColor: AppColors.primary,
-                            elevation: 0,
-                            side: const BorderSide(
-                                color: AppColors.primaryBorder),
-                            padding: const EdgeInsets.symmetric(vertical: 9),
-                            textStyle: AppTextStyles.caption.copyWith(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 12,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                          ),
-                          child: const Text('View'),
-                        ),
-                      )
-                    else
+                    if (!isEnrolled) ...[
+                      const SizedBox(height: 8),
+                      const Divider(height: 1, color: AppColors.divider),
+                      const SizedBox(height: 6),
                       SizedBox(
                         width: double.infinity,
                         child: ElevatedButton.icon(
@@ -301,6 +275,7 @@ class _CourseCardState extends State<CourseCard> {
                           ),
                         ),
                       ),
+                    ],
                   ],
                 ),
               ),

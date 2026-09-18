@@ -32,10 +32,11 @@ class AppColors {
   static const Color navy = Color(0xFF17222F);
 
   // ---------------------------------------------------------------------------
-  // Backgrounds & Surfaces (Clean White)
+  // Backgrounds & Surfaces (WCA Cream / Off-White)
   // ---------------------------------------------------------------------------
-  static const Color background = Color(0xFFFFFFFF); // Clean white background
-  static const Color surface = Color(0xFFFFFFFF); // Clean white card surface
+  /// Clean white background used across the portal screens.
+  static const Color background = Color(0xFFFFFFFF);
+  static const Color surface = Color(0xFFFFFFFF); // White cards
   static const Color cardBackground = Color(0xFFFFFFFF);
   static const Color drawerBackground = Color(0xFFFFFFFF);
   static const Color scaffoldBg = Color(0xFFFFFFFF);
@@ -88,6 +89,18 @@ class AppColors {
   static const Color adminBlueHover = accentHover;
   static const Color adminBlueLight = accentLight;
   static const Color adminBlueBorder = accentBorder;
+
+  // ---------------------------------------------------------------------------
+  // WCA Brand Colour Aliases (matches Login Screen palette)
+  // ---------------------------------------------------------------------------
+  /// Deep maroon / burgundy – used on the Login button and primary CTAs.
+  static const Color wcaMaroon = Color(0xFF800020);
+  /// Warm gold – used on accents, Forgot Password link, sub-labels.
+  static const Color wcaGold = Color(0xFFC89422);
+  /// Deep navy – used on headings and primary text.
+  static const Color wcaNavy = Color(0xFF162236);
+  /// Warm cream – the portal's page background colour.
+  static const Color wcaCream = Color(0xFFFAF7F2);
 
   // Legacy aliases redirected to primary Gold / Accent
   static const Color primaryGreen = primary;

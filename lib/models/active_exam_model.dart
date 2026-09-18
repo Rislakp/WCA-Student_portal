@@ -1,16 +1,45 @@
+import 'package:flutter/foundation.dart';
+
 /// Helper function to parse and canonicalize options map/list/flat fields to standard uppercase keys ('A', 'B', 'C', 'D').
-Map<String, String> parseCanonicalOptions(dynamic rawOptions, Map<String, dynamic> json) {
+Map<String, String> parseCanonicalOptions(
+    dynamic rawOptions, Map<String, dynamic> json) {
   final Map<String, String> temp = {};
   const standardKeys = ['A', 'B', 'C', 'D'];
 
   String normalizeKey(dynamic k, int index) {
-    if (k == null) return index < standardKeys.length ? standardKeys[index] : 'A';
+    if (k == null) {
+      return index < standardKeys.length ? standardKeys[index] : 'A';
+    }
     final str = k.toString().trim().toUpperCase();
 
-    if (str == 'A' || str == 'OPTIONA' || str == 'OPTION_A' || str == 'OPTA' || str == 'OPT_A') return 'A';
-    if (str == 'B' || str == 'OPTIONB' || str == 'OPTION_B' || str == 'OPTB' || str == 'OPT_B') return 'B';
-    if (str == 'C' || str == 'OPTIONC' || str == 'OPTION_C' || str == 'OPTC' || str == 'OPT_C') return 'C';
-    if (str == 'D' || str == 'OPTIOND' || str == 'OPTION_D' || str == 'OPTD' || str == 'OPT_D') return 'D';
+    if (str == 'A' ||
+        str == 'OPTIONA' ||
+        str == 'OPTION_A' ||
+        str == 'OPTA' ||
+        str == 'OPT_A') {
+      return 'A';
+    }
+    if (str == 'B' ||
+        str == 'OPTIONB' ||
+        str == 'OPTION_B' ||
+        str == 'OPTB' ||
+        str == 'OPT_B') {
+      return 'B';
+    }
+    if (str == 'C' ||
+        str == 'OPTIONC' ||
+        str == 'OPTION_C' ||
+        str == 'OPTC' ||
+        str == 'OPT_C') {
+      return 'C';
+    }
+    if (str == 'D' ||
+        str == 'OPTIOND' ||
+        str == 'OPTION_D' ||
+        str == 'OPTD' ||
+        str == 'OPT_D') {
+      return 'D';
+    }
 
     final numVal = int.tryParse(str);
     if (numVal != null) {
@@ -79,6 +108,9 @@ Map<String, String> parseCanonicalOptions(dynamic rawOptions, Map<String, dynami
 class SanitizedQuestionModel {
   final String id;
   final String questionText;
+  final String? passage;
+  final String? imageUrl;
+  final dynamic tableData;
   final Map<String, String> options;
   final String? correctAnswer;
   final String? explanation;
@@ -86,6 +118,9 @@ class SanitizedQuestionModel {
   const SanitizedQuestionModel({
     required this.id,
     required this.questionText,
+    this.passage,
+    this.imageUrl,
+    this.tableData,
     required this.options,
     this.correctAnswer,
     this.explanation,
@@ -93,12 +128,30 @@ class SanitizedQuestionModel {
 
   /// Factory constructor to parse a [SanitizedQuestionModel] from JSON.
   factory SanitizedQuestionModel.fromJson(Map<String, dynamic> json) {
-    final Map<String, String> parsedOptions = parseCanonicalOptions(json['options'], json);
+    final Map<String, String> parsedOptions =
+        parseCanonicalOptions(json['options'], json);
 
     final String parsedId = json['_id'] as String? ??
         json['id'] as String? ??
         json['questionId'] as String? ??
         '';
+
+    final rawImageUrl = json['imageUrl'] ?? json['image_url'] ?? json['image'];
+    final String? imageUrl = (rawImageUrl != null && rawImageUrl.toString().trim().isNotEmpty)
+        ? rawImageUrl.toString().trim()
+        : null;
+
+    final rawPassage = json['passage'] ?? json['passageText'] ?? json['passage_text'];
+    final String? passage = (rawPassage != null && rawPassage.toString().trim().isNotEmpty)
+        ? rawPassage.toString().trim()
+        : null;
+
+    final dynamic tableData = json['tableData'] ?? json['table_data'];
+
+    // Temporary debug logging
+    debugPrint('\n[QUESTION IMAGE]');
+    debugPrint('questionId: $parsedId');
+    debugPrint('imageUrl: ${imageUrl ?? "(none)"}');
 
     String? correct;
     final rawCorrect = json['correctAnswer'] ??
@@ -135,13 +188,18 @@ class SanitizedQuestionModel {
         json['rationale'] ??
         json['solution'] ??
         json['description'];
-    final String? explanation = (rawExpl != null && rawExpl.toString().trim().isNotEmpty)
-        ? rawExpl.toString().trim()
-        : null;
+    final String? explanation =
+        (rawExpl != null && rawExpl.toString().trim().isNotEmpty)
+            ? rawExpl.toString().trim()
+            : null;
 
     return SanitizedQuestionModel(
       id: parsedId,
-      questionText: json['questionText'] as String? ?? json['question'] as String? ?? '',
+      questionText:
+          json['questionText'] as String? ?? json['question'] as String? ?? '',
+      passage: passage,
+      imageUrl: imageUrl,
+      tableData: tableData,
       options: parsedOptions,
       correctAnswer: correct,
       explanation: explanation,
@@ -153,6 +211,9 @@ class SanitizedQuestionModel {
     return {
       '_id': id,
       'questionText': questionText,
+      if (passage != null) 'passage': passage,
+      if (imageUrl != null) 'imageUrl': imageUrl,
+      if (tableData != null) 'tableData': tableData,
       'options': options,
       if (correctAnswer != null) 'correctAnswer': correctAnswer,
       if (explanation != null) 'explanation': explanation,
@@ -161,7 +222,7 @@ class SanitizedQuestionModel {
 
   @override
   String toString() {
-    return 'SanitizedQuestionModel(id: $id, questionText: $questionText, optionsCount: ${options.length})';
+    return 'SanitizedQuestionModel(id: $id, questionText: $questionText, imageUrl: $imageUrl, optionsCount: ${options.length})';
   }
 }
 
@@ -170,6 +231,9 @@ class ActiveExamModel {
   final String id;
   final String title;
   final String? testType;
+  final String? courseId;
+  final String? moduleId;
+  final String? moduleName;
   final double marksPerQuestion;
   final double negativeMark;
   final int durationMinutes;
@@ -180,6 +244,9 @@ class ActiveExamModel {
     required this.id,
     required this.title,
     this.testType,
+    this.courseId,
+    this.moduleId,
+    this.moduleName,
     required this.marksPerQuestion,
     this.negativeMark = 0.0,
     required this.durationMinutes,
@@ -201,19 +268,24 @@ class ActiveExamModel {
 
   /// Factory constructor to parse an [ActiveExamModel] from JSON.
   factory ActiveExamModel.fromJson(Map<String, dynamic> json) {
-    final List<dynamic> questionList = json['questions'] as List<dynamic>? ?? [];
+    final List<dynamic> questionList =
+        json['questions'] as List<dynamic>? ?? [];
 
     return ActiveExamModel(
       id: json['_id'] as String? ?? json['id'] as String? ?? '',
       title: json['title'] as String? ?? '',
       testType: json['testType'] as String? ?? json['type'] as String?,
+      courseId: (json['courseId'] ?? json['course_id'])?.toString(),
+      moduleId: (json['moduleId'] ?? json['module_id'])?.toString(),
+      moduleName: (json['moduleName'] ?? json['module_name'])?.toString(),
       marksPerQuestion: (json['marksPerQuestion'] as num?)?.toDouble() ?? 0.0,
       negativeMark: (json['negativeMark'] as num?)?.toDouble() ??
           (json['negativeMarks'] as num?)?.toDouble() ??
           (json['negativeMarksPerQuestion'] as num?)?.toDouble() ??
           0.0,
       durationMinutes: (json['durationMinutes'] as num?)?.toInt() ?? 0,
-      totalQuestions: (json['totalQuestions'] as num?)?.toInt() ?? questionList.length,
+      totalQuestions:
+          (json['totalQuestions'] as num?)?.toInt() ?? questionList.length,
       questions: questionList
           .map((item) =>
               SanitizedQuestionModel.fromJson(item as Map<String, dynamic>))
@@ -227,6 +299,9 @@ class ActiveExamModel {
       '_id': id,
       'title': title,
       if (testType != null) 'testType': testType,
+      if (courseId != null) 'courseId': courseId,
+      if (moduleId != null) 'moduleId': moduleId,
+      if (moduleName != null) 'moduleName': moduleName,
       'marksPerQuestion': marksPerQuestion,
       'negativeMark': negativeMark,
       'durationMinutes': durationMinutes,

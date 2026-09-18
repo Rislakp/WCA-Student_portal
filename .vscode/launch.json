@@ -1,0 +1,22 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Flutter Web (WebGL 1 Fallback)",
+      "request": "launch",
+      "type": "dart",
+      "args": [
+        "--web-browser-flag=--disable-webgl2"
+      ]
+    },
+    {
+      "name": "Flutter Web (HTML Renderer)",
+      "request": "launch",
+      "type": "dart",
+      "args": [
+        "--web-renderer",
+        "html"
+      ]
+    }
+  ]
+}

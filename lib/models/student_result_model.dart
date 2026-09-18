@@ -70,9 +70,13 @@ class StudentResult {
     // Handle exam field (can be populated Map or plain string ID)
     ExamResultInfo examInfo;
     if (json['examId'] is Map<String, dynamic>) {
-      examInfo = ExamResultInfo.fromJson(json['examId'] as Map<String, dynamic>);
+      examInfo = ExamResultInfo.fromJson(
+        _withRelationshipFields(json['examId'] as Map<String, dynamic>, json),
+      );
     } else if (json['exam'] is Map<String, dynamic>) {
-      examInfo = ExamResultInfo.fromJson(json['exam'] as Map<String, dynamic>);
+      examInfo = ExamResultInfo.fromJson(
+        _withRelationshipFields(json['exam'] as Map<String, dynamic>, json),
+      );
     } else if (json['examId'] != null) {
       examInfo = ExamResultInfo(
         id: json['examId'].toString(),
@@ -127,12 +131,14 @@ class StudentResult {
           String extractedQId = '';
           final rawQId = item['questionId'] ?? item['_id'] ?? item['id'];
           if (rawQId is Map) {
-            extractedQId = rawQId['_id']?.toString() ?? rawQId['id']?.toString() ?? '';
+            extractedQId =
+                rawQId['_id']?.toString() ?? rawQId['id']?.toString() ?? '';
           } else if (rawQId != null) {
             extractedQId = rawQId.toString();
           }
 
-          final matchedQ = examQuestionsMap[extractedQId] ?? examQuestionsMap['$i'];
+          final matchedQ =
+              examQuestionsMap[extractedQId] ?? examQuestionsMap['$i'];
 
           Map<String, dynamic> merged = Map<String, dynamic>.from(item);
           if (rawQId is Map<String, dynamic>) {
@@ -141,7 +147,9 @@ class StudentResult {
           }
 
           if (matchedQ != null) {
-            merged['questionText'] ??= matchedQ['questionText'] ?? matchedQ['question'] ?? matchedQ['title'];
+            merged['questionText'] ??= matchedQ['questionText'] ??
+                matchedQ['question'] ??
+                matchedQ['title'];
             merged['options'] ??= matchedQ['options'];
             merged['optionA'] ??= matchedQ['optionA'] ?? matchedQ['option_a'];
             merged['optionB'] ??= matchedQ['optionB'] ?? matchedQ['option_b'];
@@ -201,7 +209,8 @@ class StudentResult {
 
     if (parsedAnswers.isNotEmpty) {
       finalCorrect = parsedAnswers.where((a) => a.isCorrect).length;
-      finalAttempted = parsedAnswers.where((a) => a.selectedOption.trim().isNotEmpty).length;
+      finalAttempted =
+          parsedAnswers.where((a) => a.selectedOption.trim().isNotEmpty).length;
       finalWrong = finalAttempted - finalCorrect;
       if (finalWrong < 0) finalWrong = 0;
     }
@@ -228,9 +237,12 @@ class StudentResult {
       id: json['_id']?.toString() ?? json['id']?.toString() ?? '',
       studentId: json['studentId']?.toString() ?? '',
       exam: examInfo,
-      testType: json['testType']?.toString() ?? json['type']?.toString() ?? examInfo.testType,
+      testType: json['testType']?.toString() ??
+          json['type']?.toString() ??
+          examInfo.testType,
       score: finalScore,
-      totalMarks: rawTotalMarks > 0 ? rawTotalMarks : (totalQCount * marksPerQ).round(),
+      totalMarks:
+          rawTotalMarks > 0 ? rawTotalMarks : (totalQCount * marksPerQ).round(),
       totalAttempted: finalAttempted,
       totalCorrect: finalCorrect,
       totalWrong: finalWrong,
@@ -241,6 +253,28 @@ class StudentResult {
       createdAt: parsedCreatedAt,
       updatedAt: parsedUpdatedAt,
     );
+  }
+
+  static Map<String, dynamic> _withRelationshipFields(
+    Map<String, dynamic> exam,
+    Map<String, dynamic> result,
+  ) {
+    final merged = Map<String, dynamic>.from(exam);
+    for (final key in [
+      'courseId',
+      'course_id',
+      'courseName',
+      'courseTitle',
+      'moduleId',
+      'module_id',
+      'moduleName',
+      'module_name',
+    ]) {
+      if (!merged.containsKey(key) && result[key] != null) {
+        merged[key] = result[key];
+      }
+    }
+    return merged;
   }
 
   Map<String, dynamic> toJson() {
@@ -273,6 +307,10 @@ class ExamResultInfo {
   final double negativeMark;
   final int durationMinutes;
   final int totalQuestions;
+  final String? courseId;
+  final String? courseName;
+  final String? moduleId;
+  final String? moduleName;
   final List<Map<String, dynamic>> rawQuestions;
 
   const ExamResultInfo({
@@ -283,6 +321,10 @@ class ExamResultInfo {
     this.negativeMark = 0.0,
     required this.durationMinutes,
     required this.totalQuestions,
+    this.courseId,
+    this.courseName,
+    this.moduleId,
+    this.moduleName,
     this.rawQuestions = const [],
   });
 
@@ -327,6 +369,10 @@ class ExamResultInfo {
       negativeMark: negMark,
       durationMinutes: (json['durationMinutes'] as num?)?.toInt() ?? 0,
       totalQuestions: (json['totalQuestions'] as num?)?.toInt() ?? 0,
+      courseId: (json['courseId'] ?? json['course_id'])?.toString(),
+      courseName: (json['courseName'] ?? json['courseTitle'])?.toString(),
+      moduleId: (json['moduleId'] ?? json['module_id'])?.toString(),
+      moduleName: (json['moduleName'] ?? json['module_name'])?.toString(),
       rawQuestions: questionsList,
     );
   }
@@ -340,6 +386,10 @@ class ExamResultInfo {
       'negativeMark': negativeMark,
       'durationMinutes': durationMinutes,
       'totalQuestions': totalQuestions,
+      if (courseId != null) 'courseId': courseId,
+      if (courseName != null) 'courseName': courseName,
+      if (moduleId != null) 'moduleId': moduleId,
+      if (moduleName != null) 'moduleName': moduleName,
       if (rawQuestions.isNotEmpty) 'questions': rawQuestions,
     };
   }

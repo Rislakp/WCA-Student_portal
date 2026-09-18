@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:provider/provider.dart';
 import 'package:student_frontend/core/theme/app_colors.dart';
-import 'provider/course_provider.dart';
 import 'widgets/course_grid.dart';
 import 'widgets/courses_appbar.dart';
 
@@ -11,10 +9,10 @@ class CoursesScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ChangeNotifierProvider(
-      create: (_) => CourseProvider(),
-      child: const _CoursesScreenContent(),
-    );
+    // CourseProvider is provided globally by the root MultiProvider in student_app.dart.
+    // No local provider is created here to avoid a duplicate/shadowed instance that
+    // would cause ProviderNotFoundException for CategoryScreen on the dashboard.
+    return const _CoursesScreenContent();
   }
 }
 
@@ -28,7 +26,7 @@ class _CoursesScreenContent extends StatelessWidget {
     final bool isTablet = width >= 680 && width < 1024;
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
+      backgroundColor: Colors.white,
       appBar: const CoursesAppBar(),
       body: SingleChildScrollView(
         child: Align(

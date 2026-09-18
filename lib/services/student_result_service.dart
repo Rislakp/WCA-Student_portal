@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:student_frontend/core/constants/api_constants.dart';
 import 'package:student_frontend/models/student_result_model.dart';
+import 'package:student_frontend/services/auth_service.dart';
 
 /// Service responsible for fetching student exam results from backend API.
 class StudentResultService {
@@ -37,19 +38,32 @@ class StudentResultService {
     }
   }
 
-  /// Fetches all exam results for the authenticated student.
+  /// Fetches exam results for the authenticated student, optionally filtered by [testType].
   ///
-  /// - Method: `GET`
-  /// - URL: `https://api.whitecoat.academy/api/student/results`
-  /// - Headers: `Authorization: Bearer <token>`, `Content-Type: application/json`
-  Future<List<StudentResult>> getStudentResults() async {
+  /// Calls GET /api/student/results (or /api/student/results?testType=...)
+  /// and applies client-side courseId filtering.
+  Future<List<StudentResult>> getStudentResults({String? testType}) async {
+    final AuthService authService = AuthService();
+    final currentUser = await authService.getCurrentUser();
+    if (currentUser == null) {
+      throw Exception('Session expired. Please login again.');
+    }
+
+    final studentCourseId = currentUser.registeredCourseId;
+    if (studentCourseId == null || studentCourseId.trim().isEmpty) {
+      throw Exception('Your registered course could not be loaded.');
+    }
+
     final String? token = await _getToken();
 
     if (token == null || token.isEmpty) {
       throw Exception('Session expired. Please login again.');
     }
 
-    final Uri url = Uri.parse(ApiConstants.studentResults);
+    Uri url = Uri.parse(ApiConstants.studentResults);
+    if (testType != null && testType.trim().isNotEmpty) {
+      url = url.replace(queryParameters: {'testType': testType.trim()});
+    }
 
     final Map<String, String> headers = {
       'Authorization': 'Bearer $token',
@@ -80,8 +94,14 @@ class StudentResultService {
               .map((item) => StudentResult.fromJson(item))
               .toList();
 
+          final String normalizedCourseId = studentCourseId.trim().toLowerCase();
+          final filteredResults = results.where((r) {
+            final examCourseId = r.exam.courseId?.trim().toLowerCase() ?? '';
+            return examCourseId == normalizedCourseId;
+          }).toList();
+
           // Sort by createdAt descending (most recent first)
-          results.sort((a, b) {
+          filteredResults.sort((a, b) {
             final aCreated = a.createdAt;
             final bCreated = b.createdAt;
             if (aCreated == null && bCreated == null) return 0;
@@ -90,7 +110,7 @@ class StudentResultService {
             return bCreated.compareTo(aCreated);
           });
 
-          return results;
+          return filteredResults;
         } else {
           return [];
         }

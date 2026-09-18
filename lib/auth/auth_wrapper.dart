@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
-import 'package:student_frontend/auth/pending_approval_screen.dart';
-import 'package:student_frontend/models/auth_model.dart';
+import 'package:student_frontend/auth/student_portal_login_screen.dart';
 import 'package:student_frontend/pages/home/dashboard.dart';
 import 'package:student_frontend/services/auth_service.dart';
 import 'package:student_frontend/widgets/dashboard/appbar.dart';
 
-/// Route Guard & Wrapper Widget that checks student authentication and
-/// account approval status before granting access to the main dashboard.
+/// Route Guard & Wrapper Widget that checks student authentication before
+/// granting access to the main dashboard. Approval is enforced server-side.
 class AuthWrapper extends StatefulWidget {
-  const AuthWrapper({super.key});
+  final Widget? child;
+
+  const AuthWrapper({super.key, this.child});
 
   @override
   State<AuthWrapper> createState() => _AuthWrapperState();
@@ -18,7 +19,6 @@ class _AuthWrapperState extends State<AuthWrapper> {
   final AuthService _authService = AuthService();
   bool _isLoading = true;
   bool _isLoggedIn = false;
-  UserModel? _currentUser;
 
   @override
   void initState() {
@@ -38,24 +38,10 @@ class _AuthWrapperState extends State<AuthWrapper> {
   Future<void> _checkAuthState() async {
     try {
       final loggedIn = await _authService.isLoggedIn();
-      UserModel? user;
-
-      if (loggedIn) {
-        user = await _authService.getCurrentUser();
-        // Background update check if token exists
-        _authService.fetchUserProfile().then((refreshedUser) {
-          if (mounted && refreshedUser != null && refreshedUser.checkIsApproved != user?.checkIsApproved) {
-            setState(() {
-              _currentUser = refreshedUser;
-            });
-          }
-        }).catchError((_) {});
-      }
 
       if (mounted) {
         setState(() {
           _isLoggedIn = loggedIn;
-          _currentUser = user;
           _isLoading = false;
         });
       }
@@ -70,23 +56,24 @@ class _AuthWrapperState extends State<AuthWrapper> {
 
   @override
   Widget build(BuildContext context) {
+    // ── Loading ──────────────────────────────────────────────────────────
     if (_isLoading) {
       return const Scaffold(
-        backgroundColor: Color(0xFF0F172A),
+        backgroundColor: Color(0xFFF5F0E8),
         body: Center(
           child: CircularProgressIndicator(
-            color: Color(0xFFBD851E),
+            color: Color(0xFF800020),
           ),
         ),
       );
     }
 
-    // If user is logged in as a student but NOT approved -> restrict to Pending Landing Screen
-    if (_isLoggedIn && _currentUser != null && _currentUser!.isStudent && !_currentUser!.checkIsApproved) {
-      return const PendingApprovalScreen();
+    // ── Case 1 / 6: No valid session → show Login gate ───────────────────
+    if (!_isLoggedIn) {
+      return const StudentPortalLoginScreen();
     }
 
-    // Otherwise render normal main dashboard
-    return const StudentDashboardScreen();
+    // ── Case 2 / 5: Valid session → Destination or Dashboard ──────────────
+    return widget.child ?? const StudentDashboardScreen();
   }
 }

@@ -8,11 +8,11 @@ class PricingTablet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: const Color(0xFFFAF7F2),
       body: Row(
         children: [
           NavigationRail(
-            backgroundColor: Colors.white,
+            backgroundColor: const Color(0xFFFAF7F2),
             indicatorColor: AppColors.primaryLight,
             selectedIndex: 5, // Pricing index is 5
             onDestinationSelected: (index) {

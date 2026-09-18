@@ -10,6 +10,8 @@ class UserModel {
   final String? qualification;
   final String? dateOfBirth;
   final String? course;
+  final String? courseId;
+  final String? courseRef;
   final String? enrolledCourse;
   final List<dynamic> subscriptions;
 
@@ -25,17 +27,24 @@ class UserModel {
     this.qualification,
     this.dateOfBirth,
     this.course,
+    this.courseId,
+    this.courseRef,
     this.enrolledCourse,
     this.subscriptions = const [],
   });
 
-  bool get isAdmin => role.toLowerCase() == 'admin' || role.toLowerCase() == 'superadmin';
+  bool get isAdmin =>
+      role.toLowerCase() == 'admin' || role.toLowerCase() == 'superadmin';
   bool get isStudent => role.toLowerCase() == 'student';
   bool get checkIsApproved {
     final status = accountStatus.toLowerCase().trim();
     return isApproved || status == 'approved' || status == 'active' || isAdmin;
   }
-  bool get isPending => !checkIsApproved && (accountStatus.toLowerCase().trim() == 'pending' || accountStatus.trim().isEmpty);
+
+  bool get isPending =>
+      !checkIsApproved &&
+      (accountStatus.toLowerCase().trim() == 'pending' ||
+          accountStatus.trim().isEmpty);
   bool get isRejected => accountStatus.toLowerCase().trim() == 'rejected';
 
   /// Helper to derive student initials for the avatar badge (e.g. "Dr. Sarah" -> "DS", "Alex" -> "AL")
@@ -69,20 +78,57 @@ class UserModel {
     return 'Student';
   }
 
+  /// Single source of truth for the student's registered course ID
+  String? get registeredCourseId {
+    final ref = courseRef?.trim();
+    if (ref != null && ref.isNotEmpty) return ref.toLowerCase();
+    final id = courseId?.trim();
+    return id?.isNotEmpty == true ? id!.toLowerCase() : null;
+  }
+
+  /// Single source of truth for the student's registered course Name
+  String? get registeredCourseName {
+    final name = course ?? enrolledCourse;
+    return name?.trim().isNotEmpty == true ? name!.trim() : null;
+  }
+
   factory UserModel.fromJson(Map<String, dynamic> json) {
-    final String statusStr = (json['accountStatus'] ?? json['status'] ?? json['approvalStatus'] ?? '').toString().toLowerCase().trim();
-    final String roleStr = (json['role'] ?? 'student').toString().toLowerCase().trim();
+    final dynamic rawCourseRef = json['courseRef'] ?? json['course_ref'];
+    final dynamic nestedCourseRef = rawCourseRef is Map
+        ? (rawCourseRef['_id'] ?? rawCourseRef['id'])
+        : rawCourseRef;
+
+    final dynamic rawCourseId = json['courseId'] ??
+        json['course_id'] ??
+        json['enrolledCourseId'] ??
+        json['packageId'] ??
+        nestedCourseRef;
+    final dynamic nestedCourseId = rawCourseId is Map
+        ? (rawCourseId['_id'] ?? rawCourseId['id'] ?? rawCourseId['courseId'])
+        : rawCourseId;
+    final String statusStr = (json['accountStatus'] ??
+            json['status'] ??
+            json['approvalStatus'] ??
+            '')
+        .toString()
+        .toLowerCase()
+        .trim();
+    final String roleStr =
+        (json['role'] ?? 'student').toString().toLowerCase().trim();
     final bool isAdminUser = roleStr == 'admin' || roleStr == 'superadmin';
     final bool parsedApproved = json['isApproved'] == true ||
         json['approved'] == true ||
         statusStr == 'approved' ||
         statusStr == 'active' ||
         isAdminUser;
-    final String parsedStatus = statusStr.isNotEmpty ? statusStr : (parsedApproved ? 'approved' : 'pending');
+    final String parsedStatus = statusStr.isNotEmpty
+        ? statusStr
+        : (parsedApproved ? 'approved' : 'pending');
 
     return UserModel(
       id: (json['id'] ?? json['_id'] ?? '').toString(),
-      name: (json['name'] ?? json['username'] ?? json['displayName'] ?? '').toString(),
+      name: (json['name'] ?? json['username'] ?? json['displayName'] ?? '')
+          .toString(),
       email: (json['email'] ?? '').toString(),
       role: roleStr,
       isApproved: parsedApproved,
@@ -91,16 +137,56 @@ class UserModel {
       contactNumber: (json['contactNumber'] ?? json['phone'])?.toString(),
       qualification: json['qualification']?.toString(),
       dateOfBirth: (json['dateOfBirth'] ?? json['dob'])?.toString(),
-      course: (json['course'] ?? json['enrolledCourse'] ?? json['courseName'])?.toString(),
-      enrolledCourse: (json['enrolledCourse'] ?? json['course'])?.toString(),
-      subscriptions: json['subscriptions'] is List
-          ? List<dynamic>.from(json['subscriptions'])
-          : (json['enrolledCourses'] is List
-              ? List<dynamic>.from(json['enrolledCourses'])
-              : (json['enrolledCoursesList'] is List
-                  ? List<dynamic>.from(json['enrolledCoursesList'])
-                  : const [])),
+      course: (json['course'] ??
+              json['enrolledCourse'] ??
+              json['courseName'] ??
+              json['preferredCourse'] ??
+              json['purchasedCourse'] ??
+              json['package'])
+          ?.toString(),
+      courseId: nestedCourseId?.toString(),
+      courseRef: nestedCourseRef?.toString(),
+      enrolledCourse: (json['enrolledCourse'] ??
+              json['course'] ??
+              json['preferredCourse'] ??
+              json['purchasedCourse'] ??
+              json['package'])
+          ?.toString(),
+      subscriptions: _extractSubscriptionsList(json),
     );
+  }
+
+  static List<dynamic> _extractSubscriptionsList(Map<String, dynamic> json) {
+    for (final key in [
+      'subscriptions',
+      'enrolledCourses',
+      'enrolledCoursesList',
+      'purchasedCourses',
+      'subscribedCourses',
+      'courses',
+      'myCourses',
+      'my_courses',
+      'packages',
+      'purchasedPackages',
+    ]) {
+      final val = json[key];
+      if (val is List && val.isNotEmpty) {
+        return List<dynamic>.from(val);
+      }
+    }
+    for (final key in [
+      'subscription',
+      'package',
+      'plan',
+      'purchasedPackage',
+      'activeSubscription'
+    ]) {
+      final val = json[key];
+      if (val != null) {
+        return [val];
+      }
+    }
+    return const [];
   }
 
   Map<String, dynamic> toJson() {
@@ -116,6 +202,8 @@ class UserModel {
       if (qualification != null) 'qualification': qualification,
       if (dateOfBirth != null) 'dateOfBirth': dateOfBirth,
       if (course != null) 'course': course,
+      if (courseId != null) 'courseId': courseId,
+      if (courseRef != null) 'courseRef': courseRef,
       if (enrolledCourse != null) 'enrolledCourse': enrolledCourse,
       if (subscriptions.isNotEmpty) 'subscriptions': subscriptions,
     };

@@ -62,6 +62,12 @@ class AuthService {
       final bool isSuccessFlag =
           responseData['success'] == true || responseData['success'] == null;
 
+      debugPrint('==================================================');
+      debugPrint('[AUTH - DEBUG LOGIN RAW RESPONSE]');
+      debugPrint('Status Code: ${response.statusCode}');
+      debugPrint('Response Body: ${response.body}');
+      debugPrint('==================================================');
+
       if (isSuccessStatus && isSuccessFlag) {
         final String? token =
             responseData['token'] ?? responseData['data']?['token'];
@@ -111,34 +117,45 @@ class AuthService {
         if (userObj != null) {
           final Map<String, dynamic> uMap = userObj is Map
               ? Map<String, dynamic>.from(userObj)
-              : (userObj is String ? (jsonDecode(userObj) is Map ? Map<String, dynamic>.from(jsonDecode(userObj)) : {}) : {});
+              : (userObj is String
+                  ? (jsonDecode(userObj) is Map
+                      ? Map<String, dynamic>.from(jsonDecode(userObj))
+                      : {})
+                  : {});
           if (uMap.isNotEmpty) {
             userModel = UserModel.fromJson(uMap);
           }
         }
 
         final String rawRespStatus = (userModel?.accountStatus ??
-            responseData['accountStatus'] ??
-            responseData['status'] ??
-            responseData['approvalStatus'] ??
-            '').toString().toLowerCase().trim();
+                responseData['accountStatus'] ??
+                responseData['status'] ??
+                responseData['approvalStatus'] ??
+                '')
+            .toString()
+            .toLowerCase()
+            .trim();
 
         // Check if account status is Rejected -> Block login completely and clear tokens
         if (rawRespStatus == 'rejected' || userModel?.isRejected == true) {
           await logout();
-          throw Exception('Your account has been rejected by the admin. You cannot log in.');
+          throw Exception(
+              'Your account has been rejected by the admin. You cannot log in.');
         }
 
         final bool isApproved = userModel?.checkIsApproved ??
             responseData['isApproved'] == true ||
-            responseData['approved'] == true ||
-            rawRespStatus == 'approved' ||
-            rawRespStatus == 'active' ||
-            role == 'admin' ||
-            role == 'superadmin';
+                responseData['approved'] == true ||
+                rawRespStatus == 'approved' ||
+                rawRespStatus == 'active' ||
+                role == 'admin' ||
+                role == 'superadmin';
 
         final String accountStatus = userModel?.accountStatus ??
-            (responseData['accountStatus'] ?? responseData['status'] ?? (isApproved ? 'active' : 'pending')).toString();
+            (responseData['accountStatus'] ??
+                    responseData['status'] ??
+                    (isApproved ? 'active' : 'pending'))
+                .toString();
 
         // ========================================================
         // RECORD LOGIN TIMESTAMP
@@ -184,6 +201,16 @@ class AuthService {
           );
         }
 
+        debugPrint('==================================================');
+        debugPrint('[AUTH] Student ID: $studentId');
+        debugPrint(
+            '[AUTH] Student Course: ${userModel?.course ?? responseData['course']}');
+        debugPrint(
+            '[AUTH] Student Course ID: ${userModel?.courseId ?? responseData['courseId']}');
+        debugPrint(
+            '[AUTH] Registered Course ID (Parsed): ${userModel?.registeredCourseId}');
+        debugPrint('==================================================');
+
         debugPrint(
           'AuthService: Login successful for role "$role". Token: $token | Approved: $isApproved ($accountStatus)',
         );
@@ -215,14 +242,16 @@ class AuthService {
         } else if (response.statusCode == 401) {
           errorMessage = 'Invalid email or password';
         } else if (response.statusCode == 403) {
-          errorMessage = 'Your account has been rejected by the admin. You cannot log in.';
+          errorMessage =
+              'Your account has been rejected by the admin. You cannot log in.';
         } else {
           errorMessage =
               'Login failed (Status ${response.statusCode}). Please check your credentials.';
         }
 
         if (response.statusCode == 403 &&
-            (errorMessage.toLowerCase().contains('role') || errorMessage.toLowerCase().contains('student access'))) {
+            (errorMessage.toLowerCase().contains('role') ||
+                errorMessage.toLowerCase().contains('student access'))) {
           errorMessage = 'Access denied: Student access only.';
         }
 
@@ -303,7 +332,9 @@ class AuthService {
       'password': password,
       'dateOfBirth': dateOfBirth,
       'contactNumber': contactNumber,
-      'qualification': (qualification == 'Other' && customQualification != null && customQualification.isNotEmpty)
+      'qualification': (qualification == 'Other' &&
+              customQualification != null &&
+              customQualification.isNotEmpty)
           ? customQualification
           : qualification,
       if (customQualification != null && customQualification.isNotEmpty)
@@ -360,7 +391,11 @@ class AuthService {
         if (userObj != null) {
           final Map<String, dynamic> uMap = userObj is Map
               ? Map<String, dynamic>.from(userObj)
-              : (userObj is String ? (jsonDecode(userObj) is Map ? Map<String, dynamic>.from(jsonDecode(userObj)) : {}) : {});
+              : (userObj is String
+                  ? (jsonDecode(userObj) is Map
+                      ? Map<String, dynamic>.from(jsonDecode(userObj))
+                      : {})
+                  : {});
           if (uMap.isNotEmpty) {
             userModel = UserModel.fromJson(uMap);
           }
@@ -368,11 +403,14 @@ class AuthService {
 
         final bool isApproved = userModel?.checkIsApproved ??
             responseData['isApproved'] == true ||
-            responseData['approved'] == true ||
-            responseData['accountStatus'] == 'approved';
+                responseData['approved'] == true ||
+                responseData['accountStatus'] == 'approved';
 
         final String accountStatus = userModel?.accountStatus ??
-            (responseData['accountStatus'] ?? responseData['status'] ?? (isApproved ? 'approved' : 'pending')).toString();
+            (responseData['accountStatus'] ??
+                    responseData['status'] ??
+                    (isApproved ? 'approved' : 'pending'))
+                .toString();
 
         // Save token and user data locally (Hive & SharedPreferences)
         final Box authBox = await _getAuthBox();
@@ -453,15 +491,15 @@ class AuthService {
         (userData['dateOfBirth'] ?? userData['dob'])?.toString() ?? '';
     final String contactNumber =
         (userData['contactNumber'] ?? userData['phone'] ?? userData['contact'])
-            ?.toString() ??
-        '';
+                ?.toString() ??
+            '';
     final String qualification = userData['qualification']?.toString() ?? '';
     final String customQualification =
         userData['customQualification']?.toString() ?? '';
     final String preferredCourse =
         (userData['preferredCourse'] ?? userData['preferred_course'])
-            ?.toString() ??
-        '';
+                ?.toString() ??
+            '';
 
     final res = await registerStudent(
       name: name,
@@ -826,10 +864,13 @@ class AuthService {
 
       final String? token = await getToken();
       if (token != null && token.isNotEmpty) {
-        final String? email = authBox.get('userEmail') ?? prefs.getString('userEmail');
-        final String? role = authBox.get('role') ?? prefs.getString(_userRoleKey);
-        final String? studentId = authBox.get('studentId') ?? prefs.getString('studentId');
-        
+        final String? email =
+            authBox.get('userEmail') ?? prefs.getString('userEmail');
+        final String? role =
+            authBox.get('role') ?? prefs.getString(_userRoleKey);
+        final String? studentId =
+            authBox.get('studentId') ?? prefs.getString('studentId');
+
         String derivedName = 'Student';
         if (email != null && email.contains('@')) {
           derivedName = email.split('@').first;
@@ -926,8 +967,14 @@ class AuthService {
         }
 
         if (userData != null) {
-          final dynamic rawApproved = userData['isApproved'] ?? userData['approved'];
-          final String rawStatus = (userData['status'] ?? userData['accountStatus'] ?? userData['approvalStatus'] ?? '').toString().trim();
+          final dynamic rawApproved =
+              userData['isApproved'] ?? userData['approved'];
+          final String rawStatus = (userData['status'] ??
+                  userData['accountStatus'] ??
+                  userData['approvalStatus'] ??
+                  '')
+              .toString()
+              .trim();
           final String statusLower = rawStatus.toLowerCase();
 
           if (statusLower == 'rejected') {
@@ -941,12 +988,20 @@ class AuthService {
 
             if (isApprovedVal) {
               userData['isApproved'] = true;
-              userData['accountStatus'] = statusLower.isNotEmpty ? statusLower : 'approved';
-              userData['status'] = rawStatus.isNotEmpty ? rawStatus : 'Approved';
+              userData['accountStatus'] =
+                  statusLower.isNotEmpty ? statusLower : 'approved';
+              userData['status'] =
+                  rawStatus.isNotEmpty ? rawStatus : 'Approved';
             }
           }
 
           final user = UserModel.fromJson(userData);
+
+          debugPrint('[STUDENT COURSE]');
+          debugPrint('studentId: ${user.id}');
+          debugPrint('studentName: ${user.name}');
+          debugPrint('course: ${user.course}');
+          debugPrint('courseId: ${user.courseId}');
 
           // Update Local Storage (Hive & SharedPreferences)
           final Box authBox = await _getAuthBox();

@@ -1,8 +1,7 @@
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:student_frontend/auth/pending_approval_screen.dart';
-import 'package:student_frontend/auth/sign_up_screen.dart';
 import 'package:student_frontend/auth/widgets/custom_text_field.dart';
 import 'package:student_frontend/services/auth_service.dart';
 import 'package:student_frontend/pages/home/dashboard.dart';
@@ -16,11 +15,14 @@ class LoginScreen extends StatelessWidget {
 
   /// Displays the Login Modal Dialog with a darkened, semi-transparent backdrop.
   static Future<void> show(BuildContext context) {
+    // Capture the root navigator before entering the dialog, so post-login
+    // navigation goes through the MaterialApp navigator (inside MultiProvider).
+    final NavigatorState rootNav = Navigator.of(context, rootNavigator: true);
     return showDialog<void>(
       context: context,
       barrierColor: Colors.black54,
       barrierDismissible: true,
-      builder: (_) => const LoginDialog(),
+      builder: (dialogContext) => LoginDialog(rootNav: rootNav),
     );
   }
 
@@ -45,7 +47,12 @@ class LoginScreen extends StatelessWidget {
 
 /// Dialog wrapper for the Login Modal Card.
 class LoginDialog extends StatelessWidget {
-  const LoginDialog({super.key});
+  /// The root navigator captured before the dialog was shown.
+  /// Used to navigate post-login through MaterialApp's navigator,
+  /// which is inside MultiProvider (so all providers are available).
+  final NavigatorState rootNav;
+
+  const LoginDialog({super.key, required this.rootNav});
 
   @override
   Widget build(BuildContext context) {
@@ -64,7 +71,7 @@ class LoginDialog extends StatelessWidget {
           maxWidth: 500,
           maxHeight: mediaQuery.size.height * 0.92,
         ),
-        child: const LoginModalCard(),
+        child: LoginModalCard(rootNav: rootNav),
       ),
     );
   }
@@ -72,7 +79,12 @@ class LoginDialog extends StatelessWidget {
 
 /// Modal Card containing the Login UI form and in-place Password Reset section.
 class LoginModalCard extends StatefulWidget {
-  const LoginModalCard({super.key});
+  /// The root navigator captured before the dialog was shown.
+  /// Pass this down so post-login navigation goes through the
+  /// MaterialApp navigator (inside MultiProvider).
+  final NavigatorState? rootNav;
+
+  const LoginModalCard({super.key, this.rootNav});
 
   @override
   State<LoginModalCard> createState() => _LoginModalCardState();
@@ -138,7 +150,10 @@ class _LoginModalCardState extends State<LoginModalCard> {
 
       if (!mounted) return;
 
-      final String accountStatus = (res['accountStatus'] ?? res['status'] ?? '').toString().toLowerCase().trim();
+      final String accountStatus = (res['accountStatus'] ?? res['status'] ?? '')
+          .toString()
+          .toLowerCase()
+          .trim();
       final bool isRejected = accountStatus == 'rejected';
 
       if (isRejected) {
@@ -168,9 +183,15 @@ class _LoginModalCardState extends State<LoginModalCard> {
       // Trigger AppBar auth state refresh
       CustomAppBar.authNotifier.value++;
 
-      // Close modal on success and navigate
+      // Close modal on success and navigate.
+      // Use rootNav (captured before the dialog opened) so that the new route
+      // is pushed through the MaterialApp navigator, which IS inside
+      // MultiProvider. This prevents the ProviderNotFoundException for
+      // FacultyProvider (and all other providers) in post-login screens.
       Navigator.of(context).maybePop();
-      Navigator.of(context).pushReplacement(
+      final NavigatorState nav =
+          widget.rootNav ?? Navigator.of(context, rootNavigator: true);
+      nav.pushReplacement(
         MaterialPageRoute(
           builder: (_) => isApproved
               ? const StudentDashboardScreen()
@@ -192,10 +213,11 @@ class _LoginModalCardState extends State<LoginModalCard> {
       final String errorMessage =
           e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
 
-      final bool isRejectedError = errorMessage.toLowerCase().contains('reject') ||
-          errorMessage.toLowerCase().contains('403') ||
-          errorMessage.toLowerCase().contains('forbidden') ||
-          errorMessage.toLowerCase().contains('denied');
+      final bool isRejectedError =
+          errorMessage.toLowerCase().contains('reject') ||
+              errorMessage.toLowerCase().contains('403') ||
+              errorMessage.toLowerCase().contains('forbidden') ||
+              errorMessage.toLowerCase().contains('denied');
 
       if (isRejectedError) {
         _showRejectionDialog(
@@ -489,7 +511,7 @@ class _LoginModalCardState extends State<LoginModalCard> {
                       width: isSmallScreen ? 40 : 46,
                       height: isSmallScreen ? 40 : 46,
                       decoration: const BoxDecoration(
-                        color: Color(0xFF5F0515),
+                        color: Color(0xFF711322),
                         shape: BoxShape.circle,
                       ),
                       child: Icon(
@@ -509,13 +531,11 @@ class _LoginModalCardState extends State<LoginModalCard> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            _isResetPasswordMode
-                                ? 'Reset Password'
-                                : 'Sign in',
+                            _isResetPasswordMode ? 'Reset Password' : 'Sign in',
                             style: GoogleFonts.inter(
                               fontSize: isSmallScreen ? 22 : 24,
                               fontWeight: FontWeight.w700,
-                              color: const Color(0xFF0F172A),
+                              color: const Color(0xFF17222F),
                             ),
                           ),
                           const SizedBox(height: 2),
@@ -588,6 +608,9 @@ class _LoginModalCardState extends State<LoginModalCard> {
           keyboardType: TextInputType.emailAddress,
           isSmallScreen: isSmallScreen,
           borderRadius: 8.0,
+          labelColor: const Color(0xFF17222F),
+          textColor: const Color(0xFF17222F),
+          focusedBorderColor: const Color(0xFF711322),
           validator: (value) {
             if (value == null || value.trim().isEmpty) {
               return 'Please enter your email';
@@ -623,6 +646,9 @@ class _LoginModalCardState extends State<LoginModalCard> {
           },
           isSmallScreen: isSmallScreen,
           borderRadius: 8.0,
+          labelColor: const Color(0xFF17222F),
+          textColor: const Color(0xFF17222F),
+          focusedBorderColor: const Color(0xFF711322),
           validator: (value) {
             if (value == null || value.isEmpty) {
               return 'Please enter your password';
@@ -648,7 +674,7 @@ class _LoginModalCardState extends State<LoginModalCard> {
               style: GoogleFonts.inter(
                 fontSize: isSmallScreen ? 14 : 15,
                 fontWeight: FontWeight.w600,
-                color: const Color(0xFFBD851E),
+                color: const Color(0xFF711322),
               ),
             ),
           ),
@@ -665,7 +691,7 @@ class _LoginModalCardState extends State<LoginModalCard> {
           child: ElevatedButton(
             onPressed: _isLoading ? null : _handleSignIn,
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFBD851E),
+              backgroundColor: const Color(0xFF711322),
               foregroundColor: Colors.white,
               elevation: 0,
               shape: RoundedRectangleBorder(
@@ -692,42 +718,6 @@ class _LoginModalCardState extends State<LoginModalCard> {
                   ),
           ),
         ),
-
-        SizedBox(
-          height: isSmallScreen ? 16 : 20,
-        ),
-
-        // 5. Footer (Don't have an account? Sign up)
-        Center(
-          child: RichText(
-            textAlign: TextAlign.center,
-            text: TextSpan(
-              style: GoogleFonts.inter(
-                fontSize: isSmallScreen ? 14 : 15,
-                color: const Color(0xFF64748B),
-                height: 1.4,
-              ),
-              children: [
-                const TextSpan(
-                  text: "Don't have an account? ",
-                ),
-                TextSpan(
-                  text: 'Sign up',
-                  style: GoogleFonts.inter(
-                    color: const Color(0xFFBD851E),
-                    fontWeight: FontWeight.w600,
-                    decoration: TextDecoration.underline,
-                  ),
-                  recognizer: TapGestureRecognizer()
-                    ..onTap = () {
-                      Navigator.of(context).maybePop();
-                      SignupScreen.show(context);
-                    },
-                ),
-              ],
-            ),
-          ),
-        ),
       ],
     );
   }
@@ -750,6 +740,9 @@ class _LoginModalCardState extends State<LoginModalCard> {
           keyboardType: TextInputType.emailAddress,
           isSmallScreen: isSmallScreen,
           borderRadius: 8.0,
+          labelColor: const Color(0xFF17222F),
+          textColor: const Color(0xFF17222F),
+          focusedBorderColor: const Color(0xFF711322),
           validator: (value) {
             if (value == null || value.trim().isEmpty) {
               return 'Please enter your email';
@@ -785,6 +778,9 @@ class _LoginModalCardState extends State<LoginModalCard> {
           },
           isSmallScreen: isSmallScreen,
           borderRadius: 8.0,
+          labelColor: const Color(0xFF17222F),
+          textColor: const Color(0xFF17222F),
+          focusedBorderColor: const Color(0xFF711322),
           validator: (value) {
             if (value == null || value.isEmpty) {
               return 'Please enter a new password';
@@ -817,6 +813,9 @@ class _LoginModalCardState extends State<LoginModalCard> {
           },
           isSmallScreen: isSmallScreen,
           borderRadius: 8.0,
+          labelColor: const Color(0xFF17222F),
+          textColor: const Color(0xFF17222F),
+          focusedBorderColor: const Color(0xFF711322),
           validator: (value) {
             if (value == null || value.isEmpty) {
               return 'Please confirm your new password';
@@ -839,7 +838,7 @@ class _LoginModalCardState extends State<LoginModalCard> {
           child: ElevatedButton(
             onPressed: _isLoading ? null : _handleResetPassword,
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFBD851E),
+              backgroundColor: const Color(0xFF711322),
               foregroundColor: Colors.white,
               elevation: 0,
               shape: RoundedRectangleBorder(
@@ -888,7 +887,7 @@ class _LoginModalCardState extends State<LoginModalCard> {
                 TextSpan(
                   text: 'Sign in',
                   style: GoogleFonts.inter(
-                    color: const Color(0xFFBD851E),
+                    color: const Color(0xFF711322),
                     fontWeight: FontWeight.w600,
                     decoration: TextDecoration.underline,
                   ),

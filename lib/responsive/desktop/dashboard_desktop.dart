@@ -6,7 +6,7 @@ class DashboardDesktop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: const Color(0xFFFAF7F2),
       appBar: const CustomAppBar(),
 
       body: SingleChildScrollView(
@@ -23,7 +23,7 @@ class DashboardDesktop extends StatelessWidget {
                     children: const [
                       CategoryScreen(),
 
-                      SizedBox(height: 80),
+                      SizedBox(height: 48),
                       MockTestSection(),
                       
                       SizedBox(height: 80),
@@ -32,9 +32,6 @@ class DashboardDesktop extends StatelessWidget {
                       SizedBox(height: 30),
                       JourneySection(),
 
-                      SizedBox(height: 80),
-                      StatsSection(),
-                      
                       SizedBox(height: 60),
                       PricingSection(),
                       SizedBox(height: 40),

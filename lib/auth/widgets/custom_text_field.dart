@@ -1,9 +1,10 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 /// Reusable Custom Text Field matching the app's design system.
 /// Positioned labels, white fill, thin border, prefix & suffix icons, light grey placeholders.
-class CustomTextField extends StatelessWidget {
+/// When [isPassword] is true, an eye toggle icon is shown on the right to reveal/hide the text.
+class CustomTextField extends StatefulWidget {
   final String label;
   final TextEditingController controller;
   final String hintText;
@@ -23,6 +24,9 @@ class CustomTextField extends StatelessWidget {
   final bool enabled;
   final bool isSmallScreen;
   final double borderRadius;
+  final Color labelColor;
+  final Color textColor;
+  final Color focusedBorderColor;
 
   final String? Function(String?)? validator;
 
@@ -44,69 +48,126 @@ class CustomTextField extends StatelessWidget {
     this.enabled = true,
     this.isSmallScreen = false,
     this.borderRadius = 8.0,
+    this.labelColor = const Color(0xFF334155),
+    this.textColor = const Color(0xFF0F172A),
+    this.focusedBorderColor = const Color(0xFFBD851E),
     this.validator,
   });
 
   @override
+  State<CustomTextField> createState() => _CustomTextFieldState();
+}
+
+class _CustomTextFieldState extends State<CustomTextField> {
+  late bool _obscureText;
+
+  @override
+  void initState() {
+    super.initState();
+    // For password fields start obscured; for others use the prop as-is.
+    _obscureText = widget.isPassword ? true : widget.obscureText;
+  }
+
+  void _toggleVisibility() {
+    setState(() {
+      _obscureText = !_obscureText;
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final effectiveBorderRadius = BorderRadius.circular(borderRadius);
+    final effectiveBorderRadius = BorderRadius.circular(widget.borderRadius);
+    final iconSize = widget.isSmallScreen ? 18.0 : 20.0;
+    const iconColor = Color(0xFF94A3B8);
+
+    // Determine the suffix widget:
+    //  1. If isPassword → eye/eye-off toggle (always, ignoring trailingIcon/suffix)
+    //  2. Else if a custom suffix widget is provided → use it
+    //  3. Else if a trailingIcon is provided → tappable icon
+    //  4. Otherwise → null
+    Widget? suffixWidget;
+    if (widget.isPassword) {
+      suffixWidget = MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: _toggleVisibility,
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+                horizontal: widget.isSmallScreen ? 10 : 12),
+            child: Icon(
+              _obscureText
+                  ? Icons.visibility_off_outlined
+                  : Icons.visibility_outlined,
+              color: iconColor,
+              size: iconSize,
+            ),
+          ),
+        ),
+      );
+    } else if (widget.suffix != null) {
+      suffixWidget = widget.suffix;
+    } else if (widget.trailingIcon != null) {
+      suffixWidget = MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: widget.onTrailingTap ?? widget.onTap,
+          child: Icon(
+            widget.trailingIcon,
+            color: iconColor,
+            size: iconSize,
+          ),
+        ),
+      );
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // Label above text field
         Text(
-          label,
+          widget.label,
           style: GoogleFonts.inter(
-            fontSize: isSmallScreen ? 14 : 15,
+            fontSize: widget.isSmallScreen ? 14 : 15,
             fontWeight: FontWeight.w600,
-            color: const Color(0xFF334155),
+            color: widget.labelColor,
           ),
         ),
 
         const SizedBox(height: 6),
 
         TextFormField(
-          controller: controller,
-          keyboardType: keyboardType,
-          obscureText: isPassword && obscureText,
-          readOnly: readOnly,
-          enabled: enabled,
-          onTap: onTap,
-          onChanged: onChanged,
-          validator: validator,
+          controller: widget.controller,
+          keyboardType: widget.keyboardType,
+          obscureText: widget.isPassword
+              ? _obscureText
+              : (widget.isPassword && widget.obscureText),
+          readOnly: widget.readOnly,
+          enabled: widget.enabled,
+          onTap: widget.onTap,
+          onChanged: widget.onChanged,
+          validator: widget.validator,
           style: GoogleFonts.inter(
-            fontSize: isSmallScreen ? 15 : 16,
-            color: const Color(0xFF0F172A),
+            fontSize: widget.isSmallScreen ? 15 : 16,
+            color: widget.textColor,
           ),
           decoration: InputDecoration(
             isDense: true,
             filled: true,
-            fillColor: enabled ? Colors.white : const Color(0xFFF8FAFC),
-            hintText: hintText,
+            fillColor: widget.enabled ? Colors.white : const Color(0xFFF8FAFC),
+            hintText: widget.hintText,
             hintStyle: GoogleFonts.inter(
-              fontSize: isSmallScreen ? 14 : 15,
+              fontSize: widget.isSmallScreen ? 14 : 15,
               color: const Color(0xFF94A3B8),
             ),
             prefixIcon: Icon(
-              prefixIcon,
-              color: const Color(0xFF94A3B8),
-              size: isSmallScreen ? 18 : 20,
+              widget.prefixIcon,
+              color: iconColor,
+              size: iconSize,
             ),
-            suffixIcon: suffix ??
-                (trailingIcon != null
-                    ? GestureDetector(
-                        onTap: onTrailingTap ?? onTap,
-                        child: Icon(
-                          trailingIcon,
-                          color: const Color(0xFF94A3B8),
-                          size: isSmallScreen ? 18 : 20,
-                        ),
-                      )
-                    : null),
+            suffixIcon: suffixWidget,
             contentPadding: EdgeInsets.symmetric(
-              horizontal: isSmallScreen ? 12 : 14,
-              vertical: isSmallScreen ? 12 : 14,
+              horizontal: widget.isSmallScreen ? 12 : 14,
+              vertical: widget.isSmallScreen ? 12 : 14,
             ),
             border: OutlineInputBorder(
               borderRadius: effectiveBorderRadius,
@@ -122,9 +183,9 @@ class CustomTextField extends StatelessWidget {
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: effectiveBorderRadius,
-              borderSide: const BorderSide(
-                color: Color(0xFFBD851E),
+              borderSide: BorderSide(
                 width: 1.5,
+                color: widget.focusedBorderColor,
               ),
             ),
             errorBorder: OutlineInputBorder(

@@ -7,11 +7,15 @@ class StudentExamModel {
   final int durationMinutes;
   final int totalQuestions;
   final String status;
-  final int? previousScore;
+  final num? previousScore;
   final int totalMarks;
   final DateTime? lastAttemptedAt;
   final String? resultId;
   final String? testType;
+  final String? courseId;
+  final String? courseName;
+  final String? moduleId;
+  final String? moduleName;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -28,6 +32,10 @@ class StudentExamModel {
     this.lastAttemptedAt,
     this.resultId,
     this.testType,
+    this.courseId,
+    this.courseName,
+    this.moduleId,
+    this.moduleName,
     this.createdAt,
     this.updatedAt,
   });
@@ -59,30 +67,47 @@ class StudentExamModel {
 
   /// Factory constructor to parse a [StudentExamModel] from JSON map.
   factory StudentExamModel.fromJson(Map<String, dynamic> json) {
-    final double marksPerQ =
-        (json['marksPerQuestion'] as num?)?.toDouble() ?? 0.0;
-    final double negMark = (json['negativeMark'] as num?)?.toDouble() ??
-        (json['negativeMarks'] as num?)?.toDouble() ??
-        (json['negativeMarksPerQuestion'] as num?)?.toDouble() ??
-        0.0;
-    final int totalQ = (json['totalQuestions'] as num?)?.toInt() ?? 0;
+    final dynamic rawCourseId = json['courseId'] ?? json['course_id'];
+    final dynamic courseObject = json['course'];
+    final dynamic parsedCourseId = rawCourseId is Map
+        ? (rawCourseId['_id'] ?? rawCourseId['id'] ?? rawCourseId['courseId'])
+        : (rawCourseId ??
+            (courseObject is Map
+                ? (courseObject['_id'] ??
+                    courseObject['id'] ??
+                    courseObject['courseId'])
+                : null));
+    final dynamic parsedCourseName = json['courseName'] ??
+        json['courseTitle'] ??
+        (courseObject is Map
+            ? (courseObject['name'] ?? courseObject['title'])
+            : null);
+    final double marksPerQ = _asDouble(json['marksPerQuestion']);
+    final double negMark = _asDouble(json['negativeMark'], fallback:
+        _asDouble(json['negativeMarks'], fallback:
+            _asDouble(json['negativeMarksPerQuestion'])));
+    final int totalQ = _asInt(json['totalQuestions']);
     final int calculatedTotalMarks = (marksPerQ * totalQ).round();
 
     return StudentExamModel(
-      id: json['_id'] as String? ?? json['id'] as String? ?? '',
-      title: json['title'] as String? ?? '',
+      id: _asString(json['_id'] ?? json['id']),
+      title: _asString(json['title']),
       marksPerQuestion: marksPerQ,
       negativeMark: negMark,
-      durationMinutes: (json['durationMinutes'] as num?)?.toInt() ?? 0,
+      durationMinutes: _asInt(json['durationMinutes']),
       totalQuestions: totalQ,
-      status: json['status'] as String? ?? 'Not Started',
-      previousScore: (json['previousScore'] as num?)?.toInt(),
-      totalMarks: (json['totalMarks'] as num?)?.toInt() ?? calculatedTotalMarks,
+      status: _asString(json['status'], fallback: 'Not Started'),
+      previousScore: _asNullableNum(json['previousScore']),
+      totalMarks: _asInt(json['totalMarks'], fallback: calculatedTotalMarks),
       lastAttemptedAt: json['lastAttemptedAt'] != null
           ? DateTime.tryParse(json['lastAttemptedAt'].toString())
           : null,
-      resultId: json['resultId'] as String?,
-      testType: json['testType'] as String? ?? json['type'] as String?,
+      resultId: _asNullableString(json['resultId']),
+      testType: _asNullableString(json['testType'] ?? json['type']),
+      courseId: parsedCourseId?.toString(),
+      courseName: parsedCourseName?.toString(),
+      moduleId: (json['moduleId'] ?? json['module_id'])?.toString(),
+      moduleName: (json['moduleName'] ?? json['module_name'])?.toString(),
       createdAt: json['createdAt'] != null
           ? DateTime.tryParse(json['createdAt'].toString())
           : null,
@@ -90,6 +115,33 @@ class StudentExamModel {
           ? DateTime.tryParse(json['updatedAt'].toString())
           : null,
     );
+  }
+
+  static String _asString(dynamic value, {String fallback = ''}) {
+    if (value == null) return fallback;
+    final result = value.toString().trim();
+    return result.isEmpty ? fallback : result;
+  }
+
+  static String? _asNullableString(dynamic value) {
+    final result = _asString(value);
+    return result.isEmpty ? null : result;
+  }
+
+  static double _asDouble(dynamic value, {double fallback = 0}) {
+    if (value is num) return value.toDouble();
+    return double.tryParse(value?.toString() ?? '') ?? fallback;
+  }
+
+  static int _asInt(dynamic value, {int fallback = 0}) {
+    if (value is num) return value.toInt();
+    return int.tryParse(value?.toString() ?? '') ?? fallback;
+  }
+
+  static num? _asNullableNum(dynamic value) {
+    if (value == null) return null;
+    if (value is num) return value;
+    return num.tryParse(value.toString());
   }
 
   /// Converts the model instance to a JSON map.
@@ -105,6 +157,10 @@ class StudentExamModel {
       'previousScore': previousScore,
       'totalMarks': totalMarks,
       if (testType != null) 'testType': testType,
+      if (courseId != null) 'courseId': courseId,
+      if (courseName != null) 'courseName': courseName,
+      if (moduleId != null) 'moduleId': moduleId,
+      if (moduleName != null) 'moduleName': moduleName,
       if (lastAttemptedAt != null)
         'lastAttemptedAt': lastAttemptedAt!.toIso8601String(),
       if (resultId != null) 'resultId': resultId,

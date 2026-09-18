@@ -8,17 +8,20 @@ import 'package:student_frontend/utils/document_viewer_utils.dart';
 class VideoPlayerModal extends StatefulWidget {
   final String videoUrl;
   final String title;
+  final void Function(double progressSeconds, double durationSeconds)? onProgress;
 
   const VideoPlayerModal({
     super.key,
     required this.videoUrl,
     required this.title,
+    this.onProgress,
   });
 
   static Future<void> show(
     BuildContext context, {
     required String videoUrl,
     required String title,
+    void Function(double progressSeconds, double durationSeconds)? onProgress,
   }) {
     final resolved = DocumentViewerUtils.resolveUrl(videoUrl);
     return showDialog(
@@ -27,6 +30,7 @@ class VideoPlayerModal extends StatefulWidget {
       builder: (context) => VideoPlayerModal(
         videoUrl: resolved,
         title: title,
+        onProgress: onProgress,
       ),
     );
   }
@@ -79,14 +83,28 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
     }
   }
 
+  DateTime? _lastProgressSent;
+
   void _playerListener() {
     if (mounted) {
       setState(() {});
+      final pos = _controller?.value.position.inSeconds.toDouble() ?? 0.0;
+      final dur = _controller?.value.duration.inSeconds.toDouble() ?? 0.0;
+      final now = DateTime.now();
+      if (_lastProgressSent == null || now.difference(_lastProgressSent!).inSeconds >= 5) {
+        _lastProgressSent = now;
+        widget.onProgress?.call(pos, dur);
+      }
     }
   }
 
   @override
   void dispose() {
+    final pos = _controller?.value.position.inSeconds.toDouble() ?? 0.0;
+    final dur = _controller?.value.duration.inSeconds.toDouble() ?? 0.0;
+    if (dur > 0) {
+      widget.onProgress?.call(pos, dur);
+    }
     _controller?.removeListener(_playerListener);
     _controller?.dispose();
     super.dispose();

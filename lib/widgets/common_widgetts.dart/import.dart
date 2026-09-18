@@ -33,8 +33,6 @@ export 'package:student_frontend/widgets/dashboard/faculty/faculty_section.dart'
 export 'package:student_frontend/widgets/dashboard/journey/journey_section.dart';
 export 'package:student_frontend/widgets/dashboard/pricing/pricing_section.dart';
 export 'package:student_frontend/widgets/stats/stats_section.dart';
-export 'package:student_frontend/widgets/dashboard/course/course_card.dart';
-export 'package:student_frontend/widgets/dashboard/course/section_header.dart';
 export 'package:student_frontend/widgets/dashboard/appbar.dart';
 export 'package:student_frontend/widgets/dashboard/categories/category_section.dart';
 export 'package:student_frontend/widgets/hero_section.dart';
@@ -48,7 +46,7 @@ export 'package:student_frontend/provider/journey_provider.dart';
 export 'package:student_frontend/provider/pricing_provider.dart';
 export 'package:student_frontend/provider/category_provider.dart';
 export 'package:student_frontend/provider/stats_provider.dart';
-export 'package:student_frontend/provider/course_provider.dart';
+
 export 'package:student_frontend/provider/faculty_provider.dart';
 export 'package:student_frontend/provider/subscription/subscription_provider.dart';
 

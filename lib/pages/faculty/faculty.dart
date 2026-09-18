@@ -10,25 +10,6 @@ class FacultyScreen extends StatefulWidget {
 class _FacultyScreenState extends State<FacultyScreen> {
   final TextEditingController _searchController = TextEditingController();
 
-  final List<String> _subjects = [
-    'All',
-    'Materia Medica',
-    'Organon',
-    'Practice of Medicine',
-    'Surgery',
-    'Gynec & Obs',
-    'Physiology',
-    'Pathology',
-    'Anatomy',
-    'Pharmacy',
-    'FMT',
-    'Repertory',
-    'SPM',
-  ];
-
-  final List<String> _qualifications = ['All', 'MD', 'BHMS'];
-  final List<String> _certifications = ['All', 'AIAPGET', 'KPSC', 'UPSC', 'NTET'];
-
   @override
   void initState() {
     super.initState();
@@ -56,7 +37,7 @@ class _FacultyScreenState extends State<FacultyScreen> {
     final bool isTablet = width >= 640 && width < 1080;
 
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: const Color(0xFFFAF7F2),
       appBar: const CustomAppBar(),
       body: SingleChildScrollView(
         child: Column(

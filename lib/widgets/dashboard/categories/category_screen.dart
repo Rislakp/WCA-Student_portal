@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:student_frontend/core/theme/app_colors.dart';
+import 'package:student_frontend/pages/courses/provider/course_provider.dart' as cp;
 import 'category_card.dart';
-import 'category_data.dart';
+import 'category_model.dart';
 import 'category_provider.dart';
 
 class CategoryScreen extends StatelessWidget {
@@ -21,9 +22,48 @@ class CategoryScreen extends StatelessWidget {
 class CategoryScreenContent extends StatelessWidget {
   const CategoryScreenContent({super.key});
 
+  IconData _getIconForCategory(String categoryName) {
+    final lower = categoryName.toLowerCase();
+    if (lower.contains('aiapget')) return Icons.school_rounded;
+    if (lower.contains('ntet')) return Icons.co_present_rounded;
+    if (lower.contains('exit exam')) return Icons.fact_check_rounded;
+    if (lower.contains('upsc')) return Icons.account_balance_rounded;
+    if (lower.contains('psc')) return Icons.menu_book_rounded;
+    if (lower.contains('nhm')) return Icons.psychology_rounded;
+    if (lower.contains('naam')) return Icons.table_view_rounded;
+    if (lower.contains('clinical')) return Icons.medical_services_rounded;
+    if (lower.contains('ug') || lower.contains('pathology')) return Icons.biotech_rounded;
+    if (lower.contains('organon')) return Icons.auto_stories_rounded;
+    if (lower.contains('materia medica')) return Icons.local_pharmacy_rounded;
+    if (lower.contains('repertory')) return Icons.library_books_rounded;
+    return Icons.category_rounded;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final categories = CategoryData.categories;
+    final courseProvider = Provider.of<cp.CourseProvider>(context);
+    final allCourses = courseProvider.allCourses;
+
+    final List<CategoryModel> categories = [];
+    int idCounter = 0;
+    
+    for (var c in allCourses) {
+      final title = c.title.trim();
+      if (title.isEmpty) continue;
+      
+      final int count = c.modules.length;
+      final String unit = count == 1 ? "Module" : "Modules";
+      final String testCountText = "$count $unit";
+      
+      categories.add(CategoryModel(
+        id: idCounter++,
+        title: title,
+        subtitle: "", 
+        courseCount: count,
+        testCountText: testCountText,
+        icon: _getIconForCategory(title),
+      ));
+    }
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -40,41 +80,39 @@ class CategoryScreenContent extends StatelessWidget {
           crossAxisCount = 3;
         }
 
+        const double spacing = 16.0;
+        final double itemWidth = crossAxisCount == 1
+            ? availableWidth
+            : ((availableWidth - (crossAxisCount - 1) * spacing) / crossAxisCount).floorToDouble();
+
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const _FeaturedBadge(),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
             Padding(
-              padding: const EdgeInsets.only(bottom: 24),
+              padding: const EdgeInsets.only(bottom: 16),
               child: Text(
                 "Learn What you love. Master What \nyou need",
                 style: GoogleFonts.inter(
-                  fontSize: availableWidth < 600 ? 30 : 38,
+                  fontSize: availableWidth < 600 ? 28 : 36,
                   fontWeight: FontWeight.w800,
                   height: 1.15,
                   color: AppColors.textPrimary,
                 ),
               ),
             ),
-            SizedBox(
-              width: availableWidth,
-              child: GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: categories.length,
-                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: crossAxisCount,
-                  crossAxisSpacing: 16,
-                  mainAxisSpacing: 16,
-                  mainAxisExtent: availableWidth < 600 ? 195 : 200,
-                ),
-                itemBuilder: (context, index) {
-                  return CategoryCard(
-                    category: categories[index],
-                  );
-                },
-              ),
+            Wrap(
+              spacing: spacing,
+              runSpacing: spacing,
+              children: categories.map((cat) {
+                return SizedBox(
+                  width: itemWidth,
+                  child: CategoryCard(
+                    category: cat,
+                  ),
+                );
+              }).toList(),
             ),
           ],
         );

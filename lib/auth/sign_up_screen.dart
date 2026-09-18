@@ -1,14 +1,11 @@
 import 'dart:async';
-
+import 'dart:convert';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:student_frontend/auth/login_screen.dart';
-import 'package:student_frontend/auth/pending_approval_screen.dart';
 import 'package:student_frontend/auth/widgets/custom_text_field.dart';
 import 'package:student_frontend/core/constants/api_constants.dart';
 import 'package:student_frontend/services/auth_service.dart';
-import 'package:student_frontend/services/course_service.dart';
 import 'package:student_frontend/widgets/dashboard/appbar.dart';
 import 'package:http/http.dart' as http;
 
@@ -19,12 +16,12 @@ String get kStudentRegisterApiUrl => ApiConstants.register;
 class SignupScreen extends StatelessWidget {
   const SignupScreen({super.key});
 
-  static Future<void> show(BuildContext context) {
+  static Future<void> show(BuildContext context, {String? initialCourse}) {
     return showDialog<void>(
       context: context,
       barrierColor: Colors.black54,
       barrierDismissible: true,
-      builder: (_) => const SignInDialog(),
+      builder: (_) => SignInDialog(initialCourse: initialCourse),
     );
   }
 
@@ -48,7 +45,8 @@ class SignupScreen extends StatelessWidget {
 }
 
 class SignInDialog extends StatelessWidget {
-  const SignInDialog({super.key});
+  final String? initialCourse;
+  const SignInDialog({super.key, this.initialCourse});
 
   @override
   Widget build(BuildContext context) {
@@ -67,14 +65,15 @@ class SignInDialog extends StatelessWidget {
           maxWidth: 500,
           maxHeight: mediaQuery.size.height * 0.92,
         ),
-        child: const SignInModalCard(),
+        child: SignInModalCard(initialCourse: initialCourse),
       ),
     );
   }
 }
 
 class SignInModalCard extends StatefulWidget {
-  const SignInModalCard({super.key});
+  final String? initialCourse;
+  const SignInModalCard({super.key, this.initialCourse});
 
   @override
   State<SignInModalCard> createState() => _SignInModalCardState();
@@ -91,13 +90,12 @@ class _SignInModalCardState extends State<SignInModalCard> {
   final TextEditingController _qualificationController =
       TextEditingController();
 
-  String? _selectedPreferredCourse;
-  List<String> _preferredCourseOptions = [];
+  String? _selectedPreferredCourseId;
+  List<Map<String, dynamic>> _courseOptions = [];
   bool _isLoadingCourses = true;
   String? _courseLoadError;
 
   final AuthService _authService = AuthService();
-  final CourseService _courseService = CourseService();
   bool _isLoading = false;
 
   @override
@@ -113,18 +111,54 @@ class _SignInModalCardState extends State<SignInModalCard> {
     });
 
     try {
-      final courses = await _courseService.getActiveCourses();
-      if (!mounted) return;
-      setState(() {
-        _preferredCourseOptions =
-            courses.map((course) => course.title).toList();
-        _isLoadingCourses = false;
-      });
+      final response = await http.get(Uri.parse(ApiConstants.courses));
+      if (response.statusCode == 200 || response.statusCode == 201) {
+        final decoded = json.decode(response.body);
+        List<dynamic> rawCourses = [];
+        if (decoded is List) {
+          rawCourses = decoded;
+        } else if (decoded is Map) {
+          if (decoded.containsKey('data') && decoded['data'] is List) {
+            rawCourses = decoded['data'];
+          } else if (decoded.containsKey('courses') && decoded['courses'] is List) {
+            rawCourses = decoded['courses'];
+          } else if (decoded.containsKey('results') && decoded['results'] is List) {
+            rawCourses = decoded['results'];
+          } else if (decoded.containsKey('items') && decoded['items'] is List) {
+            rawCourses = decoded['items'];
+          }
+        }
+        
+        final activeCourses = rawCourses.where((c) {
+          if (c['isActive'] == false || c['active'] == false) return false;
+          final status = c['status']?.toString().toLowerCase();
+          if (status == 'inactive' || status == 'archived' || status == 'disabled' || status == 'draft') return false;
+          return true;
+        }).toList();
+
+        if (!mounted) return;
+        setState(() {
+          _courseOptions = activeCourses.map((c) => {
+            'id': c['courseId'] ?? c['_id'] ?? c['id'],
+            'title': c['courseTitle'] ?? c['title'] ?? ''
+          }).toList();
+          
+          if (widget.initialCourse != null) {
+            final match = _courseOptions.where((c) => c['title'].toString().toLowerCase().contains(widget.initialCourse!.toLowerCase())).firstOrNull;
+            if (match != null) {
+              _selectedPreferredCourseId = match['id'];
+            }
+          }
+          _isLoadingCourses = false;
+        });
+      } else {
+        throw Exception('Failed to load courses');
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() {
         _isLoadingCourses = false;
-        _courseLoadError = error.toString().replaceFirst('Exception: ', '');
+        _courseLoadError = 'Failed to load courses. Please try again.';
       });
     }
   }
@@ -190,7 +224,7 @@ class _SignInModalCardState extends State<SignInModalCard> {
     final String dateOfBirth = _dobController.text.trim();
     final String password = _passwordController.text.trim();
     final String qualification = _qualificationController.text.trim();
-    final String preferredCourse = _selectedPreferredCourse ?? '';
+    final String preferredCourse = _selectedPreferredCourseId ?? '';
 
     FocusScope.of(context).unfocus();
 
@@ -222,12 +256,7 @@ class _SignInModalCardState extends State<SignInModalCard> {
       // Close dialog if open as a popup modal
       Navigator.of(context).maybePop();
 
-      // Navigate user to Pending Approval Landing Screen
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(
-          builder: (_) => const PendingApprovalScreen(),
-        ),
-      );
+
     } on http.ClientException catch (e) {
       _showSnackBar(
         e.message.startsWith('Network error') ||
@@ -312,7 +341,7 @@ class _SignInModalCardState extends State<SignInModalCard> {
     required String hintText,
     required IconData prefixIcon,
     required String? value,
-    required List<String> items,
+    required List<Map<String, dynamic>> items,
     required ValueChanged<String?> onChanged,
     required String? Function(String?)? validator,
     required bool isSmallScreen,
@@ -330,7 +359,7 @@ class _SignInModalCardState extends State<SignInModalCard> {
         ),
         const SizedBox(height: 6),
         DropdownButtonFormField<String>(
-          initialValue: items.contains(value) ? value : null,
+          initialValue: items.any((item) => item['id'] == value) ? value : null,
           isExpanded: true,
           icon: const Icon(
             Icons.keyboard_arrow_down_rounded,
@@ -384,9 +413,9 @@ class _SignInModalCardState extends State<SignInModalCard> {
           ),
           items: items.map((item) {
             return DropdownMenuItem<String>(
-              value: item,
+              value: item['id'],
               child: Text(
-                item,
+                item['title'],
                 style: GoogleFonts.inter(
                   fontSize: isSmallScreen ? 14 : 15,
                   color: const Color(0xFF0F172A),
@@ -466,7 +495,7 @@ class _SignInModalCardState extends State<SignInModalCard> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Sign up',
+                            'Register',
                             style: GoogleFonts.inter(
                               fontSize: isSmallScreen ? 22 : 24,
                               fontWeight: FontWeight.w700,
@@ -661,11 +690,11 @@ class _SignInModalCardState extends State<SignInModalCard> {
                       ? 'Loading courses...'
                       : 'Select preferred course',
                   prefixIcon: Icons.auto_awesome_outlined,
-                  value: _selectedPreferredCourse,
-                  items: _preferredCourseOptions,
+                  value: _selectedPreferredCourseId,
+                  items: _courseOptions,
                   onChanged: (val) {
                     setState(() {
-                      _selectedPreferredCourse = val;
+                      _selectedPreferredCourseId = val;
                     });
                   },
                   validator: (val) {
@@ -707,7 +736,7 @@ class _SignInModalCardState extends State<SignInModalCard> {
                   child: ElevatedButton(
                     onPressed: _isLoading ? null : _handleSignUp,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFBD851E),
+                      backgroundColor: const Color(0xFF800020),
                       foregroundColor: Colors.white,
                       elevation: 0,
                       shape: RoundedRectangleBorder(
@@ -726,7 +755,7 @@ class _SignInModalCardState extends State<SignInModalCard> {
                             ),
                           )
                         : Text(
-                            'Sign Up',
+                            'Register',
                             style: GoogleFonts.inter(
                               fontSize: isSmallScreen ? 17 : 18,
                               fontWeight: FontWeight.w600,
@@ -778,37 +807,7 @@ class _SignInModalCardState extends State<SignInModalCard> {
                   ),
                 ),
 
-                const SizedBox(height: 14),
 
-                Center(
-                  child: RichText(
-                    textAlign: TextAlign.center,
-                    text: TextSpan(
-                      style: GoogleFonts.inter(
-                        fontSize: isSmallScreen ? 14 : 15,
-                        color: const Color(0xFF64748B),
-                      ),
-                      children: [
-                        const TextSpan(
-                          text: 'Already have an account? ',
-                        ),
-                        TextSpan(
-                          text: 'Sign in',
-                          style: GoogleFonts.inter(
-                            color: const Color(0xFFBD851E),
-                            fontWeight: FontWeight.w600,
-                            decoration: TextDecoration.underline,
-                          ),
-                          recognizer: TapGestureRecognizer()
-                            ..onTap = () {
-                              Navigator.of(context).maybePop();
-                              LoginScreen.show(context);
-                            },
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
               ],
             ),
           ),

@@ -27,16 +27,17 @@ class EmptyState extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           Text(
-            "No Courses Found",
+            "No courses available for your registered program yet.",
             style: GoogleFonts.inter(
-              fontSize: 20,
+              fontSize: 18,
               fontWeight: FontWeight.bold,
               color: AppColors.textPrimary,
             ),
+            textAlign: TextAlign.center,
           ),
           const SizedBox(height: 8),
           Text(
-            "We couldn't find any courses matching your search query or selected filters. Try searching for something else!",
+            "Please check back later or contact support if you believe this is an error.",
             textAlign: TextAlign.center,
             style: GoogleFonts.inter(
               color: AppColors.textSecondary,

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:hive_flutter/hive_flutter.dart';
-import 'student_app.dart';
+import 'package:student_frontend/student_app.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -18,3 +18,4 @@ void main() async {
     ),
   );
 }
+

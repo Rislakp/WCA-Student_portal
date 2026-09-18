@@ -8,12 +8,12 @@ class PricingDesktop extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: const Color(0xFFFAF7F2),
       body: Row(
         children: [
           Container(
             width: 250,
-            color: Colors.white,
+            color: const Color(0xFFFAF7F2),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

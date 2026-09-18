@@ -104,10 +104,10 @@ class CategoryCard extends StatelessWidget {
                     // );
                   },
                   child: Padding(
-                    padding: const EdgeInsets.all(18),
+                    padding: const EdgeInsets.all(16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      mainAxisSize: MainAxisSize.min,
                       children: [
                         Container(
                           width: 36,
@@ -132,23 +132,14 @@ class CategoryCard extends StatelessWidget {
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: GoogleFonts.inter(
-                            fontSize: 20,
+                            fontSize: 18,
                             fontWeight: FontWeight.bold,
+                            height: 1.2,
                             color: isSelected ? Colors.white : AppColors.textPrimary,
                           ),
                         ),
 
-                        Text(
-                          category.subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.inter(
-                            fontSize: 16,
-                            color: isSelected ? Colors.white70 : AppColors.textMuted,
-                          ),
-                        ),
-
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 10),
 
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -165,8 +156,8 @@ class CategoryCard extends StatelessWidget {
                             category.testCountText ??
                                 "${category.courseCount} Courses",
                             style: GoogleFonts.inter(
-                              fontSize: 15,
-                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
                               color: isSelected
                                   ? Colors.white
                                   : AppColors.primaryDark,

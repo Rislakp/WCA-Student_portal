@@ -43,10 +43,11 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   final CourseService _courseService = CourseService();
   late CourseModel _course;
   bool _isLoadingCourse = false;
+  String? _courseLoadError;
 
   final Map<int, bool> _expandedModules = {};
   final Set<String> _completedLessons = {};
-  double _studyTimeHours = 2.0;
+  double _studyTimeHours = 0.0;
   final List<Map<String, dynamic>> _activityLogs = [];
 
   @override
@@ -54,58 +55,65 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     super.initState();
     _course = widget.course;
     _expandedModules[0] = true;
-    _initSampleActivity();
     _fetchCourseDetails();
   }
 
-  void _initSampleActivity() {
-    _activityLogs.addAll([
-      {
-        'icon': Icons.play_circle_filled_rounded,
-        'iconBg': const Color(0xFFEFF6FF),
-        'iconColor': const Color(0xFF2563EB),
-        'title': 'Watched Video Lecture',
-        'subtitle': 'Orientation & Hahnemannian Principles',
-        'time': 'Today, 10:30 AM',
-      },
-      {
-        'icon': Icons.description_rounded,
-        'iconBg': const Color(0xFFFEF2F2),
-        'iconColor': const Color(0xFFDC2626),
-        'title': 'Accessed Study Notes',
-        'subtitle': 'Aphorisms 1 - 17 Study Guide.pdf',
-        'time': 'Yesterday',
-      },
-      {
-        'icon': Icons.verified_user_rounded,
-        'iconBg': const Color(0xFFDCFCE7),
-        'iconColor': const Color(0xFF15803D),
-        'title': 'Enrollment Verified',
-        'subtitle': 'Lifetime Portal Access Granted',
-        'time': '3 days ago',
-      },
-    ]);
-  }
-
   Future<void> _fetchCourseDetails() async {
-    setState(() => _isLoadingCourse = true);
+    setState(() {
+      _isLoadingCourse = true;
+      _courseLoadError = null;
+    });
     try {
       final detailedCourse = await _courseService.getCourseById(_course.id);
+      final progressData = await _courseService.getCourseProgress(_course.id);
       if (detailedCourse != null && mounted) {
         setState(() {
           _course = detailedCourse;
+          _courseLoadError = null;
           if (_course.modules.isNotEmpty) {
             _expandedModules[0] = true;
           }
+          if (progressData != null && progressData['progress'] != null) {
+            debugPrint('[PROGRESS] progress records: ${progressData['progress']}');
+          }
+        });
+      } else if (mounted) {
+        setState(() {
+          _courseLoadError = 'Course content could not be loaded. Please try again.';
         });
       }
     } catch (e) {
       debugPrint('Error loading course details: $e');
+      if (mounted) {
+        setState(() {
+          _courseLoadError = e.toString().replaceFirst('Exception: ', '');
+        });
+      }
     } finally {
       if (mounted) {
         setState(() => _isLoadingCourse = false);
       }
     }
+  }
+
+  void _recordLessonProgress({
+    required String moduleId,
+    required String lessonId,
+    double? videoProgress,
+    double? videoDuration,
+    bool? videoWatched,
+    bool? pdfDownloaded,
+  }) {
+    if (moduleId.isEmpty || lessonId.isEmpty) return;
+    _courseService.updateLessonProgress(
+      courseId: _course.id,
+      moduleId: moduleId,
+      lessonId: lessonId,
+      videoProgress: videoProgress,
+      videoDuration: videoDuration,
+      videoWatched: videoWatched,
+      pdfDownloaded: pdfDownloaded,
+    );
   }
 
   void _recordActivity({
@@ -530,11 +538,15 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       totalLessonsCount += lessons.length;
       for (var l in lessons) {
         final lMap = l is Map ? l : {};
-        final rawType = (lMap['lessonType'] ?? lMap['type'] ?? 'Video').toString().toLowerCase();
-        if (rawType.contains('video') || rawType.contains('record')) {
+        
+        final videoUrl = lMap['videoUrl']?.toString().trim() ?? '';
+        if (videoUrl.isNotEmpty) {
           totalVideosCount++;
-        } else {
-          totalDocsCount++;
+        }
+        
+        final pdfNotes = lMap['pdfNotes'];
+        if (pdfNotes is List) {
+          totalDocsCount += pdfNotes.length;
         }
       }
     }
@@ -764,6 +776,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               },
             );
           }),
+        ] else if (_courseLoadError != null) ...[
+          _buildErrorCard(_courseLoadError!),
         ] else ...[
           _buildEmptyCurriculumCard(),
         ],
@@ -948,6 +962,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     lessonIndex: lessonIdx + 1,
                     lesson: lesson,
                     isEnrolled: isEnrolled,
+                    moduleId: (moduleData['_id'] ?? moduleData['id'] ?? '').toString(),
                   );
                 },
               ),
@@ -962,6 +977,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     required int lessonIndex,
     required Map lesson,
     required bool isEnrolled,
+    required String moduleId,
   }) {
     final rawType = (lesson['lessonType'] ?? lesson['type'] ?? 'Recorded Video').toString();
     final isVideoOrLive = rawType.toLowerCase().contains('video') ||
@@ -1296,6 +1312,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   subtitle: vpSubtitle,
                   videoUrl: vpUrl,
                   isEnrolled: isEnrolled,
+                  moduleId: moduleId,
+                  lessonId: (lesson['_id'] ?? lesson['id'] ?? '').toString(),
                 );
               }),
             ],
@@ -1313,6 +1331,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   subtitle: pdfSubtitle,
                   pdfUrl: pdfUrl,
                   isEnrolled: isEnrolled,
+                  moduleId: moduleId,
+                  lessonId: (lesson['_id'] ?? lesson['id'] ?? '').toString(),
                 );
               }),
             ],
@@ -1328,6 +1348,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     : 'HD Video Stream',
                 videoUrl: mediaUrlOrPath.isNotEmpty ? mediaUrlOrPath : fileOrLink,
                 isEnrolled: isEnrolled,
+                moduleId: moduleId,
+                lessonId: (lesson['_id'] ?? lesson['id'] ?? '').toString(),
               )
             else
               _buildPdfActionTile(
@@ -1338,6 +1360,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     : 'PDF Document',
                 pdfUrl: mediaUrlOrPath.isNotEmpty ? mediaUrlOrPath : fileOrLink,
                 isEnrolled: isEnrolled,
+                moduleId: moduleId,
+                lessonId: (lesson['_id'] ?? lesson['id'] ?? '').toString(),
               ),
           ],
         ],
@@ -1354,6 +1378,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     required String subtitle,
     required String videoUrl,
     required bool isEnrolled,
+    required String moduleId,
+    required String lessonId,
   }) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -1449,10 +1475,25 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 title: 'Watched Video Lecture',
                 subtitle: title,
               );
+              _recordLessonProgress(
+                moduleId: moduleId,
+                lessonId: lessonId,
+                videoWatched: true,
+              );
               VideoPlayerModal.show(
                 context,
                 videoUrl: resolvedUrl,
                 title: title,
+                onProgress: (pos, dur) {
+                  final bool isWatched = dur > 0 && (pos / dur) >= 0.9;
+                  _recordLessonProgress(
+                    moduleId: moduleId,
+                    lessonId: lessonId,
+                    videoProgress: pos,
+                    videoDuration: dur,
+                    videoWatched: isWatched,
+                  );
+                },
               );
             },
             icon: Icon(
@@ -1487,6 +1528,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     required String subtitle,
     required String pdfUrl,
     required bool isEnrolled,
+    required String moduleId,
+    required String lessonId,
   }) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -1583,6 +1626,11 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 title: 'Previewed Study Notes',
                 subtitle: title,
               );
+              _recordLessonProgress(
+                moduleId: moduleId,
+                lessonId: lessonId,
+                pdfDownloaded: true,
+              );
               FileDownloadHelper.previewDocument(
                 context,
                 resolvedUrl,
@@ -1634,6 +1682,11 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 type: 'download',
                 title: 'Downloaded Study Material',
                 subtitle: title,
+              );
+              _recordLessonProgress(
+                moduleId: moduleId,
+                lessonId: lessonId,
+                pdfDownloaded: true,
               );
               FileDownloadHelper.downloadFromUrl(
                 context,
@@ -1721,6 +1774,55 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildErrorCard(String errorMsg) {
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 20),
+      padding: const EdgeInsets.all(28),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFEF2F2),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFFECACA)),
+      ),
+      child: Center(
+        child: Column(
+          children: [
+            const Icon(Icons.error_outline_rounded, color: Color(0xFFDC2626), size: 44),
+            const SizedBox(height: 12),
+            Text(
+              'Unable to Load Course Curriculum',
+              style: GoogleFonts.inter(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: const Color(0xFF991B1B),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              errorMsg,
+              textAlign: TextAlign.center,
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                color: const Color(0xFFB91C1C),
+              ),
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              onPressed: _fetchCourseDetails,
+              icon: const Icon(Icons.refresh_rounded, size: 16),
+              label: const Text('Retry'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFFDC2626),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1937,20 +2039,38 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   // ─────────────────────────────────────────────────────────────────────────────
   Widget _buildProgressHistoryCard(CourseModel course, bool isEnrolled) {
     int totalLessons = 0;
+    int apiCompletedLessons = 0;
+    double totalWatchedSeconds = 0.0;
+
     for (var m in course.modules) {
       final lessons = m['lessons'] as List? ?? [];
       totalLessons += lessons.length;
+      for (var l in lessons) {
+        final lMap = l is Map ? l : {};
+        final pMap = lMap['progress'] is Map ? lMap['progress'] as Map : {};
+        final bool isWatched = pMap['videoWatched'] == true ||
+            pMap['completedAt'] != null ||
+            ((pMap['watchedPercent'] is num) && (pMap['watchedPercent'] as num) >= 90) ||
+            pMap['pdfDownloaded'] == true;
+        if (isWatched) {
+          apiCompletedLessons++;
+        }
+        if (pMap['videoProgress'] is num) {
+          totalWatchedSeconds += (pMap['videoProgress'] as num).toDouble();
+        }
+      }
     }
-    if (totalLessons == 0) totalLessons = 8;
 
-    final int baseCount = isEnrolled ? 1 : 0;
     final int completedLessons = isEnrolled
-        ? (_completedLessons.length + baseCount).clamp(0, totalLessons)
+        ? (apiCompletedLessons + _completedLessons.length).clamp(0, totalLessons > 0 ? totalLessons : 1)
         : 0;
     final double progressRatio = isEnrolled && totalLessons > 0
         ? (completedLessons / totalLessons).clamp(0.0, 1.0)
         : 0.0;
     final int progressPercent = (progressRatio * 100).toInt();
+    final double effectiveStudyHours = totalWatchedSeconds > 0
+        ? (totalWatchedSeconds / 3600.0)
+        : _studyTimeHours;
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -2059,7 +2179,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 Container(width: 1, height: 26, color: const Color(0xFFCBD5E1)),
                 _buildMetricCol(
                   label: 'Study Time',
-                  value: isEnrolled ? '${_studyTimeHours.toStringAsFixed(1)} hrs' : '0 hrs',
+                  value: isEnrolled ? '${effectiveStudyHours.toStringAsFixed(1)} hrs' : '0 hrs',
                   icon: Icons.access_time_rounded,
                   color: const Color(0xFF2563EB),
                 ),
@@ -2067,10 +2187,14 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 _buildMetricCol(
                   label: 'Status',
                   value: isEnrolled
-                      ? (completedLessons >= totalLessons ? 'Completed' : 'In Progress')
+                      ? (totalLessons > 0 && completedLessons >= totalLessons
+                          ? 'Completed'
+                          : (completedLessons > 0 ? 'In Progress' : 'Not Started'))
                       : 'Pending',
                   icon: Icons.flag_rounded,
-                  color: isEnrolled ? const Color(0xFF16A34A) : AppColors.textMuted,
+                  color: isEnrolled && completedLessons > 0
+                      ? const Color(0xFF16A34A)
+                      : AppColors.textMuted,
                 ),
               ],
             ),

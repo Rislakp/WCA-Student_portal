@@ -6,7 +6,7 @@ class DashboardMobile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: const Color(0xFFFAF7F2),
       appBar: const CustomAppBar(),
       drawer: Drawer(
         child: ListView(
@@ -33,18 +33,21 @@ class DashboardMobile extends StatelessWidget {
               Icons.quiz_rounded,
               "Mock Tests",
               const MockTest(),
+              routePath: '/dashboard/mocktest',
             ),
             _drawerTile(
               context,
               Icons.menu_book_rounded,
               "Courses",
               const CoursesScreen(),
+              routePath: '/dashboard/courses',
             ),
             _drawerTile(
               context,
               Icons.people_alt_rounded,
               "Faculty",
               const FacultyScreen(),
+              routePath: '/dashboard/faculty',
             ),
             _drawerTile(
               context,
@@ -83,14 +86,12 @@ class DashboardMobile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: const [
                   CategoryScreen(),
-                  SizedBox(height: 48),
+                  SizedBox(height: 28),
                   MockTestSection(),
                   SizedBox(height: 48),
                   FacultySection(),
                   SizedBox(height: 24),
                   JourneySection(),
-                  SizedBox(height: 48),
-                  StatsSection(),
                   SizedBox(height: 40),
                   PricingSection(),
                   SizedBox(height: 20),
@@ -171,20 +172,34 @@ class DashboardMobile extends StatelessWidget {
     BuildContext context,
     IconData icon,
     String title,
-    Widget? targetScreen,
-  ) {
+    Widget? targetScreen, {
+    String? routePath,
+  }) {
+    final currentRoute = ModalRoute.of(context)?.settings.name;
+    final bool isActive = routePath != null && currentRoute == routePath;
+
     return ListTile(
-      leading: Icon(icon, color: AppColors.primary),
+      selected: isActive,
+      selectedTileColor: AppColors.primaryLight,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+      leading: Icon(
+        icon,
+        color: isActive ? AppColors.primary : AppColors.primary,
+      ),
       title: Text(
         title,
         style: GoogleFonts.inter(
-          fontWeight: FontWeight.w600,
-          color: AppColors.textPrimary,
+          fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
+          color: isActive ? AppColors.primary : AppColors.textPrimary,
         ),
       ),
       onTap: () {
         Navigator.pop(context); // close drawer
-        if (targetScreen != null) {
+        if (routePath != null) {
+          if (currentRoute != routePath) {
+            Navigator.pushNamed(context, routePath);
+          }
+        } else if (targetScreen != null) {
           Navigator.push(
             context,
             MaterialPageRoute(builder: (_) => targetScreen),

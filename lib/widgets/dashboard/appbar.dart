@@ -1,12 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:student_frontend/auth/login_screen.dart';
-import 'package:student_frontend/auth/sign_up_screen.dart';
 import 'package:student_frontend/core/theme/app_colors.dart';
 import 'package:student_frontend/models/auth_model.dart';
-import 'package:student_frontend/pages/courses/courses_screen.dart';
-import 'package:student_frontend/pages/faculty/faculty.dart';
-import 'package:student_frontend/pages/mock_test/mock_test.dart';
 import 'package:student_frontend/responsive/extensions.dart';
 import 'package:student_frontend/services/auth_service.dart';
 import 'package:student_frontend/widgets/dashboard/brand_title.dart';
@@ -82,7 +78,12 @@ class _CustomAppBarState extends State<CustomAppBar> {
         builder: (context) => IconButton(
           icon: const Icon(Icons.menu_rounded, color: AppColors.textPrimary),
           onPressed: () {
-            Scaffold.of(context).openDrawer();
+            final scaffold = Scaffold.maybeOf(context);
+            if (scaffold?.hasDrawer ?? false) {
+              scaffold?.openDrawer();
+            } else if (Navigator.canPop(context)) {
+              Navigator.pop(context);
+            }
           },
         ),
       ),
@@ -117,18 +118,18 @@ class _CustomAppBarState extends State<CustomAppBar> {
         children: [
           _buildLogoSection(),
           const Spacer(),
-          const _NavMenuItem(title: "Mock Tests", page: MockTest()),
-          const _NavMenuItem(title: "Courses", page: CoursesScreen()),
-          const _NavMenuItem(title: "Faculty", page: FacultyScreen()),
+          const _NavMenuItem(title: "Mock Tests", routePath: "/dashboard/mocktest"),
+          const SizedBox(width: 4),
+          const _NavMenuItem(title: "Courses", routePath: "/dashboard/courses"),
+          const SizedBox(width: 4),
+          const _NavMenuItem(title: "Faculty", routePath: "/dashboard/faculty"),
         ],
       ),
       actions: [
         _buildSearchIcon(context),
         const SizedBox(width: 10),
         if (_isLoggedIn && _currentUser != null)
-          _buildUserProfileCard(context, _currentUser!, isCompact: true)
-        else
-          _buildStartLearningButton(context, isCompact: true),
+          _buildUserProfileCard(context, _currentUser!, isCompact: true),
         const SizedBox(width: 16),
       ],
     );
@@ -156,11 +157,11 @@ class _CustomAppBarState extends State<CustomAppBar> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: const [
-                    _NavMenuItem(title: "Mock Tests", page: MockTest()),
+                    _NavMenuItem(title: "Mock Tests", routePath: "/dashboard/mocktest"),
                     SizedBox(width: 8),
-                    _NavMenuItem(title: "Courses", page: CoursesScreen()),
+                    _NavMenuItem(title: "Courses", routePath: "/dashboard/courses"),
                     SizedBox(width: 8),
-                    _NavMenuItem(title: "Faculty", page: FacultyScreen()),
+                    _NavMenuItem(title: "Faculty", routePath: "/dashboard/faculty"),
                   ],
                 ),
               ),
@@ -175,8 +176,6 @@ class _CustomAppBarState extends State<CustomAppBar> {
           _buildUserProfileCard(context, _currentUser!),
         ] else ...[
           _buildSignInButton(context),
-          const SizedBox(width: 14),
-          _buildStartLearningButton(context),
         ],
         const SizedBox(width: 30),
       ],
@@ -189,6 +188,10 @@ class _CustomAppBarState extends State<CustomAppBar> {
     UserModel user, {
     bool isCompact = false,
   }) {
+    final String programName = (user.course != null && user.course!.trim().isNotEmpty) 
+        ? user.course!.trim() 
+        : ((user.enrolledCourse != null && user.enrolledCourse!.trim().isNotEmpty) ? user.enrolledCourse!.trim() : "No program selected");
+
     return PopupMenuButton<String>(
       tooltip: 'Student Account',
       offset: const Offset(0, 50),
@@ -219,11 +222,13 @@ class _CustomAppBarState extends State<CustomAppBar> {
               ),
               const SizedBox(height: 2),
               Text(
-                user.email.isNotEmpty ? user.email : user.displaySubtitle,
+                programName,
                 style: GoogleFonts.inter(
                   color: AppColors.textSecondary,
-                  fontSize: 16,
+                  fontSize: 14,
                 ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
             ],
           ),
@@ -269,7 +274,6 @@ class _CustomAppBarState extends State<CustomAppBar> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Circular avatar badge with student initials and warm amber/orange gradient
               Container(
                 width: 36,
                 height: 36,
@@ -277,8 +281,8 @@ class _CustomAppBarState extends State<CustomAppBar> {
                   shape: BoxShape.circle,
                   gradient: LinearGradient(
                     colors: [
-                      Color(0xFFF59E0B), // Amber 500
-                      Color(0xFFD97706), // Amber 600
+                      Color(0xFFF59E0B),
+                      Color(0xFFD97706),
                     ],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
@@ -290,41 +294,41 @@ class _CustomAppBarState extends State<CustomAppBar> {
                   style: GoogleFonts.inter(
                     color: Colors.white,
                     fontWeight: FontWeight.bold,
-                    fontSize: 17,
-                    letterSpacing: 0.5,
+                    fontSize: 16,
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
-              // Student Name & Subtitle column
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    user.name,
-                    style: GoogleFonts.inter(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 17,
-                      color: AppColors.textPrimary,
+              if (!isCompact) ...[
+                const SizedBox(width: 10),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      user.name,
+                      style: GoogleFonts.inter(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                        color: AppColors.textPrimary,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  Text(
-                    user.displaySubtitle,
-                    style: GoogleFonts.inter(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.textSecondary,
+                    Text(
+                      programName,
+                      style: GoogleFonts.inter(
+                        fontWeight: FontWeight.w500,
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-              const SizedBox(width: 4),
+                  ],
+                ),
+              ],
+              const SizedBox(width: 6),
               const Icon(
                 Icons.keyboard_arrow_down_rounded,
                 size: 18,
@@ -339,6 +343,10 @@ class _CustomAppBarState extends State<CustomAppBar> {
 
   // Widget: Mobile compact Avatar button
   Widget _buildUserAvatarOnly(BuildContext context, UserModel user) {
+    final String programName = (user.course != null && user.course!.trim().isNotEmpty) 
+        ? user.course!.trim() 
+        : ((user.enrolledCourse != null && user.enrolledCourse!.trim().isNotEmpty) ? user.enrolledCourse!.trim() : "No program selected");
+
     return PopupMenuButton<String>(
       tooltip: 'Student Account',
       offset: const Offset(0, 44),
@@ -369,11 +377,13 @@ class _CustomAppBarState extends State<CustomAppBar> {
               ),
               const SizedBox(height: 2),
               Text(
-                user.displaySubtitle,
+                programName,
                 style: GoogleFonts.inter(
                   color: AppColors.textSecondary,
-                  fontSize: 16,
+                  fontSize: 14,
                 ),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
               ),
             ],
           ),
@@ -526,51 +536,17 @@ class _CustomAppBarState extends State<CustomAppBar> {
     );
   }
 
-  // Widget: Primary Medical Blue Start Learning button
-  Widget _buildStartLearningButton(BuildContext context, {bool isCompact = false}) {
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      child: ElevatedButton(
-        style: ElevatedButton.styleFrom(
-          backgroundColor: AppColors.primary,
-          elevation: 0,
-          padding: EdgeInsets.symmetric(
-            horizontal: isCompact ? 14 : 20,
-            vertical: isCompact ? 12 : 16,
-          ),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(30),
-          ),
-        ),
-        onPressed: () {
-          SignupScreen.show(context);
-        },
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.school, color: Colors.white, size: 17),
-            const SizedBox(width: 6),
-            Text(
-              "Start Learning",
-              style: GoogleFonts.inter(
-                color: Colors.white,
-                fontSize: isCompact ? 17 : 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
-// Custom Navigation link with Web hover scaling and color shifts
+// Custom Navigation link with active state highlight and Web hover scaling
 class _NavMenuItem extends StatefulWidget {
   final String title;
-  final Widget page;
+  final String routePath;
 
-  const _NavMenuItem({required this.title, required this.page});
+  const _NavMenuItem({
+    required this.title,
+    required this.routePath,
+  });
 
   @override
   State<_NavMenuItem> createState() => _NavMenuItemState();
@@ -581,6 +557,11 @@ class _NavMenuItemState extends State<_NavMenuItem> {
 
   @override
   Widget build(BuildContext context) {
+    final currentRoute = ModalRoute.of(context)?.settings.name;
+    final bool isActive = currentRoute != null &&
+        (currentRoute == widget.routePath ||
+            currentRoute.startsWith('${widget.routePath}/'));
+
     return MouseRegion(
       onEnter: (_) => setState(() => _isHovered = true),
       onExit: (_) => setState(() => _isHovered = false),
@@ -588,22 +569,36 @@ class _NavMenuItemState extends State<_NavMenuItem> {
       child: AnimatedScale(
         scale: _isHovered ? 1.02 : 1.0,
         duration: const Duration(milliseconds: 150),
-        child: TextButton(
-          onPressed: () {
-            Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => widget.page),
-            );
-          },
-          style: TextButton.styleFrom(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        child: Container(
+          decoration: BoxDecoration(
+            color: isActive
+                ? AppColors.primaryLight
+                : (_isHovered
+                    ? AppColors.primaryLight.withValues(alpha: 0.5)
+                    : Colors.transparent),
+            borderRadius: BorderRadius.circular(20),
           ),
-          child: Text(
-            widget.title,
-            style: GoogleFonts.inter(
-              color: _isHovered ? AppColors.primary : AppColors.textSecondary,
-              fontSize: 19,
-              fontWeight: FontWeight.w600,
+          child: TextButton(
+            onPressed: () {
+              if (currentRoute != widget.routePath) {
+                Navigator.pushNamed(context, widget.routePath);
+              }
+            },
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
+            ),
+            child: Text(
+              widget.title,
+              style: GoogleFonts.inter(
+                color: isActive
+                    ? AppColors.primary
+                    : (_isHovered ? AppColors.primary : AppColors.textSecondary),
+                fontSize: 18,
+                fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
+              ),
             ),
           ),
         ),

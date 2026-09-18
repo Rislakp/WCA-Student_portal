@@ -667,6 +667,13 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
     final String? selectedOption = _selectedAnswers[_currentIndex];
     final bool isFlagged = _flaggedQuestions.contains(_currentIndex);
 
+    final String? imageUrl = question.imageUrl as String?;
+    final bool hasImage = imageUrl != null && imageUrl.trim().isNotEmpty;
+
+    // Temporary debug logging
+    debugPrint('\n[QUESTION UI]');
+    debugPrint('imageUrl: ${hasImage ? imageUrl.trim() : "(none)"}');
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -725,7 +732,50 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
             ),
           ],
         ),
-        const SizedBox(height: 24),
+        // Optional Question Image (rendered between question text and options)
+        if (hasImage) ...[
+          const SizedBox(height: 16),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: Container(
+              constraints: const BoxConstraints(
+                maxHeight: 320,
+                maxWidth: 600,
+              ),
+              decoration: BoxDecoration(
+                color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.25),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: colorScheme.outlineVariant.withValues(alpha: 0.5),
+                ),
+              ),
+              child: Image.network(
+                imageUrl.trim(),
+                fit: BoxFit.contain,
+                loadingBuilder: (context, child, loadingProgress) {
+                  if (loadingProgress == null) return child;
+                  return Container(
+                    height: 160,
+                    alignment: Alignment.center,
+                    child: CircularProgressIndicator(
+                      value: loadingProgress.expectedTotalBytes != null
+                          ? loadingProgress.cumulativeBytesLoaded /
+                              loadingProgress.expectedTotalBytes!
+                          : null,
+                    ),
+                  );
+                },
+                errorBuilder: (context, error, stackTrace) {
+                  debugPrint('[QUESTION UI] Error loading network image: $error');
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          ),
+          const SizedBox(height: 24),
+        ] else ...[
+          const SizedBox(height: 24),
+        ],
         // Guard: if the backend returned no parseable options, surface the issue
         if (question.options.isEmpty) ...[
           Container(

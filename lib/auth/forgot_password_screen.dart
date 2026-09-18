@@ -440,7 +440,7 @@ class _ForgotPasswordModalCardState extends State<ForgotPasswordModalCard> {
                   child: ElevatedButton(
                     onPressed: _isLoading ? null : _handleResetPassword,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFBD851E),
+                      backgroundColor: const Color(0xFF711322),
                       foregroundColor: Colors.white,
                       elevation: 0,
                       shape: RoundedRectangleBorder(
@@ -487,7 +487,7 @@ class _ForgotPasswordModalCardState extends State<ForgotPasswordModalCard> {
                         TextSpan(
                           text: 'Sign in',
                           style: GoogleFonts.inter(
-                            color: const Color(0xFFBD851E),
+                            color: const Color(0xFF711322),
                             fontWeight: FontWeight.w600,
                             decoration: TextDecoration.underline,
                           ),

@@ -85,20 +85,24 @@ class CourseGrid extends StatelessWidget {
               crossAxisCount = 3; // Large Desktop
             }
 
-            return GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
+            const double spacing = 16.0;
+            final double itemWidth = crossAxisCount == 1
+                ? width
+                : ((width - (crossAxisCount - 1) * spacing) / crossAxisCount)
+                    .floorToDouble();
+
+            return Padding(
               padding: const EdgeInsets.only(bottom: 24),
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: crossAxisCount,
-                crossAxisSpacing: 16,
-                mainAxisSpacing: 16,
-                mainAxisExtent: 330,
+              child: Wrap(
+                spacing: spacing,
+                runSpacing: spacing,
+                children: displayedCourses.map((course) {
+                  return SizedBox(
+                    width: itemWidth,
+                    child: CourseCard(course: course),
+                  );
+                }).toList(),
               ),
-              itemCount: displayedCourses.length,
-              itemBuilder: (context, index) {
-                return CourseCard(course: displayedCourses[index]);
-              },
             );
           },
         );

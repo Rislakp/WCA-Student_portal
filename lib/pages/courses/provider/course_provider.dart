@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:student_frontend/models/auth_model.dart';
 import 'package:student_frontend/services/auth_service.dart';
+import 'package:student_frontend/widgets/dashboard/appbar.dart';
 import '../models/course_model.dart';
 import '../../../services/course_service.dart';
 
@@ -15,11 +16,23 @@ class CourseProvider extends ChangeNotifier {
   String _selectedCategory = "All Categories";
 
   UserModel? _currentUser;
+  bool _isFetching = false;
   final Set<String> _enrolledCourseIds = {};
   final Set<String> _enrolledTitles = {};
 
   CourseProvider() {
+    CustomAppBar.authNotifier.addListener(_handleAuthChanged);
     fetchCourses();
+  }
+
+  void _handleAuthChanged() {
+    fetchCourses(forceRefresh: true);
+  }
+
+  @override
+  void dispose() {
+    CustomAppBar.authNotifier.removeListener(_handleAuthChanged);
+    super.dispose();
   }
 
   bool get isLoading => _isLoading;
@@ -28,6 +41,7 @@ class CourseProvider extends ChangeNotifier {
   String get selectedCategory => _selectedCategory;
   UserModel? get currentUser => _currentUser;
   int get totalCoursesCount => _allCourses.length;
+  List<CourseModel> get allCourses => _allCourses;
 
   int get enrolledCoursesCount {
     return _allCourses.where((c) => isEnrolled(c)).length;
@@ -64,10 +78,14 @@ class CourseProvider extends ChangeNotifier {
   }
 
   /// Fetches the course catalog and synchronizes the student's profile & subscriptions.
-  Future<void> fetchCourses() async {
+  Future<void> fetchCourses({bool forceRefresh = false}) async {
+    if (_isFetching) return;
+
+    _isFetching = true;
     _isLoading = true;
     _errorMessage = null;
-    notifyListeners();
+    // Removed synchronous notifyListeners() to prevent "setState() or markNeedsBuild() called during build" errors
+    // when Provider is initialized on the first frame.
 
     try {
       // 1. Fetch authenticated user profile & enrollments
@@ -79,12 +97,17 @@ class CourseProvider extends ChangeNotifier {
         debugPrint('CourseProvider: Could not fetch student profile: $e');
       }
 
-      // 2. Fetch courses list
-      _allCourses = await _courseService.getActiveCourses();
+      // 2. Fetch student's registered courses directly from GET /api/student/courses
+      final courses = await _courseService.getActiveCourses();
+      _allCourses = courses;
+      _errorMessage = null;
     } catch (error) {
+      final errorMsg = 'CourseProvider.fetchCourses error: $error';
+      debugPrint(errorMsg);
       _errorMessage = error.toString().replaceFirst('Exception: ', '');
       _allCourses = [];
     } finally {
+      _isFetching = false;
       _isLoading = false;
       notifyListeners();
     }
@@ -94,70 +117,109 @@ class CourseProvider extends ChangeNotifier {
     if (_currentUser == null) return;
 
     final user = _currentUser!;
-    if (user.course != null && user.course!.trim().isNotEmpty) {
-      final c = user.course!.trim().toLowerCase();
-      _enrolledTitles.add(c);
-      _enrolledCourseIds.add(user.course!.trim());
-    }
 
-    if (user.enrolledCourse != null && user.enrolledCourse!.trim().isNotEmpty) {
-      final ec = user.enrolledCourse!.trim().toLowerCase();
-      _enrolledTitles.add(ec);
-      _enrolledCourseIds.add(user.enrolledCourse!.trim());
-    }
-
-    for (final sub in user.subscriptions) {
-      if (sub is String && sub.trim().isNotEmpty) {
-        _enrolledCourseIds.add(sub.trim());
-      } else if (sub is Map) {
-        final subCourseId = (sub['courseId'] ??
-                sub['course'] ??
-                sub['id'] ??
-                sub['_id'] ??
-                sub['subscriptionId'])
-            ?.toString()
-            .trim();
-        if (subCourseId != null && subCourseId.isNotEmpty) {
-          _enrolledCourseIds.add(subCourseId);
+    void addIdentifier(dynamic val) {
+      if (val == null) return;
+      if (val is String) {
+        final s = val.trim();
+        if (s.isNotEmpty) {
+          _enrolledCourseIds.add(s);
+          _enrolledTitles.add(s.toLowerCase());
         }
-        final subCourseTitle = (sub['title'] ??
-                sub['courseTitle'] ??
-                sub['name'] ??
-                sub['planName'])
-            ?.toString()
-            .trim()
-            .toLowerCase();
-        if (subCourseTitle != null && subCourseTitle.isNotEmpty) {
-          _enrolledTitles.add(subCourseTitle);
+      } else if (val is Map) {
+        for (final idKey in [
+          'courseId',
+          'course_id',
+          'course',
+          'id',
+          '_id',
+          'subscriptionId',
+          'planId',
+          'packageId'
+        ]) {
+          final idVal = val[idKey]?.toString().trim();
+          if (idVal != null && idVal.isNotEmpty && idVal != '[object Object]') {
+            _enrolledCourseIds.add(idVal);
+          }
+        }
+        for (final titleKey in [
+          'title',
+          'courseTitle',
+          'course_title',
+          'name',
+          'courseName',
+          'course_name',
+          'planName',
+          'packageName'
+        ]) {
+          final titleVal = val[titleKey]?.toString().trim().toLowerCase();
+          if (titleVal != null && titleVal.isNotEmpty) {
+            _enrolledTitles.add(titleVal);
+          }
         }
       }
     }
+
+    addIdentifier(user.course);
+    addIdentifier(user.enrolledCourse);
+
+    for (final sub in user.subscriptions) {
+      addIdentifier(sub);
+    }
   }
 
-  /// Checks whether the logged-in student is enrolled in the given course.
+  /// Checks whether the logged-in student is enrolled/subscribed in the given course.
   bool isEnrolled(CourseModel course) {
-    // 1. Explicit in-memory / session enrollment
+    // 1. Direct enrollment status provided by API course object
+    if (course.isEnrolledFromApi) return true;
+
     final cleanId = course.id.trim();
     final cleanTitle = course.title.trim().toLowerCase();
 
-    if (_enrolledCourseIds.contains(cleanId)) return true;
-    if (_enrolledTitles.contains(cleanTitle)) return true;
+    // 2. Explicit in-memory / session enrollment matching
+    if (cleanId.isNotEmpty) {
+      for (final id in _enrolledCourseIds) {
+        if (id.isNotEmpty &&
+            (id == cleanId || id.toLowerCase() == cleanId.toLowerCase())) {
+          return true;
+        }
+      }
+    }
 
-    // 2. Evaluation against authenticated student user object
+    if (cleanTitle.isNotEmpty) {
+      for (final t in _enrolledTitles) {
+        if (t.isNotEmpty &&
+            (cleanTitle == t ||
+                cleanTitle.contains(t) ||
+                t.contains(cleanTitle))) {
+          return true;
+        }
+      }
+    }
+
+    // 3. Evaluation against authenticated student user object
     if (_currentUser != null) {
       final student = _currentUser!;
 
       // Check student subscriptions array
       for (final sub in student.subscriptions) {
         if (sub is String) {
-          final s = sub.trim();
-          if (s == cleanId || s.toLowerCase() == cleanTitle) return true;
+          final s = sub.trim().toLowerCase();
+          if (s.isNotEmpty &&
+              (s == cleanId.toLowerCase() ||
+                  s == cleanTitle ||
+                  cleanTitle.contains(s) ||
+                  s.contains(cleanTitle))) {
+            return true;
+          }
         } else if (sub is Map) {
           final subCourseId = (sub['courseId'] ??
+                  sub['course_id'] ??
                   sub['course'] ??
                   sub['id'] ??
                   sub['_id'] ??
-                  sub['subscriptionId'])
+                  sub['subscriptionId'] ??
+                  sub['planId'])
               ?.toString()
               .trim();
           if (subCourseId != null &&
@@ -170,13 +232,17 @@ class CourseProvider extends ChangeNotifier {
           final subTitle = (sub['title'] ??
                   sub['courseTitle'] ??
                   sub['name'] ??
-                  sub['planName'])
+                  sub['courseName'] ??
+                  sub['planName'] ??
+                  sub['packageName'])
               ?.toString()
               .trim()
               .toLowerCase();
           if (subTitle != null &&
               subTitle.isNotEmpty &&
-              (subTitle == cleanTitle || cleanTitle.contains(subTitle))) {
+              (subTitle == cleanTitle ||
+                  cleanTitle.contains(subTitle) ||
+                  subTitle.contains(cleanTitle))) {
             return true;
           }
         }
@@ -189,27 +255,29 @@ class CourseProvider extends ChangeNotifier {
       if (sCourse.isNotEmpty &&
           (sCourse == cleanTitle ||
               sCourse == cleanId.toLowerCase() ||
-              cleanTitle.contains(sCourse))) {
+              cleanTitle.contains(sCourse) ||
+              sCourse.contains(cleanTitle))) {
         return true;
       }
 
       if (sEnrolled.isNotEmpty &&
           (sEnrolled == cleanTitle ||
               sEnrolled == cleanId.toLowerCase() ||
-              cleanTitle.contains(sEnrolled))) {
+              cleanTitle.contains(sEnrolled) ||
+              sEnrolled.contains(cleanTitle))) {
         return true;
       }
 
-      // If student has an active full-access subscription or active trial
+      // If student has an active full-access subscription or active membership
       final status = student.accountStatus.toLowerCase().trim();
       final isAccountActive =
           student.checkIsApproved || status == 'active' || status == 'approved';
 
-      // If user holds a valid active membership
       if (isAccountActive &&
           student.role == 'student' &&
           (student.course?.isNotEmpty == true ||
-              student.enrolledCourse?.isNotEmpty == true)) {
+              student.enrolledCourse?.isNotEmpty == true ||
+              student.subscriptions.isNotEmpty)) {
         if (cleanId == student.id) return true;
       }
     }
@@ -269,8 +337,7 @@ class CourseProvider extends ChangeNotifier {
   List<CourseModel> get courses {
     return _allCourses.where((course) {
       // Category filtering
-      if (_selectedCategory != "All Categories" &&
-          _selectedCategory != "All") {
+      if (_selectedCategory != "All Categories" && _selectedCategory != "All") {
         if (course.category.toLowerCase().trim() !=
             _selectedCategory.toLowerCase().trim()) {
           return false;

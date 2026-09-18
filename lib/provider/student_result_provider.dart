@@ -32,14 +32,14 @@ class StudentResultProvider extends ChangeNotifier {
     }
   }
 
-  /// Fetches all exam results from the API.
-  Future<void> fetchStudentResults() async {
+  /// Fetches all exam results from the API, optionally filtered by [testType].
+  Future<void> fetchStudentResults({String? testType}) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
 
     try {
-      _results = await _service.getStudentResults();
+      _results = await _service.getStudentResults(testType: testType);
       _errorMessage = null;
     } catch (e) {
       _errorMessage = e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');

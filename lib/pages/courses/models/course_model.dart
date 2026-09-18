@@ -16,6 +16,7 @@ class CourseModel {
   final String image;
   final String? _courseBanner;
   final List<Map<String, dynamic>> modules;
+  final bool isEnrolledFromApi;
 
   String? get bannerUrl => courseBanner;
   String? get thumbnail => courseBanner;
@@ -60,6 +61,7 @@ class CourseModel {
     this.image = '',
     String? courseBanner,
     this.modules = const [],
+    this.isEnrolledFromApi = false,
   }) : _courseBanner = courseBanner;
 
   CourseModel copyWith({
@@ -78,6 +80,7 @@ class CourseModel {
     String? image,
     String? courseBanner,
     List<Map<String, dynamic>>? modules,
+    bool? isEnrolledFromApi,
   }) {
     return CourseModel(
       id: id ?? this.id,
@@ -95,6 +98,7 @@ class CourseModel {
       image: image ?? this.image,
       courseBanner: courseBanner ?? _courseBanner,
       modules: modules ?? this.modules,
+      isEnrolledFromApi: isEnrolledFromApi ?? this.isEnrolledFromApi,
     );
   }
 
@@ -179,6 +183,31 @@ class CourseModel {
       rawPrice,
     );
 
+    bool parseBool(dynamic val) {
+      if (val is bool) return val;
+      if (val is num) return val == 1;
+      if (val is String) {
+        final s = val.toLowerCase().trim();
+        if (s == 'true' || s == 'yes' || s == '1') return true;
+      }
+      return false;
+    }
+
+    final bool apiEnrolled = parseBool(
+      json['isEnrolled'] ??
+          json['enrolled'] ??
+          json['isPurchased'] ??
+          json['purchased'] ??
+          json['isSubscribed'] ??
+          json['subscribed'] ??
+          json['hasAccess'] ??
+          json['access'] ??
+          json['userEnrolled'] ??
+          json['is_enrolled'] ??
+          json['is_purchased'] ??
+          json['is_subscribed'],
+    );
+
     return CourseModel(
       id: parseString(json['courseId'] ?? json['id'] ?? json['_id']),
       title: parseString(json['courseTitle'] ?? json['title'] ?? json['name']),
@@ -204,6 +233,7 @@ class CourseModel {
       image: parseString(json['image']),
       courseBanner: rawBanner,
       modules: parsedModules,
+      isEnrolledFromApi: apiEnrolled,
     );
   }
 }

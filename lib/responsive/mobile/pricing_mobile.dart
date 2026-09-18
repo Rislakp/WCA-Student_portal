@@ -8,9 +8,9 @@ class PricingMobile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: const Color(0xFFFAF7F2),
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: const Color(0xFFFAF7F2),
         elevation: 0,
         leading: Builder(
           builder: (context) => IconButton(

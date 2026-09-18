@@ -64,52 +64,24 @@ class _MockTestSectionState extends State<MockTestSection> {
         if (!mounted) return;
 
         setState(() {
-          _exams = apiExams.isNotEmpty ? apiExams : _getFallbackMockExams();
+          _exams = apiExams;
           _isLoading = false;
         });
       } catch (e) {
         if (!mounted) return;
         debugPrint("Error loading student exams from API: $e");
         setState(() {
-          // Fall back to structured preview mock tests
-          _exams = _getFallbackMockExams();
+          _exams = [];
           _isLoading = false;
         });
       }
     } else {
-      // Guest mode: display official flagship entrance exam simulations
+      // Guest mode: hide mock tests or show empty
       setState(() {
-        _exams = _getFallbackMockExams();
+        _exams = [];
         _isLoading = false;
       });
     }
-  }
-
-  /// High-yield preview entrance mock tests representing actual examination patterns
-  List<StudentExamModel> _getFallbackMockExams() {
-    return const [
-      StudentExamModel(
-        id: 'aiapget-grand-mock-1',
-        title: 'AIAPGET (Homeopathy) All-India Grand Mock',
-        marksPerQuestion: 4.0,
-        negativeMark: 1.0,
-        durationMinutes: 120,
-        totalQuestions: 120,
-        totalMarks: 480,
-        status: 'Not Started',
-      ),
-    
-      StudentExamModel(
-        id: 'upsc-mo-comprehensive-1',
-        title: 'UPSC & State PSC (MO) Comprehensive Test',
-        marksPerQuestion: 2.0,
-        negativeMark: 0.66,
-        durationMinutes: 120,
-        totalQuestions: 150,
-        totalMarks: 300,
-        status: 'Not Started',
-      ),
-    ];
   }
 
   /// Handles starting an exam for authenticated students
@@ -131,7 +103,42 @@ class _MockTestSectionState extends State<MockTestSection> {
       return;
     }
 
+
+    // Security check: verify exam.courseId matches student's registeredCourseId
+    try {
+      final user = await _authService.getCurrentUser();
+      final registeredCourseId = user?.registeredCourseId?.trim().toLowerCase() ?? '';
+      final examCourseId = exam.courseId?.trim().toLowerCase() ?? '';
+
+      debugPrint('[SECURITY] dashboard startExam -- registeredCourseId: $registeredCourseId, examCourseId: $examCourseId');
+
+      if (registeredCourseId.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Your course information could not be verified. Please refresh.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
+
+      if (examCourseId.isNotEmpty && examCourseId != registeredCourseId) {
+        debugPrint('[SECURITY] ACCESS DENIED: exam ($examCourseId) != student ($registeredCourseId)');
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('You do not have access to this exam.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
+    } catch (e) {
+      debugPrint('[SECURITY] Could not verify course access: ');
+    }
     // Show modal loading indicator
+    if (!mounted) return;
     showDialog(
       context: context,
       barrierDismissible: false,

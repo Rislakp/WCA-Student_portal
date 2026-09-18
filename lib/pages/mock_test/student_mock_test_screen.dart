@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:student_frontend/models/active_exam_model.dart';
 import 'package:student_frontend/models/student_exam_model.dart';
+import 'package:student_frontend/services/auth_service.dart';
 import 'package:student_frontend/services/student_exam_service.dart';
 import 'package:student_frontend/pages/mock_test/active_exam_screen.dart';
 import 'package:student_frontend/pages/mock_test/result_summary_screen.dart';
@@ -23,22 +24,30 @@ class StudentMockTestScreen extends StatefulWidget {
 
 class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
   final StudentExamService _examService = StudentExamService();
-  late Future<List<StudentExamModel>> _examsFuture;
+  final AuthService _authService = AuthService();
+  // Start with a completed empty future so the widget always has a safe value
+  // to render, including if initialization is interrupted before a request is
+  // scheduled.
+  Future<List<StudentExamModel>> _examsFuture =
+      Future<List<StudentExamModel>>.value(const []);
   late String _selectedTestType;
 
   @override
   void initState() {
     super.initState();
     _selectedTestType = widget.initialTestType;
-    _fetchExams(_selectedTestType);
+    _examsFuture = _examService.getAvailableExams(testType: _selectedTestType);
   }
 
   /// Initiates or refreshes the API call to fetch available tests for [testType].
   void _fetchExams([String? testType]) {
     final String type = testType ?? _selectedTestType;
+    final Future<List<StudentExamModel>> nextFuture =
+        _examService.getAvailableExams(testType: type);
+    if (!mounted) return;
     setState(() {
       _selectedTestType = type;
-      _examsFuture = _examService.getAvailableExams(testType: type);
+      _examsFuture = nextFuture;
     });
   }
 
@@ -58,7 +67,50 @@ class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
       return;
     }
 
+
+    // Security check: verify exam.courseId matches student's registeredCourseId
+    // before hitting the backend -- prevents cross-course access.
+    try {
+      final user = await _authService.getCurrentUser();
+      final registeredCourseId = user?.registeredCourseId?.trim().toLowerCase() ?? '';
+      final examCourseId = exam.courseId?.trim().toLowerCase() ?? '';
+
+      debugPrint('[SECURITY] startExam -- registeredCourseId: $registeredCourseId, examCourseId: $examCourseId');
+
+      if (registeredCourseId.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text(
+              'Your course information could not be verified. Please refresh your profile.',
+            ),
+            backgroundColor: Theme.of(context).colorScheme.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
+
+      if (examCourseId.isNotEmpty && examCourseId != registeredCourseId) {
+        debugPrint('[SECURITY] ACCESS DENIED: exam ($examCourseId) != student ($registeredCourseId)');
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text(
+              'You do not have access to this exam. It belongs to a different course.',
+            ),
+            backgroundColor: Theme.of(context).colorScheme.error,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
+    } catch (e) {
+      debugPrint('[SECURITY] Could not verify course access: ');
+      // Non-fatal -- proceed and let backend enforce access control
+    }
     // Show a modal loading indicator while fetching questions
+    if (!mounted) return;
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -195,7 +247,9 @@ class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
                                 ),
                                 const SizedBox(height: 16),
                                 Text(
-                                  'Unable to Load Tests',
+                                  errorMessage.contains('Course information is not available') 
+                                    ? 'Course Information Missing'
+                                    : 'Unable to Load Tests',
                                   style: theme.textTheme.titleMedium?.copyWith(
                                     color: colorScheme.error,
                                     fontWeight: FontWeight.bold,
@@ -205,7 +259,9 @@ class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
                                 Padding(
                                   padding: const EdgeInsets.symmetric(horizontal: 24),
                                   child: Text(
-                                    errorMessage,
+                                    errorMessage.contains('Course information is not available')
+                                      ? 'Course information is not available.\nPlease refresh your profile or contact the academy.'
+                                      : errorMessage,
                                     style: theme.textTheme.bodyMedium?.copyWith(
                                       color: colorScheme.onSurfaceVariant,
                                     ),
@@ -241,11 +297,11 @@ class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
                       if (exams.isEmpty) {
                         final bool isCourse = _selectedTestType == 'course_test';
                         final String emptyTitle = isCourse
-                            ? 'No Course Tests available at the moment.'
-                            : 'No Grand Mock Tests available at the moment.';
+                            ? 'No Course Tests available for your course.'
+                            : 'No Grand Mock Tests available for your course.';
                         final String emptySubtitle = isCourse
-                            ? 'Curriculum tests and module assessments for your enrolled courses will appear here.'
-                            : 'Please check back later for upcoming entrance examination simulations.';
+                            ? 'New course tests will appear here when they are published.'
+                            : 'New mock tests will appear here when they are published.';
 
                         return Padding(
                           padding: const EdgeInsets.symmetric(vertical: 60),
@@ -529,17 +585,24 @@ class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
   ) {
     return LayoutBuilder(
       builder: (context, constraints) {
+        final double screenWidth = MediaQuery.sizeOf(context).width;
+        final double maxWidth = (constraints.maxWidth.isFinite && constraints.maxWidth > 0)
+            ? constraints.maxWidth
+            : (screenWidth > 0 ? screenWidth : 360.0);
+
         int crossAxisCount = 3;
-        if (constraints.maxWidth < 640) {
+        if (maxWidth < 640) {
           crossAxisCount = 1;
-        } else if (constraints.maxWidth < 980) {
+        } else if (maxWidth < 980) {
           crossAxisCount = 2;
         }
 
         const double spacing = 20.0;
         final double totalSpacing = spacing * (crossAxisCount - 1);
-        final double itemWidth =
-            (constraints.maxWidth - totalSpacing) / crossAxisCount;
+        final double calculatedWidth = (maxWidth - totalSpacing) / crossAxisCount;
+        final double itemWidth = (calculatedWidth > 0 && calculatedWidth.isFinite)
+            ? calculatedWidth
+            : maxWidth;
 
         return Wrap(
           spacing: spacing,

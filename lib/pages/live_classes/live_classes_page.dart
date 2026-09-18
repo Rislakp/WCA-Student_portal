@@ -5,40 +5,58 @@ import 'models/live_class_model.dart';
 import 'widgets/live_class_card.dart';
 import 'widgets/section_header.dart';
 
+import 'package:student_frontend/services/student_recording_service.dart';
 
-class LiveClassesPageContent extends StatelessWidget {
+class LiveClassesPageContent extends StatefulWidget {
   const LiveClassesPageContent({super.key});
 
-  List<LiveClassModel> _getMockLiveClasses() {
-    final now = DateTime.now();
-    return [
-      LiveClassModel(
-        title: "AIAPGET · Organon Marathon",
-        facultyName: "Dr. Anjali Menon",
-        startTime: now.add(const Duration(hours: 2, minutes: 15)),
-        dayLabel: "Today · 7:00 PM",
-      ),
-      LiveClassModel(
-        title: " PG · Physiology Crash Course",
-        facultyName: "Dr. Sandeep Kumar",
-        startTime: now.add(const Duration(hours: 4, minutes: 45)),
-        dayLabel: "Today · 9:30 PM",
-      ),
-      LiveClassModel(
-        title: "Clinical Medicine · Materia Medica & Gynaecology",
-        facultyName: "Dr. Rajesh Venkataraman",
-        startTime: now.add(const Duration(hours: 11, minutes: 30)),
-        dayLabel: "Tomorrow · 10:00 AM",
-      ),
-    ];
+  @override
+  State<LiveClassesPageContent> createState() => _LiveClassesPageContentState();
+}
+
+class _LiveClassesPageContentState extends State<LiveClassesPageContent> {
+  final StudentRecordingService _recordingService = StudentRecordingService();
+  List<LiveClassModel> _filteredClasses = [];
+  bool _isLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLiveClasses();
+  }
+
+  Future<void> _loadLiveClasses() async {
+    try {
+      final classes = await _recordingService.getCourseRecordings();
+      if (!mounted) return;
+      setState(() {
+        _filteredClasses = classes;
+        _isLoading = false;
+      });
+      return;
+    } catch (e) {
+      debugPrint('Error loading live classes: $e');
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _filteredClasses = [];
+      _isLoading = false;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_isLoading) {
+      return const Center(
+          child: Padding(
+              padding: EdgeInsets.all(40), child: CircularProgressIndicator()));
+    }
+
     final double width = MediaQuery.of(context).size.width;
     final bool isMobile = width < 600;
     final bool isTablet = width >= 600 && width < 1024;
-    final mockClasses = _getMockLiveClasses();
+    final mockClasses = _filteredClasses;
 
     return Container(
       color: Colors.white,
@@ -47,83 +65,85 @@ class LiveClassesPageContent extends StatelessWidget {
           horizontal: isMobile ? 16.w : (isTablet ? 32.w : 64.w),
           vertical: 40.h,
         ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                // Section Title Header
-                const SectionHeader(),
-                SizedBox(height: 40.h),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            // Section Title Header
+            const SectionHeader(),
+            SizedBox(height: 40.h),
 
-                // Responsive List or Wrap Layout
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    if (isMobile) {
-                      return SizedBox(
-                        height: 380.h,
-                        child: ListView.builder(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: mockClasses.length,
-                          itemBuilder: (context, index) {
-                            return Padding(
-                              padding: EdgeInsets.only(right: 16.w),
-                              child: SizedBox(
-                                width: 280.w,
-                                child: LiveClassCard(
-                                  liveClass: mockClasses[index],
-                                  onRegister: () => _showRegistrationDialog(
-                                    context,
-                                    mockClasses[index],
-                                  ),
+            if (mockClasses.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(40),
+                child: Text("No Live Classes scheduled for your course."),
+              )
+            else
+              // Responsive List or Wrap Layout
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  if (isMobile) {
+                    return SizedBox(
+                      height: 380.h,
+                      child: ListView.builder(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: mockClasses.length,
+                        itemBuilder: (context, index) {
+                          return Padding(
+                            padding: EdgeInsets.only(right: 16.w),
+                            child: SizedBox(
+                              width: 280.w,
+                              child: LiveClassCard(
+                                liveClass: mockClasses[index],
+                                onRegister: () => _showRegistrationDialog(
+                                  context,
+                                  mockClasses[index],
                                 ),
                               ),
-                            );
-                          },
-                        ),
-                      );
-                    }
-
-                    int columns = isTablet ? 2 : 3;
-                    double gap = 24.w;
-
-                    // Guard against constraints.maxWidth being infinite —
-                    // if this ever happens (e.g. misused inside an
-                    // unbounded Row), fall back to the actual screen width
-                    // instead of producing NaN/negative card widths.
-                    final double gridWidth = constraints.maxWidth.isFinite
-                        ? constraints.maxWidth
-                        : width;
-
-                    double cardWidth =
-                        (gridWidth - (gap * (columns - 1))) / columns;
-                    if (cardWidth.isNaN || cardWidth <= 0) {
-                      cardWidth = gridWidth / columns;
-                    }
-
-                    return Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 1200),
-                        child: Wrap(
-                          spacing: gap,
-                          runSpacing: gap,
-                          children: mockClasses.map((item) {
-                            return SizedBox(
-                              width: cardWidth,
-                              child: LiveClassCard(
-                                liveClass: item,
-                                onRegister: () =>
-                                    _showRegistrationDialog(context, item),
-                              ),
-                            );
-                          }).toList(),
-                        ),
+                            ),
+                          );
+                        },
                       ),
                     );
-                  },
-                ),
-                SizedBox(height: 60.h),
-              ],
-            ),
-          ),
+                  }
+
+                  int columns = isTablet ? 2 : 3;
+                  double gap = 24.w;
+
+                  final double gridWidth = constraints.maxWidth.isFinite
+                      ? constraints.maxWidth
+                      : width;
+
+                  double cardWidth =
+                      (gridWidth - (gap * (columns - 1))) / columns;
+                  if (cardWidth.isNaN || cardWidth <= 0) {
+                    cardWidth = gridWidth / columns;
+                  }
+
+                  return Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 1200),
+                      child: Wrap(
+                        spacing: gap,
+                        runSpacing: gap,
+                        children: mockClasses.map((item) {
+                          return SizedBox(
+                            width: cardWidth,
+                            child: LiveClassCard(
+                              liveClass: item,
+                              onRegister: () =>
+                                  _showRegistrationDialog(context, item),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            SizedBox(height: 60.h),
+          ],
+        ),
+      ),
     );
   }
 
