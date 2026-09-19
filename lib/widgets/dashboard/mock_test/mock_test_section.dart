@@ -105,37 +105,40 @@ class _MockTestSectionState extends State<MockTestSection> {
 
 
     // Security check: verify exam.courseId matches student's registeredCourseId
-    try {
-      final user = await _authService.getCurrentUser();
-      final registeredCourseId = user?.registeredCourseId?.trim().toLowerCase() ?? '';
-      final examCourseId = exam.courseId?.trim().toLowerCase() ?? '';
+    // for course-specific tests. Grand mock tests are globally accessible.
+    if (exam.isCourseTest) {
+      try {
+        final user = await _authService.getCurrentUser();
+        final registeredCourseId = user?.registeredCourseId?.trim().toLowerCase() ?? '';
+        final examCourseId = exam.courseId?.trim().toLowerCase() ?? '';
 
-      debugPrint('[SECURITY] dashboard startExam -- registeredCourseId: $registeredCourseId, examCourseId: $examCourseId');
+        debugPrint('[SECURITY] dashboard startExam -- registeredCourseId: $registeredCourseId, examCourseId: $examCourseId');
 
-      if (registeredCourseId.isEmpty) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Your course information could not be verified. Please refresh.'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-        return;
+        if (registeredCourseId.isEmpty) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Your course information could not be verified. Please refresh.'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+          return;
+        }
+
+        if (examCourseId.isNotEmpty && examCourseId != registeredCourseId) {
+          debugPrint('[SECURITY] ACCESS DENIED: exam ($examCourseId) != student ($registeredCourseId)');
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('You do not have access to this exam.'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+          return;
+        }
+      } catch (e) {
+        debugPrint('[SECURITY] Could not verify course access: $e');
       }
-
-      if (examCourseId.isNotEmpty && examCourseId != registeredCourseId) {
-        debugPrint('[SECURITY] ACCESS DENIED: exam ($examCourseId) != student ($registeredCourseId)');
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('You do not have access to this exam.'),
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-        return;
-      }
-    } catch (e) {
-      debugPrint('[SECURITY] Could not verify course access: ');
     }
     // Show modal loading indicator
     if (!mounted) return;

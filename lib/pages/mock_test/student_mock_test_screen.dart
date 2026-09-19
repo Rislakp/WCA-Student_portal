@@ -69,45 +69,48 @@ class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
 
 
     // Security check: verify exam.courseId matches student's registeredCourseId
-    // before hitting the backend -- prevents cross-course access.
-    try {
-      final user = await _authService.getCurrentUser();
-      final registeredCourseId = user?.registeredCourseId?.trim().toLowerCase() ?? '';
-      final examCourseId = exam.courseId?.trim().toLowerCase() ?? '';
+    // before hitting the backend -- prevents cross-course access for course tests.
+    // Grand mock tests are global and accessible without course enrollment.
+    if (exam.isCourseTest) {
+      try {
+        final user = await _authService.getCurrentUser();
+        final registeredCourseId = user?.registeredCourseId?.trim().toLowerCase() ?? '';
+        final examCourseId = exam.courseId?.trim().toLowerCase() ?? '';
 
-      debugPrint('[SECURITY] startExam -- registeredCourseId: $registeredCourseId, examCourseId: $examCourseId');
+        debugPrint('[SECURITY] startExam -- registeredCourseId: $registeredCourseId, examCourseId: $examCourseId');
 
-      if (registeredCourseId.isEmpty) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text(
-              'Your course information could not be verified. Please refresh your profile.',
+        if (registeredCourseId.isEmpty) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: const Text(
+                'Your course information could not be verified. Please refresh your profile.',
+              ),
+              backgroundColor: Theme.of(context).colorScheme.error,
+              behavior: SnackBarBehavior.floating,
             ),
-            backgroundColor: Theme.of(context).colorScheme.error,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-        return;
-      }
+          );
+          return;
+        }
 
-      if (examCourseId.isNotEmpty && examCourseId != registeredCourseId) {
-        debugPrint('[SECURITY] ACCESS DENIED: exam ($examCourseId) != student ($registeredCourseId)');
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: const Text(
-              'You do not have access to this exam. It belongs to a different course.',
+        if (examCourseId.isNotEmpty && examCourseId != registeredCourseId) {
+          debugPrint('[SECURITY] ACCESS DENIED: exam ($examCourseId) != student ($registeredCourseId)');
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: const Text(
+                'You do not have access to this exam. It belongs to a different course.',
+              ),
+              backgroundColor: Theme.of(context).colorScheme.error,
+              behavior: SnackBarBehavior.floating,
             ),
-            backgroundColor: Theme.of(context).colorScheme.error,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-        return;
+          );
+          return;
+        }
+      } catch (e) {
+        debugPrint('[SECURITY] Could not verify course access: $e');
+        // Non-fatal -- proceed and let backend enforce access control
       }
-    } catch (e) {
-      debugPrint('[SECURITY] Could not verify course access: ');
-      // Non-fatal -- proceed and let backend enforce access control
     }
     // Show a modal loading indicator while fetching questions
     if (!mounted) return;
@@ -298,7 +301,7 @@ class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
                         final bool isCourse = _selectedTestType == 'course_test';
                         final String emptyTitle = isCourse
                             ? 'No Course Tests available for your course.'
-                            : 'No Grand Mock Tests available for your course.';
+                            : 'No Grand Mock Tests available at the moment.';
                         final String emptySubtitle = isCourse
                             ? 'New course tests will appear here when they are published.'
                             : 'New mock tests will appear here when they are published.';

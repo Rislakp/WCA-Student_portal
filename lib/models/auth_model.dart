@@ -83,7 +83,12 @@ class UserModel {
     final ref = courseRef?.trim();
     if (ref != null && ref.isNotEmpty) return ref.toLowerCase();
     final id = courseId?.trim();
-    return id?.isNotEmpty == true ? id!.toLowerCase() : null;
+    if (id != null && id.isNotEmpty) return id.toLowerCase();
+    final c = course?.trim();
+    if (c != null && RegExp(r'^[a-fA-F0-9]{24}$').hasMatch(c)) {
+      return c.toLowerCase();
+    }
+    return null;
   }
 
   /// Single source of truth for the student's registered course Name
@@ -93,6 +98,13 @@ class UserModel {
   }
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
+    final dynamic courseField = json['course'];
+    final dynamic courseIdFromCourseField = courseField is Map
+        ? (courseField['_id'] ?? courseField['id'])
+        : (courseField is String && RegExp(r'^[a-fA-F0-9]{24}$').hasMatch(courseField.trim())
+            ? courseField.trim()
+            : null);
+
     final dynamic rawCourseRef = json['courseRef'] ?? json['course_ref'];
     final dynamic nestedCourseRef = rawCourseRef is Map
         ? (rawCourseRef['_id'] ?? rawCourseRef['id'])
@@ -102,6 +114,7 @@ class UserModel {
         json['course_id'] ??
         json['enrolledCourseId'] ??
         json['packageId'] ??
+        courseIdFromCourseField ??
         nestedCourseRef;
     final dynamic nestedCourseId = rawCourseId is Map
         ? (rawCourseId['_id'] ?? rawCourseId['id'] ?? rawCourseId['courseId'])

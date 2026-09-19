@@ -113,15 +113,9 @@ class StudentExamCard extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final bool isCourse = exam.isCourseTest;
 
-    final Color badgeBg = isCourse
-        ? const Color(0xFFEFF6FF)
-        : colorScheme.primaryContainer.withValues(alpha: 0.4);
-    final Color badgeBorder = isCourse
-        ? const Color(0xFFBFDBFE)
-        : colorScheme.primary.withValues(alpha: 0.3);
-    final Color badgeText = isCourse
-        ? const Color(0xFF1D4ED8)
-        : colorScheme.primary;
+    final Color badgeBg = colorScheme.primaryContainer.withValues(alpha: 0.4);
+    final Color badgeBorder = colorScheme.primary.withValues(alpha: 0.3);
+    final Color badgeText = colorScheme.primary;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
