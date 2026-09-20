@@ -409,10 +409,10 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
-                        color: colorScheme.primaryContainer.withValues(alpha: 0.4),
+                        color: colorScheme.primary.withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(
-                          color: colorScheme.primary.withValues(alpha: 0.3),
+                          color: colorScheme.primary.withValues(alpha: 0.25),
                           width: 1,
                         ),
                       ),

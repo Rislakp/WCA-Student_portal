@@ -16,7 +16,12 @@ class CourseModel {
   final String image;
   final String? _courseBanner;
   final List<Map<String, dynamic>> modules;
+  final int? totalModules;
   final bool isEnrolledFromApi;
+
+  int get moduleCount =>
+      (modules.isNotEmpty ? modules.length : null) ?? totalModules ?? 0;
+  int get totalModulesCount => moduleCount;
 
   String? get bannerUrl => courseBanner;
   String? get thumbnail => courseBanner;
@@ -61,6 +66,7 @@ class CourseModel {
     this.image = '',
     String? courseBanner,
     this.modules = const [],
+    this.totalModules,
     this.isEnrolledFromApi = false,
   }) : _courseBanner = courseBanner;
 
@@ -80,6 +86,7 @@ class CourseModel {
     String? image,
     String? courseBanner,
     List<Map<String, dynamic>>? modules,
+    int? totalModules,
     bool? isEnrolledFromApi,
   }) {
     return CourseModel(
@@ -98,6 +105,7 @@ class CourseModel {
       image: image ?? this.image,
       courseBanner: courseBanner ?? _courseBanner,
       modules: modules ?? this.modules,
+      totalModules: totalModules ?? this.totalModules,
       isEnrolledFromApi: isEnrolledFromApi ?? this.isEnrolledFromApi,
     );
   }
@@ -123,6 +131,7 @@ class CourseModel {
       'courseBanner': courseBanner,
       'banner': courseBanner,
       'modules': modules,
+      'totalModules': moduleCount,
     };
   }
 
@@ -175,6 +184,19 @@ class CourseModel {
           parsedModules.add(Map<String, dynamic>.from(m));
         }
       }
+    }
+
+    int? rawTotalModules;
+    if (json['totalModules'] != null ||
+        json['total_modules'] != null ||
+        json['modulesCount'] != null ||
+        json['moduleCount'] != null) {
+      rawTotalModules = parseInt(
+        json['totalModules'] ??
+            json['total_modules'] ??
+            json['modulesCount'] ??
+            json['moduleCount'],
+      );
     }
 
     final double rawPrice = parseDouble(json['price'] ?? json['amount']);
@@ -233,6 +255,7 @@ class CourseModel {
       image: parseString(json['image']),
       courseBanner: rawBanner,
       modules: parsedModules,
+      totalModules: rawTotalModules,
       isEnrolledFromApi: apiEnrolled,
     );
   }

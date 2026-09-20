@@ -51,7 +51,7 @@ class CategoryScreenContent extends StatelessWidget {
       final title = c.title.trim();
       if (title.isEmpty) continue;
       
-      final int count = c.modules.length;
+      final int count = c.moduleCount;
       final String unit = count == 1 ? "Module" : "Modules";
       final String testCountText = "$count $unit";
       
