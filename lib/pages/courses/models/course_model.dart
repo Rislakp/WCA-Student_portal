@@ -231,7 +231,7 @@ class CourseModel {
     );
 
     return CourseModel(
-      id: parseString(json['courseId'] ?? json['id'] ?? json['_id']),
+      id: parseString(json['_id'] ?? json['id'] ?? json['courseId'] ?? json['course_id']),
       title: parseString(json['courseTitle'] ?? json['title'] ?? json['name']),
       instructor: parseString(
         json['instructor'] ?? json['faculty'] ?? json['teacher'],

@@ -952,15 +952,25 @@ class AuthService {
         if (decoded is Map<String, dynamic>) {
           if (decoded['user'] is Map<String, dynamic>) {
             userData = Map<String, dynamic>.from(decoded['user']);
-          } else if (decoded['data'] is Map<String, dynamic> &&
-              decoded['data']['user'] is Map<String, dynamic>) {
-            userData = Map<String, dynamic>.from(decoded['data']['user']);
-          } else if (decoded['data'] is Map<String, dynamic>) {
-            userData = Map<String, dynamic>.from(decoded['data']);
           } else if (decoded['student'] is Map<String, dynamic>) {
             userData = Map<String, dynamic>.from(decoded['student']);
           } else if (decoded['profile'] is Map<String, dynamic>) {
             userData = Map<String, dynamic>.from(decoded['profile']);
+          } else if (decoded['studentProfile'] is Map<String, dynamic>) {
+            userData = Map<String, dynamic>.from(decoded['studentProfile']);
+          } else if (decoded['data'] is Map<String, dynamic>) {
+            final dataMap = Map<String, dynamic>.from(decoded['data']);
+            if (dataMap['user'] is Map<String, dynamic>) {
+              userData = Map<String, dynamic>.from(dataMap['user']);
+            } else if (dataMap['student'] is Map<String, dynamic>) {
+              userData = Map<String, dynamic>.from(dataMap['student']);
+            } else if (dataMap['profile'] is Map<String, dynamic>) {
+              userData = Map<String, dynamic>.from(dataMap['profile']);
+            } else if (dataMap['studentProfile'] is Map<String, dynamic>) {
+              userData = Map<String, dynamic>.from(dataMap['studentProfile']);
+            } else {
+              userData = dataMap;
+            }
           } else {
             userData = Map<String, dynamic>.from(decoded);
           }
