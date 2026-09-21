@@ -230,6 +230,9 @@ class CourseProvider extends ChangeNotifier {
     }
 
     addIdentifier(user.course);
+    addIdentifier(user.courseId);
+    addIdentifier(user.courseRef);
+    addIdentifier(user.registeredCourseId);
     addIdentifier(user.enrolledCourse);
     addIdentifier(user.registeredCourseId);
 

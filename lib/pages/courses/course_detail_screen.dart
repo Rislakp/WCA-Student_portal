@@ -476,7 +476,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                       // Modules Count
                       _buildHeaderMetaChip(
                         icon: Icons.folder_copy_rounded,
-                        label: '${course.modules.length} Modules',
+                        label: '${course.moduleCount} Modules',
                       ),
                       // Lifetime Access
                       _buildHeaderMetaChip(
@@ -730,7 +730,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 children: [
                   _buildStatTag(
                     icon: Icons.layers_rounded,
-                    label: '${modules.length} Modules',
+                    label: '${modules.isNotEmpty ? modules.length : course.moduleCount} Modules',
                     color: AppColors.primary,
                   ),
                   _buildStatTag(

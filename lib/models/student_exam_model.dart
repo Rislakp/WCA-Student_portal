@@ -67,7 +67,10 @@ class StudentExamModel {
 
   /// Factory constructor to parse a [StudentExamModel] from JSON map.
   factory StudentExamModel.fromJson(Map<String, dynamic> json) {
-    final dynamic rawCourseId = json['courseId'] ?? json['course_id'];
+    final dynamic rawCourseId = json['courseId'] ??
+        json['course_id'] ??
+        json['courseRef'] ??
+        json['course_ref'];
     final dynamic courseObject = json['course'];
     final dynamic parsedCourseId = rawCourseId is Map
         ? (rawCourseId['_id'] ?? rawCourseId['id'] ?? rawCourseId['courseId'])
@@ -76,12 +79,15 @@ class StudentExamModel {
                 ? (courseObject['_id'] ??
                     courseObject['id'] ??
                     courseObject['courseId'])
-                : null));
+                : (courseObject is String ? courseObject : null)));
     final dynamic parsedCourseName = json['courseName'] ??
         json['courseTitle'] ??
         (courseObject is Map
             ? (courseObject['name'] ?? courseObject['title'])
-            : null);
+            : (courseObject is String &&
+                    !RegExp(r'^[a-fA-F0-9]{24}$').hasMatch(courseObject.trim())
+                ? courseObject
+                : null));
     final double marksPerQ = _asDouble(json['marksPerQuestion']);
     final double negMark = _asDouble(json['negativeMark'], fallback:
         _asDouble(json['negativeMarks'], fallback:

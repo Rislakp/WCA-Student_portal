@@ -9,6 +9,7 @@ import 'package:student_frontend/models/student_exam_model.dart';
 import 'package:student_frontend/models/test_result_model.dart';
 import 'package:student_frontend/models/auth_model.dart';
 import 'package:student_frontend/services/auth_service.dart';
+import 'package:student_frontend/services/grand_mock_service.dart';
 
 /// Service responsible for fetching available mock exams, starting exam sessions,
 /// and submitting test answers.
@@ -17,6 +18,7 @@ import 'package:student_frontend/services/auth_service.dart';
 /// toggle is honoured automatically.
 class StudentExamService {
   static const String _authBoxName = 'authBox';
+  final GrandMockService _grandMockService = GrandMockService();
 
   /// Retrieves the JWT token, checking Hive first then SharedPreferences.
   /// This mirrors [AuthService.getToken()] to avoid false "Session expired" errors.
@@ -42,16 +44,11 @@ class StudentExamService {
 
   /// Fetches available exams for the authenticated student, optionally filtered by [testType].
   ///
-  /// GET `/api/student/exams?testType=grand_mock|course_test`
-  /// Includes `Authorization: Bearer <token>` header.
-  ///
-  /// After receiving the API response the list is ALSO filtered client-side so
-  /// only exams whose `courseId` matches the student's `registeredCourseId` are
-  /// returned.  This guarantees an AIAPGET student never sees KPSC/UPSC exams
-  /// even if the backend returns them.
-  ///
-  /// Throws an [Exception] if token is missing/empty or if the HTTP response
-  /// indicates an error.
+  /// - When [testType] is `'grand_mock'`: fetches directly from the global grand mock
+  ///   endpoint without filtering by `courseId`.
+  /// - When [testType] is `'course_test'`: fetches course-specific tests and filters
+  ///   client-side by the student's `registeredCourseId`.
+  /// - When [testType] is null/empty: combines global grand mock tests and course tests.
   Future<List<StudentExamModel>> getAvailableExams({
     String? token,
     String? testType,
@@ -63,11 +60,47 @@ class StudentExamService {
       throw Exception('Session expired. Please log in again.');
     }
 
+    // ── 1. Independent Grand Mock Route ──────────────────────────────────
+    if (testType == 'grand_mock') {
+      return _grandMockService.getGrandMockTests(token: authToken);
+    }
+
+    // ── 2. Combined Overview (All Tests) ─────────────────────────────────
+    if (testType == null || testType.trim().isEmpty) {
+      List<StudentExamModel> grandMocks = [];
+      try {
+        grandMocks = await _grandMockService.getGrandMockTests(token: authToken);
+      } catch (e) {
+        debugPrint('[EXAM API] Error fetching grand mocks for combined view: $e');
+      }
+
+      List<StudentExamModel> courseTests = [];
+      try {
+        courseTests = await _fetchCourseTests(authToken);
+      } catch (e) {
+        debugPrint('[EXAM API] Error fetching course tests for combined view: $e');
+      }
+
+      return [...grandMocks, ...courseTests];
+    }
+
+    // ── 3. Course-Specific Tests ─────────────────────────────────────────
+    return _fetchCourseTests(authToken, testType: testType);
+  }
+
+  /// Fetches course-specific exams, preserving courseId filtering.
+  Future<List<StudentExamModel>> _fetchCourseTests(
+    String authToken, {
+    String? testType,
+  }) async {
     // ── 1. Resolve the student's registered course ─────────────────────────
     final authService = AuthService();
     UserModel? currentUser;
     try {
       currentUser = await authService.getCurrentUser();
+      if (currentUser == null || currentUser.registeredCourseId == null) {
+        currentUser = await authService.fetchUserProfile();
+      }
     } catch (e) {
       debugPrint('[EXAM API] WARNING: Could not fetch current user: $e');
     }
@@ -82,17 +115,29 @@ class StudentExamService {
     debugPrint('registeredCourseId: ${registeredCourseId ?? "(none)"}');
     debugPrint('registeredCourseName: ${registeredCourseName ?? "(none)"}');
 
-    // ── 3. Build URL (only testType query param — courseId filtering is done
-    //       client-side for correctness) ────────────────────────────────────
-    Uri url = Uri.parse(ApiConstants.studentExams);
-    if (testType != null && testType.trim().isNotEmpty) {
-      url = url.replace(queryParameters: {'testType': testType.trim()});
+    // Guard: student must have a registered course to load course tests
+    if (registeredCourseId == null || registeredCourseId.trim().isEmpty) {
+      debugPrint(
+        '[EXAM API] WARNING: Student has no active registeredCourseId. '
+        'Returning empty course test list.',
+      );
+      return [];
     }
+
+    // ── 3. Build URL for course tests using active registeredCourseId ───
+    final Uri baseStudentExamsUri = Uri.parse(ApiConstants.studentExams);
+    final String effectiveType = testType ?? 'course_test';
+    final Map<String, dynamic> queryParams = {
+      'testType': effectiveType.trim(),
+      'courseId': registeredCourseId.trim(),
+    };
+    final Uri url = baseStudentExamsUri.replace(queryParameters: queryParams);
 
     // ── 4. [EXAM API] debug block ───────────────────────────────────────────
     debugPrint('\n[EXAM API]');
     debugPrint('endpoint: $url');
-    debugPrint('testType: ${testType ?? "(all)"}');
+    debugPrint('testType: $effectiveType');
+    debugPrint('courseId: $registeredCourseId');
 
     final Map<String, String> headers = {
       'Content-Type': 'application/json',
@@ -125,37 +170,37 @@ class StudentExamService {
         throw Exception('Server error. Please try again later.');
       }
 
-      Map<String, dynamic> responseData = {};
+      dynamic decodedBody;
       if (response.body.isNotEmpty) {
         try {
-          final decoded = json.decode(response.body);
-          if (decoded is Map<String, dynamic>) {
-            responseData = decoded;
-          } else if (decoded is Map) {
-            responseData = Map<String, dynamic>.from(decoded);
-          }
+          decodedBody = json.decode(response.body);
         } catch (e) {
           debugPrint('[EXAM API] JSON decode error: $e');
         }
       }
 
       if (response.statusCode == 200 || response.statusCode == 201) {
-        // Parse the response: data lives in response['data'] or response['exams']
-        final dynamic rawData = responseData['data'] ?? responseData['exams'];
         List<dynamic> dataList = [];
-        if (rawData is List) {
-          dataList = rawData;
-        } else if (rawData is Map<String, dynamic>) {
-          if (rawData['exams'] is List) {
-            dataList = rawData['exams'] as List;
-          } else if (rawData['data'] is List) {
-            dataList = rawData['data'] as List;
-          } else {
-            dataList = [rawData];
+        if (decodedBody is List) {
+          dataList = decodedBody;
+        } else if (decodedBody is Map) {
+          final map = Map<String, dynamic>.from(decodedBody);
+          final dynamic rawData = map['data'] ?? map['exams'];
+          if (rawData is List) {
+            dataList = rawData;
+          } else if (rawData is Map) {
+            final subMap = Map<String, dynamic>.from(rawData);
+            if (subMap['exams'] is List) {
+              dataList = subMap['exams'] as List;
+            } else if (subMap['data'] is List) {
+              dataList = subMap['data'] as List;
+            } else {
+              dataList = [subMap];
+            }
           }
         }
 
-        debugPrint('total API exams: ${dataList.length}');
+        debugPrint('total API course exams returned: ${dataList.length}');
 
         // Parse all returned exams
         final List<StudentExamModel> allExams = [];
@@ -165,7 +210,14 @@ class StudentExamService {
             continue;
           }
           try {
-            allExams.add(StudentExamModel.fromJson(Map<String, dynamic>.from(item)));
+            final Map<String, dynamic> itemMap = Map<String, dynamic>.from(item);
+            if (itemMap['testType'] == null && itemMap['type'] == null) {
+              itemMap['testType'] = 'course_test';
+            }
+            if (itemMap['courseId'] == null && itemMap['course_id'] == null) {
+              itemMap['courseId'] = registeredCourseId;
+            }
+            allExams.add(StudentExamModel.fromJson(itemMap));
           } catch (error) {
             debugPrint('[EXAM API] Skipping malformed exam entry: $error');
           }
@@ -183,47 +235,39 @@ class StudentExamService {
         }
 
         // ── 6. Client-side courseId filter ───────────────────────────────
-        //
-        // Compare exam.courseId with registeredCourseId using lowercase
-        // string equality ONLY.  No name matching, no title matching,
-        // no hardcoded course names.
-        List<StudentExamModel> filteredExams;
-        if (registeredCourseId != null && registeredCourseId.isNotEmpty) {
-          filteredExams = allExams.where((exam) {
-            final examCourseId = exam.courseId?.trim().toLowerCase() ?? '';
+        final List<StudentExamModel> filteredExams = allExams.where((exam) {
+          final examCourseId = exam.courseId?.trim().toLowerCase() ?? '';
+          if (examCourseId.isNotEmpty) {
             final match = examCourseId == registeredCourseId.trim().toLowerCase();
             debugPrint(
               '  → ${exam.title} (examCourseId: ${exam.courseId}) '
               '${match ? "MATCH" : "NOT MATCH"} (registeredCourseId: $registeredCourseId)',
             );
             return match;
-          }).toList();
-        } else {
-          // If we could not resolve courseId, return empty to avoid leaking
-          // another student's exams
-          debugPrint(
-            '[FILTER] WARNING: registeredCourseId is null/empty — '
-            'cannot safely filter exams. Returning empty list.',
-          );
-          filteredExams = [];
-        }
+          }
+          debugPrint('  → ${exam.title} has no explicit courseId; kept from course query.');
+          return true;
+        }).toList();
 
         // ── 7. [FILTER] summary debug block ─────────────────────────────
         debugPrint('\n[FILTER]');
-        debugPrint('registeredCourseId: ${registeredCourseId ?? "(none)"}');
+        debugPrint('registeredCourseId: $registeredCourseId');
         debugPrint('matchingExamCount: ${filteredExams.length}');
 
         return filteredExams;
       } else {
+        final Map<String, dynamic> errMap = decodedBody is Map
+            ? Map<String, dynamic>.from(decodedBody)
+            : {};
         final String errorMessage = _responseMessage(
-          responseData,
+          errMap,
           'Failed to fetch exams (Status: ${response.statusCode}).',
         );
         debugPrint('[EXAM API] Failed: $errorMessage');
         throw Exception(errorMessage);
       }
     } catch (e) {
-      debugPrint('[EXAM API] Error in getAvailableExams: $e');
+      debugPrint('[EXAM API] Error in _fetchCourseTests: $e');
       rethrow;
     }
   }
@@ -270,7 +314,9 @@ class StudentExamService {
     final String baseUrl = ApiConstants.studentExams;
     Uri url = Uri.parse('$baseUrl/$examId/start');
     final Map<String, dynamic> queryParams = {};
-    if (studentCourseId != null && studentCourseId.trim().isNotEmpty) {
+    if (testType != 'grand_mock' &&
+        studentCourseId != null &&
+        studentCourseId.trim().isNotEmpty) {
       queryParams['courseId'] = studentCourseId.trim();
     }
     if (testType != null && testType.trim().isNotEmpty) {

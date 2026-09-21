@@ -113,18 +113,12 @@ class StudentExamCard extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final bool isCourse = exam.isCourseTest;
 
-    final Color badgeBg = isCourse
-        ? const Color(0xFFEFF6FF)
-        : colorScheme.primaryContainer.withValues(alpha: 0.4);
-    final Color badgeBorder = isCourse
-        ? const Color(0xFFBFDBFE)
-        : colorScheme.primary.withValues(alpha: 0.3);
-    final Color badgeText = isCourse
-        ? const Color(0xFF1D4ED8)
-        : colorScheme.primary;
+    final Color badgeBg = colorScheme.primary.withValues(alpha: 0.08);
+    final Color badgeBorder = colorScheme.primary.withValues(alpha: 0.25);
+    final Color badgeText = colorScheme.primary;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
         color: badgeBg,
         borderRadius: BorderRadius.circular(20),
@@ -133,13 +127,24 @@ class StudentExamCard extends StatelessWidget {
           width: 1,
         ),
       ),
-      child: Text(
-        isCourse ? 'Course Test' : 'Grand Mock',
-        style: theme.textTheme.labelSmall?.copyWith(
-          color: badgeText,
-          fontWeight: FontWeight.w700,
-          fontSize: 12,
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            isCourse ? Icons.menu_book_rounded : Icons.military_tech_rounded,
+            size: 13,
+            color: badgeText,
+          ),
+          const SizedBox(width: 5),
+          Text(
+            isCourse ? 'Course Test' : 'Grand Mock',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: badgeText,
+              fontWeight: FontWeight.w700,
+              fontSize: 12,
+            ),
+          ),
+        ],
       ),
     );
   }

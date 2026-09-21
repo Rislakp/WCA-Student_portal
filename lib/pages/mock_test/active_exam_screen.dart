@@ -466,23 +466,17 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: isCourse
-                            ? const Color(0xFFEFF6FF)
-                            : colorScheme.primaryContainer.withValues(alpha: 0.5),
+                        color: colorScheme.primary.withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(6),
                         border: Border.all(
-                          color: isCourse
-                              ? const Color(0xFFBFDBFE)
-                              : colorScheme.primary.withValues(alpha: 0.3),
+                          color: colorScheme.primary.withValues(alpha: 0.25),
                           width: 1,
                         ),
                       ),
                       child: Text(
                         isCourse ? 'COURSE TEST' : 'GRAND MOCK',
                         style: theme.textTheme.labelSmall?.copyWith(
-                          color: isCourse
-                              ? const Color(0xFF1D4ED8)
-                              : colorScheme.primary,
+                          color: colorScheme.primary,
                           fontWeight: FontWeight.w800,
                           fontSize: 10,
                           letterSpacing: 0.5,
@@ -517,7 +511,7 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
               border: Border.all(
                 color: isTimerLow
                     ? colorScheme.error
-                    : colorScheme.primary.withValues(alpha: 0.3),
+                    : colorScheme.primary.withValues(alpha: 0.25),
               ),
             ),
             child: Row(
@@ -1002,7 +996,7 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
                   boxShadow: isActive
                       ? [
                           BoxShadow(
-                            color: colorScheme.primary.withValues(alpha: 0.3),
+                            color: colorScheme.primary.withValues(alpha: 0.25),
                             blurRadius: 4,
                             offset: const Offset(0, 2),
                           )

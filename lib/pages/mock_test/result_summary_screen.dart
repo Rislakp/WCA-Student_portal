@@ -409,23 +409,17 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
-                        color: isCourse
-                            ? const Color(0xFFEFF6FF)
-                            : colorScheme.primaryContainer.withValues(alpha: 0.4),
+                        color: colorScheme.primary.withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(
-                          color: isCourse
-                              ? const Color(0xFFBFDBFE)
-                              : colorScheme.primary.withValues(alpha: 0.3),
+                          color: colorScheme.primary.withValues(alpha: 0.25),
                           width: 1,
                         ),
                       ),
                       child: Text(
                         isCourse ? 'COURSE TEST RESULT' : 'GRAND MOCK RESULT',
                         style: TextStyle(
-                          color: isCourse
-                              ? const Color(0xFF1D4ED8)
-                              : colorScheme.primary,
+                          color: colorScheme.primary,
                           fontWeight: FontWeight.w800,
                           fontSize: 11,
                           letterSpacing: 0.6,

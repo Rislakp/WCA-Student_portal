@@ -212,7 +212,7 @@ class _CourseCardState extends State<CourseCard> {
                     ),
                     const SizedBox(height: 8),
 
-                    // Duration & Enrolled Count Row
+                    // Duration & Module Count Row
                     Row(
                       children: [
                         Container(
@@ -238,6 +238,37 @@ class _CourseCardState extends State<CourseCard> {
                                     : 'Self-Paced',
                                 style: AppTextStyles.caption.copyWith(
                                   color: AppColors.warningText,
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 11,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.primaryLight,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.folder_copy_rounded,
+                                size: 12,
+                                color: AppColors.primaryDark,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                '${course.moduleCount} ${course.moduleCount == 1 ? 'Module' : 'Modules'}',
+                                style: AppTextStyles.caption.copyWith(
+                                  color: AppColors.primaryDark,
                                   fontWeight: FontWeight.w600,
                                   fontSize: 11,
                                 ),

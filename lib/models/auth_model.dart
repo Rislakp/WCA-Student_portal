@@ -112,21 +112,19 @@ class UserModel {
         nestedCourse?['id'] ??
         nestedCourse?['courseId'] ??
         nestedCourseRef;
-    final dynamic nestedCourseId = rawCourseId is Map
-        ? (rawCourseId['_id'] ?? rawCourseId['id'] ?? rawCourseId['courseId'])
-        : rawCourseId;
-    final String statusStr = (json['accountStatus'] ??
-            json['status'] ??
-            json['approvalStatus'] ??
+
+    final String statusStr = (targetJson['accountStatus'] ??
+            targetJson['status'] ??
+            targetJson['approvalStatus'] ??
             '')
         .toString()
         .toLowerCase()
         .trim();
     final String roleStr =
-        (json['role'] ?? 'student').toString().toLowerCase().trim();
+        (targetJson['role'] ?? 'student').toString().toLowerCase().trim();
     final bool isAdminUser = roleStr == 'admin' || roleStr == 'superadmin';
-    final bool parsedApproved = json['isApproved'] == true ||
-        json['approved'] == true ||
+    final bool parsedApproved = targetJson['isApproved'] == true ||
+        targetJson['approved'] == true ||
         statusStr == 'approved' ||
         statusStr == 'active' ||
         isAdminUser;
@@ -134,11 +132,19 @@ class UserModel {
         ? statusStr
         : (parsedApproved ? 'approved' : 'pending');
 
+    final String? parsedCourseName = extractName(targetJson['course']) ??
+        extractName(targetJson['enrolledCourse']) ??
+        extractName(targetJson['registeredCourse']) ??
+        extractName(targetJson['courseName']) ??
+        extractName(targetJson['preferredCourse']) ??
+        extractName(targetJson['purchasedCourse']) ??
+        extractName(targetJson['package']);
+
     return UserModel(
       id: (json['id'] ?? json['_id'] ?? json['studentId'] ?? '').toString(),
       name: (json['name'] ?? json['username'] ?? json['displayName'] ?? '')
           .toString(),
-      email: (json['email'] ?? '').toString(),
+      email: (targetJson['email'] ?? '').toString(),
       role: roleStr,
       isApproved: parsedApproved,
       accountStatus: parsedStatus,
@@ -164,7 +170,7 @@ class UserModel {
               json['purchasedCourse'] ??
               json['package'])
           ?.toString(),
-      subscriptions: _extractSubscriptionsList(json),
+      subscriptions: _extractSubscriptionsList(targetJson),
     );
   }
 

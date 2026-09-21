@@ -899,7 +899,8 @@ class AuthService {
     try {
       final token = await getToken();
       debugPrint('[AUTH]');
-      debugPrint('studentId: ${(await getCurrentUser())?.id ?? '(unavailable)'}');
+      debugPrint(
+          'studentId: ${(await getCurrentUser())?.id ?? '(unavailable)'}');
       debugPrint('token available: ${token?.trim().isNotEmpty == true}');
       if (token == null || token.trim().isEmpty) return null;
 
@@ -918,7 +919,8 @@ class AuthService {
 
       // Fallback endpoint if /api/auth/me returns 404 or 405
       if (response.statusCode == 404 || response.statusCode == 405) {
-        profileEndpoint = Uri.parse('${ApiConstants.baseUrl}/v1/student/profile');
+        profileEndpoint =
+            Uri.parse('${ApiConstants.baseUrl}/v1/student/profile');
         response = await http.get(
           profileEndpoint,
           headers: headers,

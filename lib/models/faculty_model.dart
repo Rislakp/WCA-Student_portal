@@ -1,4 +1,6 @@
 
+typedef FacultyModel = Faculty;
+
 class Faculty {
   final String id;
   final String name;
@@ -15,7 +17,10 @@ class Faculty {
   final int experienceYears;
   final int studentsCount;
   final List<String> tags;
-  final String? imageUrl;
+  final String? avatarUrl;
+
+  /// Backwards-compatible getter for code expecting `imageUrl`
+  String? get imageUrl => avatarUrl;
 
   const Faculty({
     required this.id,
@@ -33,8 +38,9 @@ class Faculty {
     this.experienceYears = 8,
     this.studentsCount = 3500,
     this.tags = const [],
-    this.imageUrl,
-  });
+    String? avatarUrl,
+    String? imageUrl,
+  }) : avatarUrl = (avatarUrl != null && avatarUrl != '') ? avatarUrl : imageUrl;
 
   factory Faculty.fromJson(Map<String, dynamic> json) {
     // Extract subjects / department fallback
@@ -45,6 +51,30 @@ class Faculty {
       parsedSubjects = List<String>.from(json['departments'].map((e) => e.toString()));
     } else if (json['department'] != null && json['department'].toString().isNotEmpty) {
       parsedSubjects = [json['department'].toString()];
+    }
+
+    // Resolve profile avatar URL checking all backend fallback keys in order
+    final dynamic rawAvatarValue = json['avatarUrl'] ??
+        json['profileImage'] ??
+        json['avatar'] ??
+        json['image'] ??
+        json['imageUrl'] ??
+        json['photo'] ??
+        '';
+
+    String resolvedAvatar = '';
+    if (rawAvatarValue is String) {
+      resolvedAvatar = rawAvatarValue.trim();
+    } else if (rawAvatarValue is Map) {
+      final nestedUrl = rawAvatarValue['url'] ??
+          rawAvatarValue['secure_url'] ??
+          rawAvatarValue['path'] ??
+          rawAvatarValue['src'];
+      if (nestedUrl != null) {
+        resolvedAvatar = nestedUrl.toString().trim();
+      }
+    } else if (rawAvatarValue != null) {
+      resolvedAvatar = rawAvatarValue.toString().trim();
     }
 
     return Faculty(
@@ -69,7 +99,7 @@ class Faculty {
       tags: json['tags'] is List
           ? List<String>.from(json['tags'].map((e) => e.toString()))
           : const [],
-      imageUrl: (json['profileImage'] ?? json['avatar'] ?? json['imageUrl'] ?? json['photo'])?.toString(),
+      avatarUrl: resolvedAvatar.isNotEmpty ? resolvedAvatar : null,
     );
   }
 
@@ -90,7 +120,8 @@ class Faculty {
       'experienceYears': experienceYears,
       'studentsCount': studentsCount,
       'tags': tags,
-      'profileImage': imageUrl,
+      'avatarUrl': avatarUrl,
+      'profileImage': avatarUrl,
     };
   }
 }

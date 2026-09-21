@@ -14,6 +14,12 @@ class Course {
   final bool hasVideoPreview;
   final String? description;
   final String? image;
+  final List<Map<String, dynamic>> modules;
+  final int? totalModules;
+
+  int get moduleCount =>
+      (modules.isNotEmpty ? modules.length : null) ?? totalModules ?? 0;
+  int get totalModulesCount => moduleCount;
 
   const Course({
     this.id,
@@ -31,9 +37,35 @@ class Course {
     this.hasVideoPreview = false,
     this.description,
     this.image,
+    this.modules = const [],
+    this.totalModules,
   });
 
   factory Course.fromJson(Map<String, dynamic> json) {
+    List<Map<String, dynamic>> parsedModules = [];
+    if (json['modules'] is List) {
+      for (final m in json['modules']) {
+        if (m is Map<String, dynamic>) {
+          parsedModules.add(m);
+        } else if (m is Map) {
+          parsedModules.add(Map<String, dynamic>.from(m));
+        }
+      }
+    }
+
+    int? rawTotalModules;
+    if (json['totalModules'] != null ||
+        json['total_modules'] != null ||
+        json['modulesCount'] != null ||
+        json['moduleCount'] != null) {
+      final val = json['totalModules'] ??
+          json['total_modules'] ??
+          json['modulesCount'] ??
+          json['moduleCount'];
+      if (val is num) rawTotalModules = val.toInt();
+      if (val is String) rawTotalModules = int.tryParse(val.trim());
+    }
+
     return Course(
       id: (json['courseId'] ?? json['id'] ?? '') as String,
       title: (json['courseTitle'] ?? json['title'] ?? '') as String,
@@ -50,6 +82,8 @@ class Course {
       hasVideoPreview: json['hasVideoPreview'] == true,
       description: json['description'] as String?,
       image: json['image'] as String?,
+      modules: parsedModules,
+      totalModules: rawTotalModules,
     );
   }
 
@@ -70,6 +104,8 @@ class Course {
       'hasVideoPreview': hasVideoPreview,
       'description': description,
       'image': image,
+      'modules': modules,
+      'totalModules': moduleCount,
     };
   }
 }
