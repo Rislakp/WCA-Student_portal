@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -9,6 +10,8 @@ import 'package:student_frontend/models/auth_model.dart';
 /// Authentication Service managing student and admin login, registration,
 /// session persistence with Hive, and token storage in SharedPreferences.
 class AuthService {
+  /// Render instances can need tens of seconds to wake after inactivity.
+  static const Duration loginRequestTimeout = Duration(seconds: 60);
   static const String _authTokenKey = 'auth_token';
   static const String _userRoleKey = 'user_role';
   static const String _userDataKey = 'user_data';
@@ -34,18 +37,20 @@ class AuthService {
     final Uri url = Uri.parse(endpointUrl);
 
     try {
-      final response = await http.post(
-        url,
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-        },
-        body: json.encode({
-          'email': emailOrUsername.trim(),
-          'username': emailOrUsername.trim(),
-          'password': password,
-        }),
-      );
+      final response = await http
+          .post(
+            url,
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+            },
+            body: json.encode({
+              'email': emailOrUsername.trim(),
+              'username': emailOrUsername.trim(),
+              'password': password,
+            }),
+          )
+          .timeout(loginRequestTimeout);
 
       dynamic decoded;
       try {
@@ -257,6 +262,10 @@ class AuthService {
 
         throw Exception(errorMessage);
       }
+    } on TimeoutException {
+      throw Exception(
+        'The server is taking longer than usual to start. Please try again in a moment.',
+      );
     } on http.ClientException catch (e) {
       if (e.message.contains('Failed to fetch') ||
           e.message.contains('localhost') ||

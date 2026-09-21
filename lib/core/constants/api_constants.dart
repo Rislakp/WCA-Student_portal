@@ -1,15 +1,33 @@
 /// API Endpoint Constants for Homeopathy Application
 class ApiConstants {
-  /// Toggle between Local Development server and Production server.
-  /// Set [isLocalDev] to `false` for Production (https://api.whitecoat.academy/api)
-  /// or `true` for local development (http://localhost:5000/api).
-  static bool isLocalDev = false;
+  /// The production endpoint must be the default for every packaged build.
+  ///
+  /// A local server can only be selected deliberately with
+  /// `--dart-define=USE_LOCAL_API=true`; it can never be selected by a
+  /// missing/invalid API URL on a physical device.
+  static const bool isLocalDev =
+      bool.fromEnvironment('USE_LOCAL_API', defaultValue: false);
 
   static const String localBaseUrl = 'http://localhost:5000/api';
-  static const String prodBaseUrl = 'https://homeopathybackend-1.onrender.com/api';
+  static const String prodBaseUrl =
+      'https://homeopathybackend-1.onrender.com/api';
 
-  /// Returns the active base URL depending on [isLocalDev].
-  static String get baseUrl => isLocalDev ? localBaseUrl : prodBaseUrl;
+  /// Optional HTTPS override for staging builds. Invalid values safely fall
+  /// back to production instead of producing a relative/localhost URL.
+  static const String _configuredBaseUrl =
+      String.fromEnvironment('API_BASE_URL', defaultValue: prodBaseUrl);
+
+  static String get baseUrl {
+    if (isLocalDev) return localBaseUrl;
+
+    final Uri? configured = Uri.tryParse(_configuredBaseUrl);
+    if (configured != null &&
+        configured.scheme == 'https' &&
+        configured.host.isNotEmpty) {
+      return _configuredBaseUrl.replaceFirst(RegExp(r'/+$'), '');
+    }
+    return prodBaseUrl;
+  }
 
   /// Auth Endpoints
   static String get login => '$baseUrl/auth/login';
@@ -39,17 +57,18 @@ class ApiConstants {
   static String get studentCourses => '$baseUrl/student/courses';
   static String studentCourseLearn(String courseId) =>
       '$studentCourses/$courseId/learn';
-  static String courseLearn(String courseId) =>
-      '$courses/$courseId/learn';
+  static String courseLearn(String courseId) => '$courses/$courseId/learn';
   static String directCourseLearn(String courseId) =>
       '${baseUrl.replaceAll('/api', '')}/courses/$courseId/learn';
   static String studentCourseProgress(String courseId) =>
       '$studentCourses/$courseId/progress';
   static String courseProgress(String courseId) =>
       '$courses/$courseId/progress';
-  static String studentPatchLessonProgress(String courseId, String moduleId, String lessonId) =>
+  static String studentPatchLessonProgress(
+          String courseId, String moduleId, String lessonId) =>
       '$studentCourses/$courseId/modules/$moduleId/lessons/$lessonId/progress';
-  static String patchLessonProgress(String courseId, String moduleId, String lessonId) =>
+  static String patchLessonProgress(
+          String courseId, String moduleId, String lessonId) =>
       '$courses/$courseId/modules/$moduleId/lessons/$lessonId/progress';
   static String get recordings => '$baseUrl/recordings';
   static String get liveRecords => '$baseUrl/live-records';

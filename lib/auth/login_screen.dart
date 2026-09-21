@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -103,6 +105,7 @@ class _LoginModalCardState extends State<LoginModalCard> {
 
   bool _isResetPasswordMode = false;
   bool _isLoading = false;
+  bool _isWakingServer = false;
   bool _obscurePassword = true;
   bool _obscureNewPassword = true;
   bool _obscureConfirmPassword = true;
@@ -140,6 +143,10 @@ class _LoginModalCardState extends State<LoginModalCard> {
 
     setState(() {
       _isLoading = true;
+      _isWakingServer = false;
+    });
+    final Timer wakeUpTimer = Timer(const Duration(seconds: 8), () {
+      if (mounted && _isLoading) setState(() => _isWakingServer = true);
     });
 
     try {
@@ -232,9 +239,11 @@ class _LoginModalCardState extends State<LoginModalCard> {
         );
       }
     } finally {
+      wakeUpTimer.cancel();
       if (mounted) {
         setState(() {
           _isLoading = false;
+          _isWakingServer = false;
         });
       }
     }
@@ -699,15 +708,27 @@ class _LoginModalCardState extends State<LoginModalCard> {
               ),
             ),
             child: _isLoading
-                ? const SizedBox(
-                    height: 22,
-                    width: 22,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2.5,
-                      valueColor: AlwaysStoppedAnimation<Color>(
-                        Colors.white,
+                ? Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const SizedBox(
+                        height: 22,
+                        width: 22,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            Colors.white,
+                          ),
+                        ),
                       ),
-                    ),
+                      if (_isWakingServer) ...[
+                        const SizedBox(width: 10),
+                        Text('Waking up the server…',
+                            style: GoogleFonts.inter(
+                                fontSize: isSmallScreen ? 13 : 14,
+                                fontWeight: FontWeight.w600)),
+                      ],
+                    ],
                   )
                 : Text(
                     'Sign In',

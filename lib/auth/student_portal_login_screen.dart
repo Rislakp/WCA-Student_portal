@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
@@ -31,6 +33,7 @@ class _StudentPortalLoginScreenState extends State<StudentPortalLoginScreen>
   late Animation<double> _fadeAnimation;
 
   bool _isLoading = false;
+  bool _isWakingServer = false;
   bool _obscurePassword = true;
   String? _errorMessage;
 
@@ -63,7 +66,11 @@ class _StudentPortalLoginScreenState extends State<StudentPortalLoginScreen>
     FocusScope.of(context).unfocus();
     setState(() {
       _isLoading = true;
+      _isWakingServer = false;
       _errorMessage = null;
+    });
+    final Timer wakeUpTimer = Timer(const Duration(seconds: 8), () {
+      if (mounted && _isLoading) setState(() => _isWakingServer = true);
     });
     try {
       final res = await _authService.loginStudent(
@@ -71,11 +78,10 @@ class _StudentPortalLoginScreenState extends State<StudentPortalLoginScreen>
         password: password,
       );
       if (!mounted) return;
-      final String accountStatus =
-          (res['accountStatus'] ?? res['status'] ?? '')
-              .toString()
-              .toLowerCase()
-              .trim();
+      final String accountStatus = (res['accountStatus'] ?? res['status'] ?? '')
+          .toString()
+          .toLowerCase()
+          .trim();
       final bool isRejected = accountStatus == 'rejected';
       if (isRejected) {
         await _authService.logout();
@@ -98,6 +104,7 @@ class _StudentPortalLoginScreenState extends State<StudentPortalLoginScreen>
             ? e.message
             : 'Network error. Please check your connection.';
         _isLoading = false;
+        _isWakingServer = false;
       });
     } catch (e) {
       if (!mounted) return;
@@ -116,7 +123,14 @@ class _StudentPortalLoginScreenState extends State<StudentPortalLoginScreen>
               : raw;
         });
       }
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _isWakingServer = false;
+        });
+      }
+    } finally {
+      wakeUpTimer.cancel();
     }
   }
 
@@ -152,9 +166,7 @@ class _StudentPortalLoginScreenState extends State<StudentPortalLoginScreen>
             const SizedBox(height: 10),
             Text(message,
                 style: GoogleFonts.inter(
-                    fontSize: 14,
-                    color: const Color(0xFF64748B),
-                    height: 1.5),
+                    fontSize: 14, color: const Color(0xFF64748B), height: 1.5),
                 textAlign: TextAlign.center),
             const SizedBox(height: 24),
             SizedBox(
@@ -254,9 +266,7 @@ class _StudentPortalLoginScreenState extends State<StudentPortalLoginScreen>
               Text(
                 'Login to access your learning dashboard.',
                 style: GoogleFonts.inter(
-                    fontSize: 14,
-                    color: const Color(0xFF64748B),
-                    height: 1.5),
+                    fontSize: 14, color: const Color(0xFF64748B), height: 1.5),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 32),
@@ -292,8 +302,12 @@ class _StudentPortalLoginScreenState extends State<StudentPortalLoginScreen>
                 onTrailingTap: () =>
                     setState(() => _obscurePassword = !_obscurePassword),
                 validator: (v) {
-                  if (v == null || v.isEmpty) return 'Please enter your password';
-                  if (v.length < 6) return 'Password must be at least 6 characters';
+                  if (v == null || v.isEmpty) {
+                    return 'Please enter your password';
+                  }
+                  if (v.length < 6) {
+                    return 'Password must be at least 6 characters';
+                  }
                   return null;
                 },
               ),
@@ -323,13 +337,13 @@ class _StudentPortalLoginScreenState extends State<StudentPortalLoginScreen>
               if (_errorMessage != null) ...[
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 14, vertical: 11),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
                   decoration: BoxDecoration(
                     color: const Color(0xFFFEE2E2),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(
-                        color: _errorColor.withValues(alpha: 0.35)),
+                    border:
+                        Border.all(color: _errorColor.withValues(alpha: 0.35)),
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -366,11 +380,23 @@ class _StudentPortalLoginScreenState extends State<StudentPortalLoginScreen>
                     elevation: 0,
                   ),
                   child: _isLoading
-                      ? const SizedBox(
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(
-                              color: Colors.white, strokeWidth: 2.5),
+                      ? Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(
+                                  color: Colors.white, strokeWidth: 2.5),
+                            ),
+                            if (_isWakingServer) ...[
+                              const SizedBox(width: 10),
+                              Text('Waking up the server…',
+                                  style: GoogleFonts.inter(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600)),
+                            ],
+                          ],
                         )
                       : Row(
                           mainAxisAlignment: MainAxisAlignment.center,
@@ -390,8 +416,8 @@ class _StudentPortalLoginScreenState extends State<StudentPortalLoginScreen>
               ),
               const SizedBox(height: 24),
               Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 16, vertical: 12),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                 decoration: BoxDecoration(
                   color: const Color(0xFFF5F0E8),
                   borderRadius: BorderRadius.circular(10),

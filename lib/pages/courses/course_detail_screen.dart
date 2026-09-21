@@ -539,14 +539,26 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       for (var l in lessons) {
         final lMap = l is Map ? l : {};
         
-        final videoUrl = lMap['videoUrl']?.toString().trim() ?? '';
-        if (videoUrl.isNotEmpty) {
-          totalVideosCount++;
+        final videoParts = lMap['videoParts'] ?? lMap['videos'] ?? lMap['subVideos'] ?? lMap['videoList'];
+        if (videoParts is List && videoParts.isNotEmpty) {
+          totalVideosCount += videoParts.length;
+        } else {
+          final videoUrl = (lMap['videoUrl'] ?? lMap['mediaUrlOrPath'] ?? '').toString().trim();
+          if (videoUrl.isNotEmpty) {
+            totalVideosCount++;
+          }
         }
         
-        final pdfNotes = lMap['pdfNotes'];
+        final pdfNotes = lMap['pdfNotes'] ?? lMap['pdfFiles'] ?? lMap['studyNotes'];
         if (pdfNotes is List) {
           totalDocsCount += pdfNotes.length;
+        } else if ((lMap['pdfUrl'] ?? lMap['documentUrl'] ?? '').toString().trim().isNotEmpty) {
+          totalDocsCount++;
+        }
+
+        final attachments = lMap['attachments'] ?? lMap['worksheets'] ?? lMap['assignmentFiles'] ?? lMap['tasks'];
+        if (attachments is List) {
+          totalDocsCount += attachments.length;
         }
       }
     }
@@ -828,6 +840,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   }) {
     final String title = (moduleData['moduleTitle'] ??
             moduleData['title'] ??
+            moduleData['name'] ??
             'Module $moduleIndex')
         .toString();
     final lessons = moduleData['lessons'] as List? ?? [];
@@ -930,7 +943,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             ),
           ),
 
-          // Expanded Lessons List
+          // Expanded Lessons List (Maps over every lesson under the module)
           if (isExpanded) ...[
             const Divider(height: 1, color: AppColors.divider),
             if (lessons.isEmpty)
@@ -948,23 +961,28 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 ),
               )
             else
-              ListView.separated(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                padding: EdgeInsets.zero,
-                itemCount: lessons.length,
-                separatorBuilder: (context, idx) =>
-                    const Divider(height: 1, color: AppColors.divider),
-                itemBuilder: (context, lessonIdx) {
-                  final lesson = lessons[lessonIdx] as Map? ?? {};
-                  return _buildLessonItem(
-                    context: context,
-                    lessonIndex: lessonIdx + 1,
-                    lesson: lesson,
-                    isEnrolled: isEnrolled,
-                    moduleId: (moduleData['_id'] ?? moduleData['id'] ?? '').toString(),
-                  );
-                },
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                child: Column(
+                  children: [
+                    ...lessons.asMap().entries.map((entry) {
+                      final lessonIdx = entry.key;
+                      final lesson = entry.value as Map? ?? {};
+                      return Padding(
+                        padding: EdgeInsets.only(
+                          bottom: lessonIdx == lessons.length - 1 ? 0 : 12,
+                        ),
+                        child: _buildLessonItem(
+                          context: context,
+                          lessonIndex: lessonIdx + 1,
+                          lesson: lesson,
+                          isEnrolled: isEnrolled,
+                          moduleId: (moduleData['_id'] ?? moduleData['id'] ?? '').toString(),
+                        ),
+                      );
+                    }),
+                  ],
+                ),
               ),
           ],
         ],
@@ -980,9 +998,10 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     required String moduleId,
   }) {
     final rawType = (lesson['lessonType'] ?? lesson['type'] ?? 'Recorded Video').toString();
-    final isVideoOrLive = rawType.toLowerCase().contains('video') ||
-        rawType.toLowerCase().contains('live') ||
-        rawType.toLowerCase().contains('lecture');
+    final isLiveType = rawType.toLowerCase().contains('live');
+    final isVideoType = rawType.toLowerCase().contains('video') ||
+        rawType.toLowerCase().contains('lecture') ||
+        rawType.toLowerCase().contains('stream');
     final mediaUrlOrPath = (lesson['mediaUrlOrPath'] ??
             lesson['mediaUrl'] ??
             lesson['videoUrl'] ??
@@ -990,15 +1009,19 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             '')
         .toString();
     final fileOrLink = (lesson['fileOrLink'] ?? '').toString();
-    final lessonTitle = (lesson['lessonTitle'] ?? lesson['title'] ?? 'Lesson $lessonIndex').toString();
+    final lessonTitle = (lesson['lessonTitle'] ?? lesson['title'] ?? lesson['name'] ?? 'Lesson $lessonIndex').toString();
     final durationOrPages = (lesson['durationOrPages'] ?? lesson['duration'] ?? '').toString();
     final meetingUrl = (lesson['meetingUrl'] ??
             lesson['liveLink'] ??
             lesson['meetingLink'] ??
             lesson['zoomLink'] ??
+            lesson['googleMeetLink'] ??
+            lesson['liveUrl'] ??
             '')
         .toString()
         .trim();
+
+    final lessonId = (lesson['_id'] ?? lesson['id'] ?? '').toString();
 
     // 1. Extract or synthesize video parts
     List<Map<String, dynamic>> videoParts = [];
@@ -1006,6 +1029,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       lesson['videoParts'],
       lesson['videos'],
       lesson['videoList'],
+      lesson['subVideos'],
+      lesson['recordedVideos'],
+      lesson['videoFiles'],
     ];
 
     for (var key in rawVideoKeys) {
@@ -1061,16 +1087,16 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       });
     }
 
-    // 2. Extract PDF Notes & Documents
+    // 2. Extract PDF Notes & Study Documents
     List<Map<String, dynamic>> pdfNotes = [];
     final rawPdfKeys = [
       lesson['pdfNotes'],
       lesson['pdfFiles'],
       lesson['pdfAttachments'],
-      lesson['attachments'],
-      lesson['documents'],
-      lesson['materials'],
       lesson['notes'],
+      lesson['studyNotes'],
+      lesson['studyDocuments'],
+      lesson['studyMaterials'],
     ];
 
     for (var key in rawPdfKeys) {
@@ -1098,7 +1124,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     'PDF Study Material')
                 .toString();
 
-            // Route video files from generic attachments to videoParts
+            // Route video files to videoParts
             if (docType.contains('video') ||
                 docUrl.toLowerCase().endsWith('.mp4') ||
                 docUrl.toLowerCase().endsWith('.webm') ||
@@ -1106,7 +1132,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               if (docUrl.isNotEmpty && !videoParts.any((v) => v['url'] == docUrl)) {
                 videoParts.add({
                   'title': docTitle,
-                  'subtitle': docSubtitle.contains('PDF') ? 'HD Video Lecture' : docSubtitle,
+                  'subtitle': 'HD Video Lecture',
                   'url': docUrl,
                 });
               }
@@ -1140,37 +1166,6 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       }
     }
 
-    // Inspect files array: lesson['files']
-    if (lesson['files'] is List && (lesson['files'] as List).isNotEmpty) {
-      for (var f in lesson['files']) {
-        if (f is Map) {
-          final fUrl = (f['url'] ?? f['secure_url'] ?? f['fileUrl'] ?? f['path'] ?? '').toString().trim();
-          final fType = (f['type'] ?? f['fileType'] ?? '').toString().toLowerCase();
-          final fName = (f['name'] ?? f['title'] ?? 'Material ${pdfNotes.length + 1}').toString();
-          final fSize = (f['size'] ?? f['pages'] ?? '').toString();
-
-          if (fType.contains('video') ||
-              fUrl.toLowerCase().endsWith('.mp4') ||
-              fUrl.toLowerCase().endsWith('.webm') ||
-              fUrl.toLowerCase().endsWith('.mov')) {
-            if (fUrl.isNotEmpty && !videoParts.any((v) => v['url'] == fUrl)) {
-              videoParts.add({
-                'title': fName,
-                'subtitle': fSize.isNotEmpty ? fSize : 'HD Video Lecture',
-                'url': fUrl,
-              });
-            }
-          } else if (fUrl.isNotEmpty && !pdfNotes.any((p) => p['url'] == fUrl)) {
-            pdfNotes.add({
-              'title': fName,
-              'subtitle': fSize.isNotEmpty ? fSize : 'PDF Document',
-              'url': fUrl,
-            });
-          }
-        }
-      }
-    }
-
     // Direct lesson PDF URL property
     final directPdfUrl = (lesson['pdfUrl'] ?? lesson['documentUrl'] ?? '').toString().trim();
     if (directPdfUrl.isNotEmpty && !pdfNotes.any((p) => p['url'] == directPdfUrl)) {
@@ -1181,8 +1176,108 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       });
     }
 
+    // 3. Extract Attachments & Task Worksheets
+    List<Map<String, dynamic>> attachments = [];
+    final rawAttachmentKeys = [
+      lesson['attachments'],
+      lesson['assignmentFiles'],
+      lesson['assignments'],
+      lesson['worksheets'],
+      lesson['taskWorksheets'],
+      lesson['tasks'],
+      lesson['materials'],
+      lesson['resources'],
+      lesson['files'],
+      lesson['resourceFiles'],
+      lesson['documents'],
+    ];
+
+    for (var key in rawAttachmentKeys) {
+      if (key is List && key.isNotEmpty) {
+        for (var att in key) {
+          if (att is Map) {
+            final attUrl = (att['url'] ??
+                    att['secure_url'] ??
+                    att['secureUrl'] ??
+                    att['fileUrl'] ??
+                    att['path'] ??
+                    '')
+                .toString()
+                .trim();
+            final attType = (att['type'] ?? att['fileType'] ?? '').toString().toLowerCase();
+            final attTitle = (att['name'] ??
+                    att['title'] ??
+                    'Attachment ${attachments.length + 1}')
+                .toString();
+            final attSubtitle = (att['size'] ??
+                    att['subtitle'] ??
+                    att['pages'] ??
+                    'Resource Material')
+                .toString();
+
+            if (attUrl.isEmpty) continue;
+
+            // Route videos to videoParts
+            if (attType.contains('video') ||
+                attUrl.toLowerCase().endsWith('.mp4') ||
+                attUrl.toLowerCase().endsWith('.webm') ||
+                attUrl.toLowerCase().endsWith('.mov')) {
+              if (!videoParts.any((v) => v['url'] == attUrl)) {
+                videoParts.add({
+                  'title': attTitle,
+                  'subtitle': 'HD Video Lecture',
+                  'url': attUrl,
+                });
+              }
+            } else if (!pdfNotes.any((p) => p['url'] == attUrl) &&
+                !attachments.any((a) => a['url'] == attUrl)) {
+              if (attTitle.toLowerCase().contains('notes') && !pdfNotes.any((p) => p['url'] == attUrl)) {
+                pdfNotes.add({
+                  'url': attUrl,
+                  'title': attTitle,
+                  'subtitle': attSubtitle.isNotEmpty ? attSubtitle : 'PDF Document',
+                });
+              } else {
+                attachments.add({
+                  'url': attUrl,
+                  'title': attTitle,
+                  'subtitle': attSubtitle,
+                  'type': attType.isNotEmpty
+                      ? attType.toUpperCase()
+                      : (attUrl.contains('.')
+                          ? attUrl.split('.').last.split('?').first.toUpperCase()
+                          : 'FILE'),
+                });
+              }
+            }
+          } else if (att is String && att.trim().isNotEmpty) {
+            final s = att.trim();
+            if (s.toLowerCase().endsWith('.mp4') ||
+                s.toLowerCase().endsWith('.webm') ||
+                s.toLowerCase().endsWith('.mov')) {
+              if (!videoParts.any((v) => v['url'] == s)) {
+                videoParts.add({
+                  'title': 'Video Lecture ${videoParts.length + 1}',
+                  'subtitle': 'HD Video Lecture',
+                  'url': s,
+                });
+              }
+            } else if (!pdfNotes.any((p) => p['url'] == s) && !attachments.any((a) => a['url'] == s)) {
+              final fileName = s.contains('/') ? s.split('/').last.split('?').first : 'Resource';
+              attachments.add({
+                'title': fileName,
+                'subtitle': 'Resource File',
+                'url': s,
+                'type': s.contains('.') ? s.split('.').last.split('?').first.toUpperCase() : 'FILE',
+              });
+            }
+          }
+        }
+      }
+    }
+
     // Fallback for single video or single document from mediaUrlOrPath / fileOrLink
-    if (videoParts.isEmpty && isVideoOrLive && meetingUrl.isEmpty) {
+    if (videoParts.isEmpty && (isVideoType || isLiveType) && meetingUrl.isEmpty) {
       final fallbackUrl = mediaUrlOrPath.isNotEmpty ? mediaUrlOrPath : fileOrLink;
       if (fallbackUrl.trim().isNotEmpty) {
         videoParts.add({
@@ -1193,7 +1288,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       }
     }
 
-    if (pdfNotes.isEmpty && !isVideoOrLive && meetingUrl.isEmpty) {
+    if (pdfNotes.isEmpty && attachments.isEmpty && !isVideoType && !isLiveType && meetingUrl.isEmpty) {
       final fallbackUrl = mediaUrlOrPath.isNotEmpty ? mediaUrlOrPath : fileOrLink;
       if (fallbackUrl.trim().isNotEmpty) {
         final fileName = fileOrLink.isNotEmpty
@@ -1210,10 +1305,15 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     }
 
     final bool hasSubResources =
-        videoParts.isNotEmpty || pdfNotes.isNotEmpty || meetingUrl.isNotEmpty;
+        videoParts.isNotEmpty || pdfNotes.isNotEmpty || attachments.isNotEmpty || meetingUrl.isNotEmpty;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFFFAFBFC),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1222,21 +1322,27 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             children: [
               // Lesson Leading Type Icon
               Container(
-                width: 32,
-                height: 32,
+                width: 34,
+                height: 34,
                 decoration: BoxDecoration(
-                  color: isVideoOrLive
-                      ? AppColors.primaryLight
-                      : const Color(0xFFFEE2E2),
+                  color: isLiveType
+                      ? const Color(0xFFEEF2FF)
+                      : (isVideoType
+                          ? AppColors.primaryLight
+                          : const Color(0xFFFEE2E2)),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Center(
                   child: Icon(
-                    isVideoOrLive
-                        ? Icons.play_circle_fill_rounded
-                        : Icons.description_rounded,
-                    size: 18,
-                    color: isVideoOrLive ? AppColors.primary : const Color(0xFFDC2626),
+                    isLiveType
+                        ? Icons.videocam_rounded
+                        : (isVideoType
+                            ? Icons.play_circle_fill_rounded
+                            : Icons.description_rounded),
+                    size: 19,
+                    color: isLiveType
+                        ? const Color(0xFF4F46E5)
+                        : (isVideoType ? AppColors.primary : const Color(0xFFDC2626)),
                   ),
                 ),
               ),
@@ -1256,13 +1362,51 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                       ),
                     ),
                     const SizedBox(height: 2),
-                    Text(
-                      rawType,
-                      style: GoogleFonts.inter(
-                        fontSize: 11,
-                        color: AppColors.textMuted,
-                        fontWeight: FontWeight.w500,
-                      ),
+                    Row(
+                      children: [
+                        if (isLiveType) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEEF2FF),
+                              borderRadius: BorderRadius.circular(4),
+                              border: Border.all(color: const Color(0xFFC7D2FE)),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFFEF4444),
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'LIVE CLASS',
+                                  style: GoogleFonts.inter(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: const Color(0xFF4338CA),
+                                    letterSpacing: 0.5,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        Text(
+                          rawType,
+                          style: GoogleFonts.inter(
+                            fontSize: 11,
+                            color: AppColors.textMuted,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -1289,22 +1433,35 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             ],
           ),
 
-          // Subparts breakdown (Videos with PLAY, PDFs with PREVIEW + DOWNLOAD, Meeting link)
+          // Subparts breakdown (Live Class, Video Parts, PDF Notes, Attachments)
           if (hasSubResources) ...[
             const SizedBox(height: 12),
 
-            // Live Class Meeting Link
+            // 1. Live Class Meeting Link Card
             if (meetingUrl.isNotEmpty) ...[
               _buildMeetingLinkTile(context, meetingUrl, isEnrolled),
               const SizedBox(height: 8),
             ],
 
-            // Video Parts - Displays proper "Play" action button (access gated)
+            // 2. Recorded Video Parts Section
             if (videoParts.isNotEmpty) ...[
-              ...videoParts.map((vp) {
-                final vpTitle = vp['title'] ?? 'Video Lecture';
-                final vpSubtitle = vp['subtitle'] ?? 'HD Video Stream';
-                final vpUrl = vp['url'] ?? '';
+              if (videoParts.length > 1 || pdfNotes.isNotEmpty || attachments.isNotEmpty || meetingUrl.isNotEmpty)
+                _buildSectionHeader(
+                  icon: Icons.video_library_rounded,
+                  title: 'RECORDED VIDEO PARTS',
+                  count: videoParts.length,
+                  color: AppColors.primary,
+                ),
+              ...videoParts.asMap().entries.map((entry) {
+                final idx = entry.key + 1;
+                final vp = entry.value;
+                final vpTitle = (vp['title'] != null && vp['title'].toString().trim().isNotEmpty)
+                    ? vp['title'].toString()
+                    : 'Part $idx: Video Lecture';
+                final vpSubtitle = (vp['subtitle'] != null && vp['subtitle'].toString().trim().isNotEmpty)
+                    ? vp['subtitle'].toString()
+                    : 'HD Video Stream';
+                final vpUrl = (vp['url'] ?? '').toString();
 
                 return _buildVideoPartActionTile(
                   context: context,
@@ -1313,17 +1470,29 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   videoUrl: vpUrl,
                   isEnrolled: isEnrolled,
                   moduleId: moduleId,
-                  lessonId: (lesson['_id'] ?? lesson['id'] ?? '').toString(),
+                  lessonId: lessonId,
+                  partIndex: videoParts.length > 1 ? idx : null,
                 );
               }),
+              const SizedBox(height: 6),
             ],
 
-            // PDF Notes & Documents - Displays both "Preview" and "Download" action buttons (access gated)
+            // 3. PDF Notes & Study Documents Section
             if (pdfNotes.isNotEmpty) ...[
+              _buildSectionHeader(
+                icon: Icons.picture_as_pdf_rounded,
+                title: 'PDF NOTES & STUDY DOCUMENTS',
+                count: pdfNotes.length,
+                color: const Color(0xFFDC2626),
+              ),
               ...pdfNotes.map((pdf) {
-                final pdfTitle = pdf['title'] ?? 'Study Notes.pdf';
-                final pdfSubtitle = pdf['subtitle'] ?? 'PDF Document';
-                final pdfUrl = pdf['url'] ?? '';
+                final pdfTitle = (pdf['title'] != null && pdf['title'].toString().trim().isNotEmpty)
+                    ? pdf['title'].toString()
+                    : 'Study Notes.pdf';
+                final pdfSubtitle = (pdf['subtitle'] != null && pdf['subtitle'].toString().trim().isNotEmpty)
+                    ? pdf['subtitle'].toString()
+                    : 'PDF Document';
+                final pdfUrl = (pdf['url'] ?? '').toString();
 
                 return _buildPdfActionTile(
                   context: context,
@@ -1332,14 +1501,46 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   pdfUrl: pdfUrl,
                   isEnrolled: isEnrolled,
                   moduleId: moduleId,
-                  lessonId: (lesson['_id'] ?? lesson['id'] ?? '').toString(),
+                  lessonId: lessonId,
+                );
+              }),
+              const SizedBox(height: 6),
+            ],
+
+            // 4. Attachments & Task Worksheets Section
+            if (attachments.isNotEmpty) ...[
+              _buildSectionHeader(
+                icon: Icons.assignment_rounded,
+                title: 'ATTACHMENTS & TASK WORKSHEETS',
+                count: attachments.length,
+                color: const Color(0xFF0D9488),
+              ),
+              ...attachments.map((att) {
+                final attTitle = (att['title'] != null && att['title'].toString().trim().isNotEmpty)
+                    ? att['title'].toString()
+                    : 'Worksheet Material';
+                final attSubtitle = (att['subtitle'] != null && att['subtitle'].toString().trim().isNotEmpty)
+                    ? att['subtitle'].toString()
+                    : 'Worksheet / Resource';
+                final attUrl = (att['url'] ?? '').toString();
+                final attType = (att['type'] ?? 'FILE').toString().toUpperCase();
+
+                return _buildAttachmentActionTile(
+                  context: context,
+                  title: attTitle,
+                  subtitle: attSubtitle,
+                  fileUrl: attUrl,
+                  fileType: attType,
+                  isEnrolled: isEnrolled,
+                  moduleId: moduleId,
+                  lessonId: lessonId,
                 );
               }),
             ],
           ] else ...[
             // Fallback action tile if lesson has no explicit subparts
             const SizedBox(height: 10),
-            if (isVideoOrLive)
+            if (isVideoType || isLiveType)
               _buildVideoPartActionTile(
                 context: context,
                 title: lessonTitle,
@@ -1349,7 +1550,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 videoUrl: mediaUrlOrPath.isNotEmpty ? mediaUrlOrPath : fileOrLink,
                 isEnrolled: isEnrolled,
                 moduleId: moduleId,
-                lessonId: (lesson['_id'] ?? lesson['id'] ?? '').toString(),
+                lessonId: lessonId,
               )
             else
               _buildPdfActionTile(
@@ -1361,7 +1562,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 pdfUrl: mediaUrlOrPath.isNotEmpty ? mediaUrlOrPath : fileOrLink,
                 isEnrolled: isEnrolled,
                 moduleId: moduleId,
-                lessonId: (lesson['_id'] ?? lesson['id'] ?? '').toString(),
+                lessonId: lessonId,
               ),
           ],
         ],
@@ -1370,8 +1571,50 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
-  // Action Tiles: Video (Play) & PDF (Preview + Download) Matching Admin Panel
+  // Action Tiles: Video (Play), PDF & Attachments (Preview + Download), Meeting
   // ─────────────────────────────────────────────────────────────────────────────
+  Widget _buildSectionHeader({
+    required IconData icon,
+    required String title,
+    required int count,
+    required Color color,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 4, bottom: 6, left: 2),
+      child: Row(
+        children: [
+          Icon(icon, size: 13, color: color),
+          const SizedBox(width: 6),
+          Text(
+            title,
+            style: GoogleFonts.inter(
+              fontSize: 10.5,
+              fontWeight: FontWeight.w700,
+              color: color,
+              letterSpacing: 0.5,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              '$count',
+              style: GoogleFonts.inter(
+                fontSize: 9.5,
+                fontWeight: FontWeight.w700,
+                color: color,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildVideoPartActionTile({
     required BuildContext context,
     required String title,
@@ -1380,6 +1623,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     required bool isEnrolled,
     required String moduleId,
     required String lessonId,
+    int? partIndex,
   }) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -1430,7 +1674,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                         border: Border.all(color: const Color(0xFFDBEAFE)),
                       ),
                       child: Text(
-                        'VIDEO',
+                        partIndex != null ? 'PART $partIndex' : 'VIDEO',
                         style: GoogleFonts.inter(
                           fontSize: 9.5,
                           fontWeight: FontWeight.w700,
@@ -1440,11 +1684,14 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                       ),
                     ),
                     const SizedBox(width: 6),
-                    Text(
-                      subtitle,
-                      style: GoogleFonts.inter(
-                        fontSize: 11,
-                        color: AppColors.textMuted,
+                    Expanded(
+                      child: Text(
+                        subtitle,
+                        style: GoogleFonts.inter(
+                          fontSize: 11,
+                          color: AppColors.textMuted,
+                        ),
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ],
@@ -1590,11 +1837,14 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                       ),
                     ),
                     const SizedBox(width: 6),
-                    Text(
-                      subtitle,
-                      style: GoogleFonts.inter(
-                        fontSize: 11,
-                        color: AppColors.textMuted,
+                    Expanded(
+                      child: Text(
+                        subtitle,
+                        style: GoogleFonts.inter(
+                          fontSize: 11,
+                          color: AppColors.textMuted,
+                        ),
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                   ],
@@ -1720,32 +1970,296 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     );
   }
 
-  Widget _buildMeetingLinkTile(BuildContext context, String meetingUrl, bool isEnrolled) {
+  Widget _buildAttachmentActionTile({
+    required BuildContext context,
+    required String title,
+    required String subtitle,
+    required String fileUrl,
+    required String fileType,
+    required bool isEnrolled,
+    required String moduleId,
+    required String lessonId,
+  }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: const Color(0xFFEEF2FF),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFFC7D2FE)),
+        color: const Color(0xFFF8FAFC),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
       child: Row(
         children: [
-          const Icon(Icons.videocam_rounded, color: Color(0xFF4F46E5), size: 20),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'Live Interactive Class Link',
-              style: GoogleFonts.inter(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: const Color(0xFF3730A3),
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: isEnrolled ? const Color(0xFFCCFBF1) : const Color(0xFFF1F5F9),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Center(
+              child: Icon(
+                isEnrolled ? Icons.assignment_rounded : Icons.lock_outline_rounded,
+                size: 18,
+                color: isEnrolled ? const Color(0xFF0F766E) : AppColors.textMuted,
               ),
             ),
           ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF0FDFA),
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(color: const Color(0xFF99F6E4)),
+                      ),
+                      child: Text(
+                        fileType.isNotEmpty ? fileType : 'RESOURCE',
+                        style: GoogleFonts.inter(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF0F766E),
+                          letterSpacing: 0.5,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        subtitle,
+                        style: GoogleFonts.inter(
+                          fontSize: 11,
+                          color: AppColors.textMuted,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+
+          // PREVIEW Action Button
+          OutlinedButton.icon(
+            onPressed: () {
+              if (!isEnrolled) {
+                _promptEnrollment('preview "$title"');
+                return;
+              }
+              if (fileUrl.trim().isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Document preview is currently unavailable.'),
+                    backgroundColor: Colors.orangeAccent,
+                  ),
+                );
+                return;
+              }
+              final resolvedUrl = DocumentViewerUtils.resolveUrl(fileUrl);
+              _recordActivity(
+                type: 'preview',
+                title: 'Previewed Resource Material',
+                subtitle: title,
+              );
+              _recordLessonProgress(
+                moduleId: moduleId,
+                lessonId: lessonId,
+                pdfDownloaded: true,
+              );
+              FileDownloadHelper.previewDocument(
+                context,
+                resolvedUrl,
+                title: title,
+              );
+            },
+            icon: Icon(
+              isEnrolled ? Icons.visibility_rounded : Icons.lock_outline_rounded,
+              size: 15,
+            ),
+            label: Text(
+              isEnrolled ? 'Preview' : 'Locked',
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: isEnrolled ? AppColors.primary : AppColors.textMuted,
+              side: BorderSide(
+                color: isEnrolled ? AppColors.primary : const Color(0xFFCBD5E1),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+
+          // DOWNLOAD Action Button
+          ElevatedButton.icon(
+            onPressed: () {
+              if (!isEnrolled) {
+                _promptEnrollment('download "$title"');
+                return;
+              }
+              if (fileUrl.trim().isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Document download is currently unavailable.'),
+                    backgroundColor: Colors.orangeAccent,
+                  ),
+                );
+                return;
+              }
+              final resolvedUrl = DocumentViewerUtils.resolveUrl(fileUrl);
+              _recordActivity(
+                type: 'download',
+                title: 'Downloaded Resource Material',
+                subtitle: title,
+              );
+              _recordLessonProgress(
+                moduleId: moduleId,
+                lessonId: lessonId,
+                pdfDownloaded: true,
+              );
+              FileDownloadHelper.downloadFromUrl(
+                context,
+                resolvedUrl,
+                fileName: title,
+              );
+            },
+            icon: Icon(
+              isEnrolled ? Icons.download_rounded : Icons.lock_rounded,
+              size: 15,
+            ),
+            label: Text(
+              isEnrolled ? 'Download' : 'Locked',
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: isEnrolled ? const Color(0xFF0F766E) : const Color(0xFF94A3B8),
+              foregroundColor: Colors.white,
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildMeetingLinkTile(BuildContext context, String meetingUrl, bool isEnrolled) {
+    final cleanUrl = DocumentViewerUtils.resolveUrl(meetingUrl);
+    final isZoom = cleanUrl.toLowerCase().contains('zoom.us');
+    final isMeet = cleanUrl.toLowerCase().contains('meet.google');
+    final platformName = isZoom ? 'Zoom' : (isMeet ? 'Google Meet' : 'Live Room');
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFEEF2FF),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0xFFC7D2FE), width: 1.2),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: const Color(0xFF4F46E5),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const Center(
+              child: Icon(Icons.videocam_rounded, color: Colors.white, size: 20),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        'Live Interactive Class Link',
+                        style: GoogleFonts.inter(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFF312E81),
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE0E7FF),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Text(
+                        platformName,
+                        style: GoogleFonts.inter(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF3730A3),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Join real-time lecture with instructor & peers',
+                  style: GoogleFonts.inter(
+                    fontSize: 11,
+                    color: const Color(0xFF4338CA),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
           ElevatedButton.icon(
             onPressed: () {
               if (!isEnrolled) {
                 _promptEnrollment('join the live session');
+                return;
+              }
+              if (cleanUrl.isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Live class link is not available yet.'),
+                    backgroundColor: Colors.orangeAccent,
+                  ),
+                );
                 return;
               }
               _recordActivity(
@@ -1755,7 +2269,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               );
               FileDownloadHelper.previewDocument(
                 context,
-                meetingUrl,
+                cleanUrl,
                 title: 'Live Class Session',
               );
             },
@@ -1763,13 +2277,20 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               isEnrolled ? Icons.open_in_new_rounded : Icons.lock_rounded,
               size: 14,
             ),
-            label: Text(isEnrolled ? 'Join Class' : 'Locked'),
+            label: Text(
+              isEnrolled ? 'Join Class' : 'Locked',
+              style: GoogleFonts.inter(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
             style: ElevatedButton.styleFrom(
               backgroundColor: isEnrolled ? const Color(0xFF4F46E5) : const Color(0xFF94A3B8),
               foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              elevation: 0,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(8),
               ),
             ),
           ),

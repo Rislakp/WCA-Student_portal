@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:student_frontend/services/auth_service.dart';
+import 'package:student_frontend/core/constants/api_constants.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -22,7 +23,21 @@ void main() {
   });
 
   group('AuthService Tests', () {
-    test('SharedPreferences and Hive mock and timestamp recording helper', () async {
+    test('production API uses an explicit HTTPS Render URL', () {
+      expect(ApiConstants.isLocalDev, isFalse);
+      expect(
+          ApiConstants.baseUrl, 'https://homeopathybackend-1.onrender.com/api');
+      final Uri uri = Uri.parse(ApiConstants.login);
+      expect(uri.scheme, 'https');
+      expect(uri.host, 'homeopathybackend-1.onrender.com');
+    });
+
+    test('login allows enough time for a Render cold start', () {
+      expect(AuthService.loginRequestTimeout, const Duration(seconds: 60));
+    });
+
+    test('SharedPreferences and Hive mock and timestamp recording helper',
+        () async {
       SharedPreferences.setMockInitialValues({});
       final authService = AuthService();
 
