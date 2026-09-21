@@ -29,12 +29,12 @@ class ResponsiveLayout extends StatelessWidget {
   final WidgetBuilder? ultraWideBuilder;
 
   const ResponsiveLayout({
-    Key? key,
+    super.key,
     required this.mobileBuilder,
     this.tabletBuilder,
     this.desktopBuilder,
     this.ultraWideBuilder,
-  }) : super(key: key);
+  });
 
   @override
   Widget build(BuildContext context) {

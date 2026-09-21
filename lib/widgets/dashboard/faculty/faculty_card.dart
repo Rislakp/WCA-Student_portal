@@ -242,36 +242,34 @@ class _FacultyCardState extends State<FacultyCard> {
   }
 
   Widget _buildAvatar(Faculty f) {
+    final String avatarUrl = (f.avatarUrl ?? f.imageUrl ?? '').trim();
+    final bool hasAvatar = avatarUrl.isNotEmpty;
+
     return Container(
       width: 72,
       height: 72,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [AppColors.primaryLight, Color(0xFFFBF2DE)],
-        ),
         border: Border.all(color: AppColors.primaryBorder, width: 2),
-        image: f.imageUrl != null
-            ? DecorationImage(
-                image: NetworkImage(f.imageUrl!),
-                fit: BoxFit.cover,
+      ),
+      child: CircleAvatar(
+        radius: 34,
+        backgroundColor: const Color(0xFFFBF2DE),
+        backgroundImage: hasAvatar ? NetworkImage(avatarUrl) : null,
+        onBackgroundImageError: hasAvatar ? (_, __) {} : null,
+        child: !hasAvatar
+            ? Center(
+                child: Text(
+                  _getInitials(f.name),
+                  style: GoogleFonts.inter(
+                    color: AppColors.primaryDark,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 22,
+                  ),
+                ),
               )
             : null,
       ),
-      child: f.imageUrl == null
-          ? Center(
-              child: Text(
-                _getInitials(f.name),
-                style: GoogleFonts.inter(
-                  color: AppColors.primaryDark,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 22,
-                ),
-              ),
-            )
-          : null,
     );
   }
 
@@ -339,25 +337,37 @@ class _FacultyDetailsDialog extends StatelessWidget {
                 ),
                 child: Row(
                   children: [
-                    Container(
-                      width: 64,
-                      height: 64,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: const Color(0xFFBD851E),
-                        border: Border.all(color: Colors.white, width: 2),
-                      ),
-                      child: Center(
-                        child: Text(
-                          faculty.name.contains('Dr.') ? 'Dr' : 'MD',
-                          style: GoogleFonts.inter(
-                            color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 22,
-                          ),
+                    () {
+                      final String dialogAvatarUrl = (faculty.avatarUrl ?? faculty.imageUrl ?? '').trim();
+                      final bool hasDialogAvatar = dialogAvatarUrl.isNotEmpty;
+
+                      return Container(
+                        width: 64,
+                        height: 64,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 2),
                         ),
-                      ),
-                    ),
+                        child: CircleAvatar(
+                          radius: 30,
+                          backgroundColor: const Color(0xFFBD851E),
+                          backgroundImage: hasDialogAvatar ? NetworkImage(dialogAvatarUrl) : null,
+                          onBackgroundImageError: hasDialogAvatar ? (_, __) {} : null,
+                          child: !hasDialogAvatar
+                              ? Center(
+                                  child: Text(
+                                    faculty.name.contains('Dr.') ? 'Dr' : 'MD',
+                                    style: GoogleFonts.inter(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 22,
+                                    ),
+                                  ),
+                                )
+                              : null,
+                        ),
+                      );
+                    }(),
                     const SizedBox(width: 16),
                     Expanded(
                       child: Column(
