@@ -898,7 +898,10 @@ class AuthService {
   Future<UserModel?> fetchUserProfile() async {
     try {
       final token = await getToken();
-      if (token == null || token.isEmpty) return null;
+      debugPrint('[AUTH]');
+      debugPrint('studentId: ${(await getCurrentUser())?.id ?? '(unavailable)'}');
+      debugPrint('token available: ${token?.trim().isNotEmpty == true}');
+      if (token == null || token.trim().isEmpty) return null;
 
       final Map<String, String> headers = {
         'Content-Type': 'application/json',
@@ -907,18 +910,24 @@ class AuthService {
       };
 
       // 1. Call Fresh Profile Endpoint (/api/auth/me)
+      Uri profileEndpoint = Uri.parse(ApiConstants.me);
       http.Response response = await http.get(
-        Uri.parse(ApiConstants.me),
+        profileEndpoint,
         headers: headers,
       );
 
       // Fallback endpoint if /api/auth/me returns 404 or 405
       if (response.statusCode == 404 || response.statusCode == 405) {
+        profileEndpoint = Uri.parse('${ApiConstants.baseUrl}/v1/student/profile');
         response = await http.get(
-          Uri.parse('${ApiConstants.baseUrl}/v1/student/profile'),
+          profileEndpoint,
           headers: headers,
         );
       }
+
+      debugPrint('[STUDENT PROFILE]');
+      debugPrint('endpoint: $profileEndpoint');
+      debugPrint('status: ${response.statusCode}');
 
       if (response.statusCode == 403) {
         // User account was explicitly rejected by administrator
@@ -949,20 +958,33 @@ class AuthService {
         }
 
         Map<String, dynamic>? userData;
-        if (decoded is Map<String, dynamic>) {
-          if (decoded['user'] is Map<String, dynamic>) {
-            userData = Map<String, dynamic>.from(decoded['user']);
-          } else if (decoded['data'] is Map<String, dynamic> &&
-              decoded['data']['user'] is Map<String, dynamic>) {
-            userData = Map<String, dynamic>.from(decoded['data']['user']);
-          } else if (decoded['data'] is Map<String, dynamic>) {
-            userData = Map<String, dynamic>.from(decoded['data']);
-          } else if (decoded['student'] is Map<String, dynamic>) {
-            userData = Map<String, dynamic>.from(decoded['student']);
-          } else if (decoded['profile'] is Map<String, dynamic>) {
-            userData = Map<String, dynamic>.from(decoded['profile']);
+        if (decoded is Map) {
+          final responseMap = Map<String, dynamic>.from(decoded);
+          if (responseMap['user'] is Map) {
+            userData = Map<String, dynamic>.from(responseMap['user']);
+          } else if (responseMap['data'] is Map &&
+              (responseMap['data'] as Map)['user'] is Map) {
+            userData = Map<String, dynamic>.from(
+              (responseMap['data'] as Map)['user'],
+            );
+          } else if (responseMap['data'] is Map &&
+              (responseMap['data'] as Map)['student'] is Map) {
+            userData = Map<String, dynamic>.from(
+              (responseMap['data'] as Map)['student'],
+            );
+          } else if (responseMap['data'] is Map &&
+              (responseMap['data'] as Map)['profile'] is Map) {
+            userData = Map<String, dynamic>.from(
+              (responseMap['data'] as Map)['profile'],
+            );
+          } else if (responseMap['data'] is Map) {
+            userData = Map<String, dynamic>.from(responseMap['data']);
+          } else if (responseMap['student'] is Map) {
+            userData = Map<String, dynamic>.from(responseMap['student']);
+          } else if (responseMap['profile'] is Map) {
+            userData = Map<String, dynamic>.from(responseMap['profile']);
           } else {
-            userData = Map<String, dynamic>.from(decoded);
+            userData = responseMap;
           }
         }
 
@@ -997,11 +1019,12 @@ class AuthService {
 
           final user = UserModel.fromJson(userData);
 
-          debugPrint('[STUDENT COURSE]');
+          debugPrint('[STUDENT PROFILE]');
           debugPrint('studentId: ${user.id}');
           debugPrint('studentName: ${user.name}');
           debugPrint('course: ${user.course}');
           debugPrint('courseId: ${user.courseId}');
+          debugPrint('registeredCourseId: ${user.registeredCourseId}');
 
           // Update Local Storage (Hive & SharedPreferences)
           final Box authBox = await _getAuthBox();
@@ -1020,10 +1043,13 @@ class AuthService {
           return user;
         }
       }
-      return await getCurrentUser();
+      debugPrint('[STUDENT PROFILE] No usable profile was returned.');
+      return null;
     } catch (e) {
       debugPrint('AuthService.fetchUserProfile error: $e');
-      return await getCurrentUser();
+      // A cached user is not authoritative for course access. Callers must
+      // surface this as a profile/API failure instead of using a stale course.
+      return null;
     }
   }
 

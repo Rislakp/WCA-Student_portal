@@ -80,10 +80,14 @@ class UserModel {
 
   /// Single source of truth for the student's registered course ID
   String? get registeredCourseId {
-    final ref = courseRef?.trim();
-    if (ref != null && ref.isNotEmpty) return ref.toLowerCase();
     final id = courseId?.trim();
-    return id?.isNotEmpty == true ? id!.toLowerCase() : null;
+    if (id?.isNotEmpty == true) return id!.toLowerCase();
+
+    // Some profile responses expose the same database reference as courseRef.
+    // It is only a fallback: courseId is the identifier used by the student
+    // course endpoints and must not be replaced by a business course code.
+    final ref = courseRef?.trim();
+    return ref?.isNotEmpty == true ? ref!.toLowerCase() : null;
   }
 
   /// Single source of truth for the student's registered course Name
@@ -93,6 +97,8 @@ class UserModel {
   }
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
+    final dynamic courseValue = json['course'];
+    final Map? nestedCourse = courseValue is Map ? courseValue : null;
     final dynamic rawCourseRef = json['courseRef'] ?? json['course_ref'];
     final dynamic nestedCourseRef = rawCourseRef is Map
         ? (rawCourseRef['_id'] ?? rawCourseRef['id'])
@@ -102,6 +108,9 @@ class UserModel {
         json['course_id'] ??
         json['enrolledCourseId'] ??
         json['packageId'] ??
+        nestedCourse?['_id'] ??
+        nestedCourse?['id'] ??
+        nestedCourse?['courseId'] ??
         nestedCourseRef;
     final dynamic nestedCourseId = rawCourseId is Map
         ? (rawCourseId['_id'] ?? rawCourseId['id'] ?? rawCourseId['courseId'])
@@ -126,7 +135,7 @@ class UserModel {
         : (parsedApproved ? 'approved' : 'pending');
 
     return UserModel(
-      id: (json['id'] ?? json['_id'] ?? '').toString(),
+      id: (json['id'] ?? json['_id'] ?? json['studentId'] ?? '').toString(),
       name: (json['name'] ?? json['username'] ?? json['displayName'] ?? '')
           .toString(),
       email: (json['email'] ?? '').toString(),
@@ -137,7 +146,10 @@ class UserModel {
       contactNumber: (json['contactNumber'] ?? json['phone'])?.toString(),
       qualification: json['qualification']?.toString(),
       dateOfBirth: (json['dateOfBirth'] ?? json['dob'])?.toString(),
-      course: (json['course'] ??
+      course: ((nestedCourse?['courseTitle'] ??
+                  nestedCourse?['title'] ??
+                  nestedCourse?['name']) ??
+              (courseValue is! Map ? courseValue : null) ??
               json['enrolledCourse'] ??
               json['courseName'] ??
               json['preferredCourse'] ??
@@ -147,7 +159,7 @@ class UserModel {
       courseId: nestedCourseId?.toString(),
       courseRef: nestedCourseRef?.toString(),
       enrolledCourse: (json['enrolledCourse'] ??
-              json['course'] ??
+              (courseValue is! Map ? courseValue : null) ??
               json['preferredCourse'] ??
               json['purchasedCourse'] ??
               json['package'])
