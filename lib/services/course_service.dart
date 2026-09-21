@@ -9,17 +9,22 @@ import 'package:student_frontend/services/auth_service.dart';
 class CourseService {
   final AuthService _authService = AuthService();
 
-  /// Fetches published and active courses for students from `/api/student/courses`.
-  Future<List<CourseModel>> getActiveCourses() async {
+  /// Fetches the authenticated student's course(s) from `/api/student/courses`.
+  /// When [registeredCourseId] is provided, only the exact database identifier
+  /// from the fresh student profile is returned.
+  Future<List<CourseModel>> getActiveCourses({String? registeredCourseId}) async {
     final Uri url = Uri.parse(ApiConstants.studentCourses);
-    debugPrint('CourseService.getActiveCourses -> GET $url');
+    final String resolvedCourseId = registeredCourseId?.trim().toLowerCase() ?? '';
+    debugPrint('[COURSE API]');
+    debugPrint('endpoint: $url');
+    debugPrint('courseId: ${resolvedCourseId.isEmpty ? '(missing)' : resolvedCourseId}');
 
     try {
       final token = await _authService.getToken();
       if (token == null || token.trim().isEmpty) {
         const errorMsg = 'CourseService.getActiveCourses: Token is missing or null. Unauthorized.';
         debugPrint(errorMsg);
-        return [];
+        throw Exception('Session expired. Please log in again.');
       }
 
       final headers = {
@@ -31,44 +36,41 @@ class CourseService {
           .get(url, headers: headers)
           .timeout(const Duration(seconds: 10));
 
-      debugPrint('CourseService.getActiveCourses status: ${response.statusCode}');
-      debugPrint('CourseService.getActiveCourses body: ${response.body}');
+      debugPrint('status: ${response.statusCode}');
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         final decoded = json.decode(response.body);
-        // Parse the response JSON where data is inside response.data['data']
-        final dynamic rawData = decoded is Map<String, dynamic>
-            ? (decoded['data'] ?? decoded['courses'])
-            : decoded;
+        final courseMaps = _extractCourseMaps(decoded);
+        debugPrint('response count: ${courseMaps.length}');
 
-        List<dynamic> courseList = [];
-        if (rawData is List) {
-          courseList = rawData;
-        } else if (rawData is Map<String, dynamic>) {
-          // If a single course object is returned inside data
-          courseList = [rawData];
+        final matchedMaps = resolvedCourseId.isEmpty
+            ? courseMaps
+            : courseMaps.where((course) {
+                final matches = _courseMatchesId(course, resolvedCourseId);
+                if (matches) {
+                  debugPrint('matched course: ${_courseDocumentId(course)}');
+                }
+                return matches;
+              }).toList();
+        if (resolvedCourseId.isNotEmpty && matchedMaps.isEmpty) {
+          debugPrint('matched course: none');
         }
 
-        if (courseList.isNotEmpty) {
-          final courses = courseList
-              .whereType<Map<String, dynamic>>()
-              .map(CourseModel.fromJson)
-              .where((c) => c.title.trim().isNotEmpty)
-              .toList();
-
-          for (final course in courses) {
-            debugPrint('[STUDENT REGISTERED COURSE] id: ${course.id}, title: ${course.title}');
-          }
-
-          return courses;
-        }
+        return matchedMaps
+            .map(CourseModel.fromJson)
+            .where((course) => course.title.trim().isNotEmpty)
+            .toList();
       } else if (response.statusCode == 401 || response.statusCode == 403) {
-        final errorMsg = 'CourseService.getActiveCourses: Token expired or unauthorized (HTTP ${response.statusCode}): ${response.body}';
+        final errorMsg = 'CourseService.getActiveCourses: Token expired or unauthorized (HTTP ${response.statusCode}).';
         debugPrint(errorMsg);
         throw Exception('Session expired or unauthorized. Please log in again.');
       } else {
-        final errorMsg = 'CourseService.getActiveCourses failed with status ${response.statusCode}: ${response.body}';
+        final errorMsg = _responseMessage(
+          response.body,
+          'Unable to load your registered course (HTTP ${response.statusCode}).',
+        );
         debugPrint(errorMsg);
+        throw Exception(errorMsg);
       }
     } catch (e) {
       final errorMsg = 'CourseService.getActiveCourses error: $e';
@@ -76,7 +78,55 @@ class CourseService {
       rethrow;
     }
 
-    return [];
+  }
+
+  static List<Map<String, dynamic>> _extractCourseMaps(dynamic decoded) {
+    dynamic data = decoded;
+    if (decoded is Map) {
+      final root = Map<String, dynamic>.from(decoded);
+      data = root['data'] ?? root['courses'] ?? root['course'] ?? root;
+      if (data is Map) {
+        final nested = Map<String, dynamic>.from(data);
+        data = nested['courses'] ?? nested['course'] ?? nested['data'] ?? nested;
+      }
+    }
+
+    if (data is List) {
+      return data
+          .whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item))
+          .toList();
+    }
+    if (data is Map) return [Map<String, dynamic>.from(data)];
+    return const [];
+  }
+
+  static bool _courseMatchesId(
+    Map<String, dynamic> course,
+    String registeredCourseId,
+  ) {
+    return [course['_id'], course['id'], course['courseId']]
+        .map((value) => value?.toString().trim().toLowerCase() ?? '')
+        .any((value) => value == registeredCourseId);
+  }
+
+  static String _courseDocumentId(Map<String, dynamic> course) {
+    return (course['_id'] ?? course['id'] ?? course['courseId'] ?? '(missing)')
+        .toString();
+  }
+
+  static String _responseMessage(String responseBody, String fallback) {
+    try {
+      final decoded = json.decode(responseBody);
+      if (decoded is Map) {
+        final message = decoded['message'] ?? decoded['error'];
+        final text = message?.toString().trim() ?? '';
+        if (text.isNotEmpty) return text;
+      }
+    } catch (_) {
+      // Keep the status-based fallback for non-JSON responses.
+    }
+    return fallback;
   }
 
   /// Fetches detailed course data including curriculum modules and lessons from `/courses/:id/learn`.

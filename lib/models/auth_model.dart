@@ -80,24 +80,14 @@ class UserModel {
 
   /// Single source of truth for the student's registered course ID
   String? get registeredCourseId {
-    final ref = courseRef?.trim();
-    if (ref != null && ref.isNotEmpty) return ref.toLowerCase();
     final id = courseId?.trim();
-    if (id != null && id.isNotEmpty) return id.toLowerCase();
-    final c = course?.trim();
-    if (c != null && RegExp(r'^[a-fA-F0-9]{24}$').hasMatch(c)) {
-      return c.toLowerCase();
-    }
-    for (final sub in subscriptions) {
-      if (sub is String) {
-        final s = sub.trim();
-        if (s.isNotEmpty) return s.toLowerCase();
-      } else if (sub is Map) {
-        final subId = (sub['courseId'] ?? sub['course_id'] ?? sub['course'] ?? sub['_id'] ?? sub['id'])?.toString().trim();
-        if (subId != null && subId.isNotEmpty) return subId.toLowerCase();
-      }
-    }
-    return null;
+    if (id?.isNotEmpty == true) return id!.toLowerCase();
+
+    // Some profile responses expose the same database reference as courseRef.
+    // It is only a fallback: courseId is the identifier used by the student
+    // course endpoints and must not be replaced by a business course code.
+    final ref = courseRef?.trim();
+    return ref?.isNotEmpty == true ? ref!.toLowerCase() : null;
   }
 
   /// Single source of truth for the student's registered course Name
@@ -107,81 +97,49 @@ class UserModel {
   }
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
-    Map<String, dynamic> targetJson = json;
-    if (json['student'] is Map<String, dynamic>) {
-      targetJson = Map<String, dynamic>.from(json['student']);
-    } else if (json['user'] is Map<String, dynamic>) {
-      targetJson = Map<String, dynamic>.from(json['user']);
-    } else if (json['profile'] is Map<String, dynamic>) {
-      targetJson = Map<String, dynamic>.from(json['profile']);
-    } else if (json['studentProfile'] is Map<String, dynamic>) {
-      targetJson = Map<String, dynamic>.from(json['studentProfile']);
-    }
-
-    if (targetJson['data'] is Map<String, dynamic>) {
-      final dataMap = Map<String, dynamic>.from(targetJson['data']);
-      if (dataMap['student'] is Map<String, dynamic>) {
-        targetJson = Map<String, dynamic>.from(dataMap['student']);
-      } else if (dataMap['user'] is Map<String, dynamic>) {
-        targetJson = Map<String, dynamic>.from(dataMap['user']);
-      } else if (dataMap['profile'] is Map<String, dynamic>) {
-        targetJson = Map<String, dynamic>.from(dataMap['profile']);
-      } else if (dataMap['studentProfile'] is Map<String, dynamic>) {
-        targetJson = Map<String, dynamic>.from(dataMap['studentProfile']);
-      } else {
-        targetJson = dataMap;
-      }
-    }
-
-    String? extractId(dynamic val) {
-      if (val == null) return null;
-      if (val is Map) {
-        final id = val['_id'] ?? val['id'] ?? val['courseId'] ?? val['course_id'];
-        if (id != null && id.toString().trim().isNotEmpty) {
-          return id.toString().trim();
-        }
-      } else if (val is String && val.trim().isNotEmpty) {
-        return val.trim();
-      }
-      return null;
-    }
+    final Map<String, dynamic> targetJson = (json['user'] is Map<String, dynamic>)
+        ? json['user'] as Map<String, dynamic>
+        : (json['data'] is Map<String, dynamic> &&
+                json['data']['user'] is Map<String, dynamic>)
+            ? json['data']['user'] as Map<String, dynamic>
+            : (json['data'] is Map<String, dynamic>
+                ? json['data'] as Map<String, dynamic>
+                : json);
 
     String? extractName(dynamic val) {
       if (val == null) return null;
+      if (val is String && val.trim().isNotEmpty) return val.trim();
       if (val is Map) {
-        final name = val['title'] ?? val['name'] ?? val['courseTitle'] ?? val['courseName'];
-        if (name != null && name.toString().trim().isNotEmpty) {
-          return name.toString().trim();
-        }
-      } else if (val is String && val.trim().isNotEmpty) {
-        if (!RegExp(r'^[a-fA-F0-9]{24}$').hasMatch(val.trim())) {
-          return val.trim();
+        final title = val['courseTitle'] ??
+            val['title'] ??
+            val['name'] ??
+            val['courseName'];
+        if (title != null && title.toString().trim().isNotEmpty) {
+          return title.toString().trim();
         }
       }
       return null;
     }
 
-    final dynamic courseField = targetJson['course'];
-    final dynamic courseIdFromCourseField = courseField is Map
-        ? extractId(courseField)
-        : (courseField is String && RegExp(r'^[a-fA-F0-9]{24}$').hasMatch(courseField.trim())
-            ? courseField.trim()
-            : null);
-
+    final dynamic courseValue = targetJson['course'];
+    final Map? nestedCourse = courseValue is Map ? courseValue : null;
     final dynamic rawCourseRef = targetJson['courseRef'] ?? targetJson['course_ref'];
-    final dynamic nestedCourseRef = extractId(rawCourseRef);
+    final dynamic nestedCourseRef = rawCourseRef is Map
+        ? (rawCourseRef['_id'] ?? rawCourseRef['id'])
+        : rawCourseRef;
 
-    final dynamic rawCourseId = extractId(targetJson['registeredCourseId']) ??
-        extractId(targetJson['registered_course_id']) ??
-        extractId(targetJson['registeredCourse']) ??
-        extractId(targetJson['registered_course']) ??
-        extractId(targetJson['courseId']) ??
-        extractId(targetJson['course_id']) ??
-        extractId(targetJson['enrolledCourseId']) ??
-        extractId(targetJson['enrolled_course_id']) ??
-        extractId(targetJson['packageId']) ??
-        courseIdFromCourseField ??
+    final dynamic rawCourseId = targetJson['courseId'] ??
+        targetJson['course_id'] ??
+        targetJson['enrolledCourseId'] ??
+        targetJson['packageId'] ??
+        nestedCourse?['_id'] ??
+        nestedCourse?['id'] ??
+        nestedCourse?['courseId'] ??
         nestedCourseRef;
+
+    final dynamic nestedCourseId = rawCourseId is Map
+        ? (rawCourseId['_id'] ?? rawCourseId['id'] ?? rawCourseId['courseId'])
+        : rawCourseId;
 
     final String statusStr = (targetJson['accountStatus'] ??
             targetJson['status'] ??
@@ -211,7 +169,7 @@ class UserModel {
         extractName(targetJson['package']);
 
     return UserModel(
-      id: (targetJson['id'] ?? targetJson['_id'] ?? '').toString(),
+      id: (targetJson['id'] ?? targetJson['_id'] ?? targetJson['studentId'] ?? '').toString(),
       name: (targetJson['name'] ?? targetJson['username'] ?? targetJson['displayName'] ?? '')
           .toString(),
       email: (targetJson['email'] ?? '').toString(),
@@ -223,14 +181,15 @@ class UserModel {
       qualification: targetJson['qualification']?.toString(),
       dateOfBirth: (targetJson['dateOfBirth'] ?? targetJson['dob'])?.toString(),
       course: parsedCourseName,
-      courseId: rawCourseId?.toString(),
+      courseId: nestedCourseId?.toString(),
       courseRef: nestedCourseRef?.toString(),
-      enrolledCourse: (targetJson['enrolledCourse'] ??
-              targetJson['course'] ??
-              targetJson['preferredCourse'] ??
-              targetJson['purchasedCourse'] ??
-              targetJson['package'])
-          ?.toString(),
+      enrolledCourse: parsedCourseName ??
+          (targetJson['enrolledCourse'] ??
+                  (courseValue is! Map ? courseValue : null) ??
+                  targetJson['preferredCourse'] ??
+                  targetJson['purchasedCourse'] ??
+                  targetJson['package'])
+              ?.toString(),
       subscriptions: _extractSubscriptionsList(targetJson),
     );
   }

@@ -16,7 +16,11 @@ class CourseProvider extends ChangeNotifier {
   String _selectedCategory = "All Categories";
 
   UserModel? _currentUser;
+  CourseModel? _registeredCourse;
+  String? _resolvedCourseId;
+  bool _courseContextInitialized = false;
   bool _isFetching = false;
+  bool _refreshRequested = false;
   final Set<String> _enrolledCourseIds = {};
   final Set<String> _enrolledTitles = {};
 
@@ -27,6 +31,21 @@ class CourseProvider extends ChangeNotifier {
 
   void _handleAuthChanged() {
     fetchCourses(forceRefresh: true);
+  }
+
+  /// Drops the in-memory course context immediately when the student logs out.
+  /// The next authenticated refresh must rebuild it from that student's profile.
+  void clearSession() {
+    _allCourses = [];
+    _currentUser = null;
+    _registeredCourse = null;
+    _resolvedCourseId = null;
+    _courseContextInitialized = false;
+    _enrolledCourseIds.clear();
+    _enrolledTitles.clear();
+    _errorMessage = null;
+    _isLoading = false;
+    notifyListeners();
   }
 
   @override
@@ -40,6 +59,9 @@ class CourseProvider extends ChangeNotifier {
   String get searchQuery => _searchQuery;
   String get selectedCategory => _selectedCategory;
   UserModel? get currentUser => _currentUser;
+  CourseModel? get registeredCourse => _registeredCourse;
+  String? get resolvedCourseId => _resolvedCourseId;
+  bool get isCourseContextInitialized => _courseContextInitialized;
   int get totalCoursesCount => _allCourses.length;
   List<CourseModel> get allCourses => _allCourses;
 
@@ -79,27 +101,70 @@ class CourseProvider extends ChangeNotifier {
 
   /// Fetches the course catalog and synchronizes the student's profile & subscriptions.
   Future<void> fetchCourses({bool forceRefresh = false}) async {
-    if (_isFetching) return;
+    if (_isFetching) {
+      _refreshRequested = _refreshRequested || forceRefresh;
+      return;
+    }
 
     _isFetching = true;
     _isLoading = true;
     _errorMessage = null;
+    // Keep only an in-memory context from this same authenticated student as
+    // the documented secondary source. Persistent storage is never used as
+    // the final authority for course access.
+    final String? existingStudentId = _currentUser?.id.trim();
+    final String? existingCourseId = _resolvedCourseId;
+    final CourseModel? existingCourse = _registeredCourse;
+    _allCourses = [];
+    _currentUser = null;
+    _registeredCourse = null;
+    _resolvedCourseId = null;
+    _courseContextInitialized = false;
+    _enrolledCourseIds.clear();
+    _enrolledTitles.clear();
     // Removed synchronous notifyListeners() to prevent "setState() or markNeedsBuild() called during build" errors
     // when Provider is initialized on the first frame.
 
     try {
-      // 1. Fetch authenticated user profile & enrollments
-      try {
-        _currentUser = await _authService.fetchUserProfile();
-        _currentUser ??= await _authService.getCurrentUser();
-        _syncUserEnrollments();
-      } catch (e) {
-        debugPrint('CourseProvider: Could not fetch student profile: $e');
+      // 1. The fresh authenticated profile is authoritative for courseId.
+      _currentUser = await _authService.fetchUserProfile();
+      if (_currentUser == null) {
+        final hasSession = await _authService.isLoggedIn();
+        if (hasSession) {
+          throw Exception('Unable to load your student profile. Please try again.');
+        }
+        return;
       }
 
-      // 2. Fetch student's registered courses directly from GET /api/student/courses
-      final courses = await _courseService.getActiveCourses();
+      _resolvedCourseId = _currentUser!.registeredCourseId;
+      if ((_resolvedCourseId == null || _resolvedCourseId!.isEmpty) &&
+          existingStudentId != null &&
+          existingStudentId.isNotEmpty &&
+          existingStudentId == _currentUser!.id.trim() &&
+          existingCourseId != null &&
+          existingCourseId.isNotEmpty &&
+          existingCourse != null) {
+        _resolvedCourseId = existingCourseId;
+        _registeredCourse = existingCourse;
+        debugPrint('[COURSE CONTEXT] Using existing authenticated course context.');
+      }
+      debugPrint('[COURSE CONTEXT]');
+      debugPrint('resolved courseId: ${_resolvedCourseId ?? '(missing)'}');
+
+      if (_resolvedCourseId == null || _resolvedCourseId!.isEmpty) {
+        throw Exception('Your registered course could not be loaded.');
+      }
+      _syncUserEnrollments();
+
+      // 2. The API is already scoped to the authenticated student. Resolve its
+      // result against the profile Mongo/ObjectId before exposing it to the UI.
+      final courses = await _courseService.getActiveCourses(
+        registeredCourseId: _resolvedCourseId,
+      );
       _allCourses = courses;
+      _registeredCourse = courses.isEmpty ? null : courses.first;
+      _courseContextInitialized = _registeredCourse != null;
+      debugPrint('course context initialized: $_courseContextInitialized');
       _errorMessage = null;
     } catch (error) {
       final errorMsg = 'CourseProvider.fetchCourses error: $error';
@@ -110,6 +175,10 @@ class CourseProvider extends ChangeNotifier {
       _isFetching = false;
       _isLoading = false;
       notifyListeners();
+      if (_refreshRequested) {
+        _refreshRequested = false;
+        Future<void>.microtask(() => fetchCourses(forceRefresh: true));
+      }
     }
   }
 
@@ -165,6 +234,7 @@ class CourseProvider extends ChangeNotifier {
     addIdentifier(user.courseRef);
     addIdentifier(user.registeredCourseId);
     addIdentifier(user.enrolledCourse);
+    addIdentifier(user.registeredCourseId);
 
     for (final sub in user.subscriptions) {
       addIdentifier(sub);

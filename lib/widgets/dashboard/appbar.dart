@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:provider/provider.dart';
 import 'package:student_frontend/auth/login_screen.dart';
 import 'package:student_frontend/core/theme/app_colors.dart';
 import 'package:student_frontend/models/auth_model.dart';
+import 'package:student_frontend/pages/courses/provider/course_provider.dart';
 import 'package:student_frontend/responsive/extensions.dart';
 import 'package:student_frontend/services/auth_service.dart';
 import 'package:student_frontend/widgets/dashboard/brand_title.dart';
@@ -201,6 +203,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
       ),
       onSelected: (value) async {
         if (value == 'logout') {
+          context.read<CourseProvider>().clearSession();
           await _authService.logout(context);
           CustomAppBar.authNotifier.value++;
         }
@@ -356,6 +359,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
       ),
       onSelected: (value) async {
         if (value == 'logout') {
+          context.read<CourseProvider>().clearSession();
           await _authService.logout(context);
           CustomAppBar.authNotifier.value++;
         }

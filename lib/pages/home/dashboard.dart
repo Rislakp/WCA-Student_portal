@@ -2,8 +2,7 @@ import 'package:student_frontend/widgets/common_widgetts.dart/import.dart';
 import 'package:student_frontend/responsive/mobile/dashboard_mobile.dart';
 import 'package:student_frontend/responsive/tablet/dashboard_tablet.dart';
 import 'package:student_frontend/responsive/desktop/dashboard_desktop.dart';
-import 'package:student_frontend/models/auth_model.dart';
-import 'package:student_frontend/services/auth_service.dart';
+import 'package:student_frontend/pages/courses/provider/course_provider.dart';
 
 class StudentDashboardScreen extends StatefulWidget {
   const StudentDashboardScreen({super.key});
@@ -13,13 +12,9 @@ class StudentDashboardScreen extends StatefulWidget {
 }
 
 class StudentDashboardScreenState extends State<StudentDashboardScreen> {
-  late final Future<UserModel?> _userProfileFuture;
-
   @override
   void initState() {
     super.initState();
-    _userProfileFuture = AuthService().fetchUserProfile();
-
     Future.microtask(() {
       if (!mounted) return;
       context.read<FacultyProvider>().fetchFaculties();
@@ -29,10 +24,9 @@ class StudentDashboardScreenState extends State<StudentDashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<UserModel?>(
-      future: _userProfileFuture,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
+    return Consumer<CourseProvider>(
+      builder: (context, courseProvider, _) {
+        if (courseProvider.isLoading) {
           return const Scaffold(
             body: Center(
               child: CircularProgressIndicator(),
@@ -40,10 +34,26 @@ class StudentDashboardScreenState extends State<StudentDashboardScreen> {
           );
         }
 
-        final user = snapshot.data;
-        if (user == null ||
-            user.registeredCourseId == null ||
-            user.registeredCourseId!.trim().isEmpty) {
+        final error = courseProvider.errorMessage;
+        if (error != null) {
+          return Scaffold(
+            body: Center(
+              child: Text(
+                error,
+                style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.red),
+                textAlign: TextAlign.center,
+              ),
+            ),
+          );
+        }
+
+        // A valid profile courseId may legitimately have no published content.
+        // In that case keep rendering the existing dashboard/course empty state.
+        if (courseProvider.resolvedCourseId == null ||
+            courseProvider.resolvedCourseId!.trim().isEmpty) {
           return const Scaffold(
             body: Center(
               child: Text(

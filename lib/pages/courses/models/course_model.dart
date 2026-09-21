@@ -231,7 +231,9 @@ class CourseModel {
     );
 
     return CourseModel(
-      id: parseString(json['_id'] ?? json['id'] ?? json['courseId'] ?? json['course_id']),
+      // Student profiles use the Mongo/ObjectId reference. Keep the course
+      // document identifier here as well; `courseId` can be a business code.
+      id: parseString(json['_id'] ?? json['id'] ?? json['courseId']),
       title: parseString(json['courseTitle'] ?? json['title'] ?? json['name']),
       instructor: parseString(
         json['instructor'] ?? json['faculty'] ?? json['teacher'],
