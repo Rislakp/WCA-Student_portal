@@ -46,8 +46,10 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   String? _courseLoadError;
 
   final Map<int, bool> _expandedModules = {};
-  final Set<String> _completedLessons = {};
-  double _studyTimeHours = 0.0;
+  final Map<String, Map<String, dynamic>> _localLessonProgress = {};
+  final Map<String, Map<String, dynamic>> _serverLessonProgress = {};
+  double _apiStudyTimeHours = 0.0;
+  double _localStudyTimeSeconds = 0.0;
   final List<Map<String, dynamic>> _activityLogs = [];
 
   @override
@@ -70,6 +72,11 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         setState(() {
           _course = detailedCourse;
           _courseLoadError = null;
+          _serverLessonProgress
+            ..clear()
+            ..addAll(_extractLessonProgress(progressData));
+          _apiStudyTimeHours = _extractStudyTimeHours(progressData);
+          _hydrateActivityLogs();
           if (_course.modules.isNotEmpty) {
             _expandedModules[0] = true;
           }
@@ -107,6 +114,26 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     bool? pdfDownloaded,
   }) {
     if (moduleId.isEmpty || lessonId.isEmpty) return;
+    final previous = _localLessonProgress[lessonId] ?? const <String, dynamic>{};
+    final next = <String, dynamic>{
+      ...previous,
+      if (videoProgress != null) 'videoProgress': videoProgress,
+      if (videoDuration != null) 'videoDuration': videoDuration,
+      if (videoWatched != null) 'videoWatched': videoWatched,
+      if (pdfDownloaded != null) 'pdfDownloaded': pdfDownloaded,
+    };
+    final wasComplete = _isLessonComplete(previous);
+    final isComplete = _isLessonComplete(next);
+    final previousPosition = (previous['videoProgress'] as num?)?.toDouble() ?? 0.0;
+    final currentPosition = videoProgress ?? previousPosition;
+    final watchedSecondsDelta =
+        (currentPosition - previousPosition).clamp(0.0, double.infinity).toDouble();
+    if (mounted) {
+      setState(() {
+        _localLessonProgress[lessonId] = next;
+        _localStudyTimeSeconds += watchedSecondsDelta;
+      });
+    }
     _courseService.updateLessonProgress(
       courseId: _course.id,
       moduleId: moduleId,
@@ -116,6 +143,13 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       videoWatched: videoWatched,
       pdfDownloaded: pdfDownloaded,
     );
+    if (!wasComplete && isComplete && videoWatched == true) {
+      _recordActivity(
+        type: 'video',
+        title: 'Completed Video Lecture',
+        subtitle: lessonId,
+      );
+    }
   }
 
   void _recordActivity({
@@ -124,9 +158,6 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     required String subtitle,
   }) {
     setState(() {
-      _completedLessons.add(subtitle);
-      _studyTimeHours += 0.5;
-
       IconData icon = Icons.play_circle_filled_rounded;
       Color iconBg = const Color(0xFFEFF6FF);
       Color iconColor = const Color(0xFF2563EB);
@@ -139,6 +170,14 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         icon = Icons.visibility_rounded;
         iconBg = const Color(0xFFFEF2F2);
         iconColor = const Color(0xFFDC2626);
+      } else if (type == 'module') {
+        icon = Icons.task_alt_rounded;
+        iconBg = const Color(0xFFDCFCE7);
+        iconColor = const Color(0xFF15803D);
+      } else if (type == 'live') {
+        icon = Icons.videocam_rounded;
+        iconBg = const Color(0xFFEEF2FF);
+        iconColor = const Color(0xFF4F46E5);
       }
 
       _activityLogs.insert(0, {
@@ -147,7 +186,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         'iconColor': iconColor,
         'title': title,
         'subtitle': subtitle,
-        'time': 'Just now',
+        'occurredAt': DateTime.now(),
       });
       if (_activityLogs.length > 8) {
         _activityLogs.removeLast();
@@ -827,6 +866,124 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         ],
       ),
     );
+  }
+
+  bool _isLessonComplete(Map<dynamic, dynamic> progress) {
+    final watchedPercent = progress['watchedPercent'];
+    final videoProgress = progress['videoProgress'];
+    final videoDuration = progress['videoDuration'];
+    return progress['videoWatched'] == true ||
+        progress['pdfDownloaded'] == true ||
+        progress['completedAt'] != null ||
+        (watchedPercent is num && watchedPercent >= 90) ||
+        (videoProgress is num && videoDuration is num && videoDuration > 0 && videoProgress / videoDuration >= .9);
+  }
+
+  Map<String, Map<String, dynamic>> _extractLessonProgress(Map<String, dynamic>? response) {
+    if (response == null) return {};
+    final results = <String, Map<String, dynamic>>{};
+    void visit(dynamic value, [String? fallbackId]) {
+      if (value is List) {
+        for (final item in value) visit(item);
+      } else if (value is Map) {
+        final map = Map<String, dynamic>.from(value);
+        final id = (map['lessonId'] ?? map['lesson_id'] ?? map['_id'] ?? map['id'] ?? fallbackId)?.toString();
+        if (id != null &&
+            (_isLessonComplete(map) || map.containsKey('videoProgress') || map.containsKey('pdfDownloaded'))) {
+          results[id] = map;
+        }
+        for (final entry in map.entries) {
+          if (entry.value is Map || entry.value is List) visit(entry.value, entry.key);
+        }
+      }
+    }
+
+    visit(response['data'] ?? response);
+    return results;
+  }
+
+  double _extractStudyTimeHours(Map<String, dynamic>? response) {
+    if (response == null) return 0;
+    const hours = ['studyTimeHours', 'studyHours', 'totalStudyHours', 'hoursSpent', 'study_time_hours'];
+    const minutes = ['studyTimeMinutes', 'studyMinutes', 'totalStudyMinutes', 'minutesSpent', 'study_time_minutes'];
+    const seconds = ['studyTimeSeconds', 'studySeconds', 'totalStudySeconds', 'secondsSpent', 'watchTimeSeconds', 'totalWatchTimeSeconds', 'totalWatchTime'];
+    double? parse(dynamic value) {
+      if (value is num) return value.toDouble();
+      final valueText = value?.toString().trim() ?? '';
+      final numeric = double.tryParse(valueText);
+      if (numeric != null) return numeric;
+      final parts = valueText.split(':').map(double.tryParse).toList();
+      return parts.length == 3 && parts.every((part) => part != null)
+          ? parts[0]! + parts[1]! / 60 + parts[2]! / 3600
+          : null;
+    }
+
+    double? found;
+    void visit(dynamic value) {
+      if (found != null) return;
+      if (value is List) {
+        for (final item in value) visit(item);
+      } else if (value is Map) {
+        final map = Map<String, dynamic>.from(value);
+        for (final key in hours) {
+          final parsed = parse(map[key]);
+          if (parsed != null) { found = parsed; return; }
+        }
+        for (final key in minutes) {
+          final parsed = parse(map[key]);
+          if (parsed != null) { found = parsed / 60; return; }
+        }
+        for (final key in seconds) {
+          final parsed = parse(map[key]);
+          if (parsed != null) { found = parsed / 3600; return; }
+        }
+        for (final child in map.values) visit(child);
+      }
+    }
+
+    visit(response['data'] ?? response);
+    return found ?? 0;
+  }
+
+  DateTime? _activityDate(Map<dynamic, dynamic> progress) {
+    final value = progress['completedAt'] ?? progress['updatedAt'] ?? progress['lastAccessedAt'];
+    return value is DateTime ? value : DateTime.tryParse(value?.toString() ?? '');
+  }
+
+  String _activityTimeLabel(DateTime? occurredAt) {
+    if (occurredAt == null) return 'Recent';
+    final difference = DateTime.now().difference(occurredAt);
+    if (difference.inMinutes < 1) return 'Just now';
+    if (difference.inHours < 1) return '${difference.inMinutes}m ago';
+    if (difference.inDays < 1) return '${difference.inHours}h ago';
+    return 'Earlier';
+  }
+
+  void _hydrateActivityLogs() {
+    _activityLogs.clear();
+    for (final module in _course.modules) {
+      for (final lesson in module['lessons'] as List? ?? []) {
+        final lessonMap = lesson is Map ? lesson : const <String, dynamic>{};
+        final lessonId = (lessonMap['_id'] ?? lessonMap['id'] ?? '').toString();
+        final progress = <String, dynamic>{
+          if (lessonMap['progress'] is Map) ...Map<String, dynamic>.from(lessonMap['progress'] as Map),
+          ...?_serverLessonProgress[lessonId],
+        };
+        if (!_isLessonComplete(progress)) continue;
+        _activityLogs.add({
+          'icon': Icons.task_alt_rounded,
+          'iconBg': const Color(0xFFDCFCE7),
+          'iconColor': const Color(0xFF15803D),
+          'title': 'Completed Lesson',
+          'subtitle': (lessonMap['lessonTitle'] ?? lessonMap['title'] ?? 'Course lesson').toString(),
+          'occurredAt': _activityDate(progress),
+        });
+      }
+    }
+    _activityLogs.sort((a, b) =>
+        (b['occurredAt'] as DateTime? ?? DateTime.fromMillisecondsSinceEpoch(0))
+            .compareTo(a['occurredAt'] as DateTime? ?? DateTime.fromMillisecondsSinceEpoch(0)));
+    if (_activityLogs.length > 8) _activityLogs.removeRange(8, _activityLogs.length);
   }
 
   String _studyMaterialKey(Map? item, String url) {
@@ -1979,7 +2136,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               size: 15,
             ),
             label: Text(
-              isEnrolled ? 'Preview' : 'Locked',
+              isEnrolled ? 'View' : 'Locked',
               style: GoogleFonts.inter(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
@@ -1991,65 +2148,6 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               side: BorderSide(
                 color: isEnrolled ? AppColors.primary : const Color(0xFFCBD5E1),
               ),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-
-          // DOWNLOAD Action Button
-          ElevatedButton.icon(
-            onPressed: () {
-              if (!isEnrolled) {
-                _promptEnrollment('download "$title"');
-                return;
-              }
-              if (pdfUrl.trim().isEmpty) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content:
-                        Text('Document download is currently unavailable.'),
-                    backgroundColor: Colors.orangeAccent,
-                  ),
-                );
-                return;
-              }
-              final resolvedUrl = DocumentViewerUtils.resolveUrl(pdfUrl);
-              _recordActivity(
-                type: 'download',
-                title: 'Downloaded Study Material',
-                subtitle: title,
-              );
-              _recordLessonProgress(
-                moduleId: moduleId,
-                lessonId: lessonId,
-                pdfDownloaded: true,
-              );
-              FileDownloadHelper.downloadFromUrl(
-                context,
-                resolvedUrl,
-                fileName: title,
-              );
-            },
-            icon: Icon(
-              isEnrolled ? Icons.download_rounded : Icons.lock_rounded,
-              size: 15,
-            ),
-            label: Text(
-              isEnrolled ? 'Download' : 'Locked',
-              style: GoogleFonts.inter(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: isEnrolled
-                  ? const Color(0xFF0F766E)
-                  : const Color(0xFF94A3B8),
-              foregroundColor: Colors.white,
-              elevation: 0,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(8),
@@ -2193,7 +2291,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               size: 15,
             ),
             label: Text(
-              isEnrolled ? 'Preview' : 'Locked',
+              isEnrolled ? 'View' : 'Locked',
               style: GoogleFonts.inter(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
@@ -2205,65 +2303,6 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               side: BorderSide(
                 color: isEnrolled ? AppColors.primary : const Color(0xFFCBD5E1),
               ),
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-
-          // DOWNLOAD Action Button
-          ElevatedButton.icon(
-            onPressed: () {
-              if (!isEnrolled) {
-                _promptEnrollment('download "$title"');
-                return;
-              }
-              if (fileUrl.trim().isEmpty) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content:
-                        Text('Document download is currently unavailable.'),
-                    backgroundColor: Colors.orangeAccent,
-                  ),
-                );
-                return;
-              }
-              final resolvedUrl = DocumentViewerUtils.resolveUrl(fileUrl);
-              _recordActivity(
-                type: 'download',
-                title: 'Downloaded Resource Material',
-                subtitle: title,
-              );
-              _recordLessonProgress(
-                moduleId: moduleId,
-                lessonId: lessonId,
-                pdfDownloaded: true,
-              );
-              FileDownloadHelper.downloadFromUrl(
-                context,
-                resolvedUrl,
-                fileName: title,
-              );
-            },
-            icon: Icon(
-              isEnrolled ? Icons.download_rounded : Icons.lock_rounded,
-              size: 15,
-            ),
-            label: Text(
-              isEnrolled ? 'Download' : 'Locked',
-              style: GoogleFonts.inter(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: isEnrolled
-                  ? const Color(0xFF0F766E)
-                  : const Color(0xFF94A3B8),
-              foregroundColor: Colors.white,
-              elevation: 0,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(8),
@@ -2678,13 +2717,14 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       totalLessons += lessons.length;
       for (var l in lessons) {
         final lMap = l is Map ? l : {};
-        final pMap = lMap['progress'] is Map ? lMap['progress'] as Map : {};
-        final bool isWatched = pMap['videoWatched'] == true ||
-            pMap['completedAt'] != null ||
-            ((pMap['watchedPercent'] is num) &&
-                (pMap['watchedPercent'] as num) >= 90) ||
-            pMap['pdfDownloaded'] == true;
-        if (isWatched) {
+        final lessonId = (lMap['_id'] ?? lMap['id'] ?? '').toString();
+        final pMap = <String, dynamic>{
+          if (lMap['progress'] is Map)
+            ...Map<String, dynamic>.from(lMap['progress'] as Map),
+          ...?_serverLessonProgress[lessonId],
+          ...?_localLessonProgress[lessonId],
+        };
+        if (_isLessonComplete(pMap)) {
           apiCompletedLessons++;
         }
         if (pMap['videoProgress'] is num) {
@@ -2693,17 +2733,15 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       }
     }
 
-    final int completedLessons = isEnrolled
-        ? (apiCompletedLessons + _completedLessons.length)
-            .clamp(0, totalLessons > 0 ? totalLessons : 1)
-        : 0;
+    final int completedLessons = isEnrolled ? apiCompletedLessons : 0;
     final double progressRatio = isEnrolled && totalLessons > 0
         ? (completedLessons / totalLessons).clamp(0.0, 1.0)
         : 0.0;
     final int progressPercent = (progressRatio * 100).toInt();
-    final double effectiveStudyHours = totalWatchedSeconds > 0
-        ? (totalWatchedSeconds / 3600.0)
-        : _studyTimeHours;
+    final double effectiveStudyHours = _apiStudyTimeHours +
+        (_localStudyTimeSeconds > 0
+            ? _localStudyTimeSeconds / 3600.0
+            : (_apiStudyTimeHours == 0 ? totalWatchedSeconds / 3600.0 : 0));
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -2860,7 +2898,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 iconColor: act['iconColor'] as Color? ?? AppColors.primary,
                 title: (act['title'] ?? 'Course Activity').toString(),
                 subtitle: (act['subtitle'] ?? '').toString(),
-                time: (act['time'] ?? 'Recent').toString(),
+                time: _activityTimeLabel(act['occurredAt'] as DateTime?),
                 isLast: idx == _activityLogs.length - 1,
               );
             }),
