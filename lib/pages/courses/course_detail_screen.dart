@@ -549,17 +549,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
           }
         }
         
-        final pdfNotes = lMap['pdfNotes'] ?? lMap['pdfFiles'] ?? lMap['studyNotes'];
-        if (pdfNotes is List) {
-          totalDocsCount += pdfNotes.length;
-        } else if ((lMap['pdfUrl'] ?? lMap['documentUrl'] ?? '').toString().trim().isNotEmpty) {
-          totalDocsCount++;
-        }
-
-        final attachments = lMap['attachments'] ?? lMap['worksheets'] ?? lMap['assignmentFiles'] ?? lMap['tasks'];
-        if (attachments is List) {
-          totalDocsCount += attachments.length;
-        }
+        totalDocsCount += _countDisplayedStudyMaterials(lMap);
       }
     }
 
@@ -824,6 +814,129 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         ],
       ),
     );
+  }
+
+  String _studyMaterialKey(Map? item, String url) {
+    final id = item == null
+        ? ''
+        : (item['_id'] ??
+                item['id'] ??
+                item['documentId'] ??
+                item['materialId'] ??
+                item['attachmentId'] ??
+                item['fileId'] ??
+                '')
+            .toString()
+            .trim();
+    return id.isNotEmpty ? 'id:$id' : 'url:$url';
+  }
+
+  bool _containsStudyMaterial(
+    List<Map<String, dynamic>> materials,
+    Map? candidate,
+    String url,
+  ) {
+    final key = _studyMaterialKey(candidate, url);
+    return materials.any(
+      (material) => _studyMaterialKey(
+            material,
+            (material['url'] ?? '').toString().trim(),
+          ) ==
+          key,
+    );
+  }
+
+  /// Counts the same non-video study-material cards the lesson renderer shows.
+  /// An API item may occur in multiple source arrays, so its stable ID is used
+  /// when supplied; otherwise its resolved URL is the rendering identity.
+  int _countDisplayedStudyMaterials(Map lesson) {
+    final materialKeys = <String>{};
+
+    bool isVideo(String type, String url) {
+      final lowerUrl = url.toLowerCase();
+      return type.contains('video') ||
+          lowerUrl.endsWith('.mp4') ||
+          lowerUrl.endsWith('.webm') ||
+          lowerUrl.endsWith('.mov');
+    }
+
+    void addMaterial(dynamic item) {
+      if (item == null) return;
+      final itemMap = item is Map ? item : null;
+      final url = itemMap == null
+          ? item.toString().trim()
+          : (itemMap['url'] ??
+                  itemMap['secure_url'] ??
+                  itemMap['secureUrl'] ??
+                  itemMap['fileUrl'] ??
+                  itemMap['pdfUrl'] ??
+                  itemMap['path'] ??
+                  '')
+              .toString()
+              .trim();
+      final type = itemMap == null
+          ? ''
+          : (itemMap['type'] ?? itemMap['fileType'] ?? '')
+              .toString()
+              .toLowerCase();
+      if (url.isEmpty || isVideo(type, url)) return;
+
+      materialKeys.add(_studyMaterialKey(itemMap, url));
+    }
+
+    void addList(dynamic items) {
+      if (items is List) {
+        for (final item in items) {
+          addMaterial(item);
+        }
+      }
+    }
+
+    for (final key in [
+      lesson['pdfNotes'],
+      lesson['pdfFiles'],
+      lesson['pdfAttachments'],
+      lesson['notes'],
+      lesson['studyNotes'],
+      lesson['studyDocuments'],
+      lesson['studyMaterials'],
+      lesson['attachments'],
+      lesson['assignmentFiles'],
+      lesson['assignments'],
+      lesson['worksheets'],
+      lesson['taskWorksheets'],
+      lesson['tasks'],
+      lesson['materials'],
+      lesson['resources'],
+      lesson['files'],
+      lesson['resourceFiles'],
+      lesson['documents'],
+    ]) {
+      addList(key);
+    }
+
+    addMaterial(lesson['pdfUrl'] ?? lesson['documentUrl']);
+
+    final rawType = (lesson['lessonType'] ?? lesson['type'] ?? '').toString().toLowerCase();
+    final isVideoOrLive = rawType.contains('video') ||
+        rawType.contains('lecture') ||
+        rawType.contains('stream') ||
+        rawType.contains('live');
+    final hasMeeting = (lesson['meetingUrl'] ??
+            lesson['liveLink'] ??
+            lesson['meetingLink'] ??
+            lesson['zoomLink'] ??
+            lesson['googleMeetLink'] ??
+            lesson['liveUrl'] ??
+            '')
+        .toString()
+        .trim()
+        .isNotEmpty;
+    if (materialKeys.isEmpty && !isVideoOrLive && !hasMeeting) {
+      addMaterial(lesson['mediaUrlOrPath'] ?? lesson['mediaUrl'] ?? lesson['fileUrl'] ?? lesson['fileOrLink']);
+    }
+
+    return materialKeys.length;
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -1136,7 +1249,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   'url': docUrl,
                 });
               }
-            } else if (docUrl.isNotEmpty && !pdfNotes.any((p) => p['url'] == docUrl)) {
+            } else if (docUrl.isNotEmpty &&
+                !_containsStudyMaterial(pdfNotes, doc, docUrl)) {
               normalized['url'] = docUrl;
               normalized['title'] = docTitle;
               normalized['subtitle'] = docSubtitle;
@@ -1154,7 +1268,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   'url': s,
                 });
               }
-            } else if (!pdfNotes.any((p) => p['url'] == s)) {
+            } else if (!_containsStudyMaterial(pdfNotes, null, s)) {
               pdfNotes.add({
                 'title': s.contains('/') ? s.split('/').last.split('?').first : 'Study Notes.pdf',
                 'subtitle': 'PDF Document',
@@ -1168,7 +1282,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
 
     // Direct lesson PDF URL property
     final directPdfUrl = (lesson['pdfUrl'] ?? lesson['documentUrl'] ?? '').toString().trim();
-    if (directPdfUrl.isNotEmpty && !pdfNotes.any((p) => p['url'] == directPdfUrl)) {
+    if (directPdfUrl.isNotEmpty &&
+        !_containsStudyMaterial(pdfNotes, null, directPdfUrl)) {
       pdfNotes.add({
         'title': '${lessonTitle}_Notes.pdf',
         'subtitle': durationOrPages.isNotEmpty ? durationOrPages : 'PDF Document',
@@ -1229,25 +1344,26 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   'url': attUrl,
                 });
               }
-            } else if (!pdfNotes.any((p) => p['url'] == attUrl) &&
-                !attachments.any((a) => a['url'] == attUrl)) {
-              if (attTitle.toLowerCase().contains('notes') && !pdfNotes.any((p) => p['url'] == attUrl)) {
-                pdfNotes.add({
-                  'url': attUrl,
-                  'title': attTitle,
-                  'subtitle': attSubtitle.isNotEmpty ? attSubtitle : 'PDF Document',
-                });
+            } else if (!_containsStudyMaterial(pdfNotes, att, attUrl) &&
+                !_containsStudyMaterial(attachments, att, attUrl)) {
+              if (attTitle.toLowerCase().contains('notes')) {
+                final normalized = Map<String, dynamic>.from(att);
+                normalized['url'] = attUrl;
+                normalized['title'] = attTitle;
+                normalized['subtitle'] =
+                    attSubtitle.isNotEmpty ? attSubtitle : 'PDF Document';
+                pdfNotes.add(normalized);
               } else {
-                attachments.add({
-                  'url': attUrl,
-                  'title': attTitle,
-                  'subtitle': attSubtitle,
-                  'type': attType.isNotEmpty
-                      ? attType.toUpperCase()
-                      : (attUrl.contains('.')
-                          ? attUrl.split('.').last.split('?').first.toUpperCase()
-                          : 'FILE'),
-                });
+                final normalized = Map<String, dynamic>.from(att);
+                normalized['url'] = attUrl;
+                normalized['title'] = attTitle;
+                normalized['subtitle'] = attSubtitle;
+                normalized['type'] = attType.isNotEmpty
+                    ? attType.toUpperCase()
+                    : (attUrl.contains('.')
+                        ? attUrl.split('.').last.split('?').first.toUpperCase()
+                        : 'FILE');
+                attachments.add(normalized);
               }
             }
           } else if (att is String && att.trim().isNotEmpty) {
@@ -1262,7 +1378,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   'url': s,
                 });
               }
-            } else if (!pdfNotes.any((p) => p['url'] == s) && !attachments.any((a) => a['url'] == s)) {
+            } else if (!_containsStudyMaterial(pdfNotes, null, s) &&
+                !_containsStudyMaterial(attachments, null, s)) {
               final fileName = s.contains('/') ? s.split('/').last.split('?').first : 'Resource';
               attachments.add({
                 'title': fileName,
@@ -1317,120 +1434,14 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Main Lesson Header Row
-          Row(
-            children: [
-              // Lesson Leading Type Icon
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: isLiveType
-                      ? const Color(0xFFEEF2FF)
-                      : (isVideoType
-                          ? AppColors.primaryLight
-                          : const Color(0xFFFEE2E2)),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Center(
-                  child: Icon(
-                    isLiveType
-                        ? Icons.videocam_rounded
-                        : (isVideoType
-                            ? Icons.play_circle_fill_rounded
-                            : Icons.description_rounded),
-                    size: 19,
-                    color: isLiveType
-                        ? const Color(0xFF4F46E5)
-                        : (isVideoType ? AppColors.primary : const Color(0xFFDC2626)),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-
-              // Lesson Title & Type Badge
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      lessonTitle,
-                      style: GoogleFonts.inter(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        if (isLiveType) ...[
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFFEEF2FF),
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(color: const Color(0xFFC7D2FE)),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 6,
-                                  height: 6,
-                                  decoration: const BoxDecoration(
-                                    color: Color(0xFFEF4444),
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'LIVE CLASS',
-                                  style: GoogleFonts.inter(
-                                    fontSize: 9.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: const Color(0xFF4338CA),
-                                    letterSpacing: 0.5,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                        ],
-                        Text(
-                          rawType,
-                          style: GoogleFonts.inter(
-                            fontSize: 11,
-                            color: AppColors.textMuted,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-
-              // Duration / Pages Badge
-              if (durationOrPages.isNotEmpty)
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: const Color(0xFFE2E8F0)),
-                  ),
-                  child: Text(
-                    durationOrPages,
-                    style: GoogleFonts.inter(
-                      fontSize: 11.5,
-                      color: AppColors.textSecondary,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-            ],
+          // Main lesson header: retain only the title; lesson actions stay below.
+          Text(
+            lessonTitle,
+            style: GoogleFonts.inter(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textPrimary,
+            ),
           ),
 
           // Subparts breakdown (Live Class, Video Parts, PDF Notes, Attachments)
