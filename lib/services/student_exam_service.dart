@@ -39,24 +39,40 @@ class StudentExamService {
     return prefs.getString('auth_token');
   }
 
-  /// Fetches available exams for the authenticated student, optionally filtered by [testType].
+  /// Fetches available exams for the authenticated student, optionally filtered
+  /// by [testType].
+  ///
+  /// **Routing by test type:**
+  /// - `testType == 'grand_mock'` (or any non-course value): fetches tests from
+  ///   the backend and returns them **without any `courseId` filter**. Grand Mock
+  ///   Tests are global and do NOT require a `courseId`.
+  /// - `testType == 'course_test'` (or no `testType` on a mixed call): applies
+  ///   the `registeredCourseId` filter so only the student's own course tests are
+  ///   returned.
   ///
   /// GET `/api/student/exams` (or `/api/student/exams?testType=grand_mock|course_test`)
   /// Includes `Authorization: Bearer <token>` header.
-  /// Throws an [Exception] if token is missing/empty or if the HTTP response
-  /// indicates an error.
+  /// Throws an [Exception] if the auth token is missing/empty or the HTTP
+  /// response indicates an error.
   Future<List<StudentExamModel>> getAvailableExams({
     String? token,
     String? testType,
   }) async {
+    // Canonicalize the type key so comparisons are case-insensitive.
+    final String normalizedType = (testType ?? '').trim().toLowerCase();
+    final bool isGrandMock =
+        normalizedType == 'grand_mock' || normalizedType == 'grandmock';
+    final bool isCourseTest =
+        normalizedType == 'course_test' || normalizedType == 'coursetest';
+
     Uri url = Uri.parse(ApiConstants.studentExams);
     if (testType != null && testType.trim().isNotEmpty) {
       url = url.replace(queryParameters: {'testType': testType.trim()});
     }
     debugPrint('StudentExamService.getAvailableExams → GET $url');
+    debugPrint('  isGrandMock=$isGrandMock  isCourseTest=$isCourseTest');
 
     final String? authToken = token ?? await _getAuthToken();
-
     if (authToken == null || authToken.trim().isEmpty) {
       throw Exception('Session expired. Please log in again.');
     }
@@ -83,62 +99,83 @@ class StudentExamService {
         }
       }
 
-      if (response.statusCode == 200) {
-        final bool isSuccess = responseData['success'] == true;
-        if (isSuccess && responseData['data'] is List) {
-          final List<dynamic> dataList = responseData['data'] as List<dynamic>;
-          List<StudentExamModel> exams = dataList
-              .map((item) =>
-                  StudentExamModel.fromJson(item as Map<String, dynamic>))
-              .toList();
-
-          final currentUser = await AuthService().fetchUserProfile() ??
-              await AuthService().getCurrentUser();
-          final registeredCourseId = currentUser?.registeredCourseId;
-          if (registeredCourseId == null || registeredCourseId.isEmpty) {
-            throw Exception('Your registered course could not be loaded.');
-          }
-
-          if (exams.isNotEmpty &&
-              exams.every((exam) {
-                return exam.courseId == null || exam.courseId!.trim().isEmpty;
-              })) {
-            throw Exception(
-              'Mock Test API does not currently expose a reliable course relationship.',
-            );
-          }
-
-          for (final exam in exams) {
-            debugPrint('[STUDENT EXAM]');
-            debugPrint('id: ${exam.id}');
-            debugPrint('title: ${exam.title}');
-            debugPrint('testType: ${exam.testType}');
-            debugPrint('courseId: ${exam.courseId}');
-            debugPrint('courseName: ${exam.courseName}');
-            debugPrint('moduleId: ${exam.moduleId}');
-            debugPrint('moduleName: ${exam.moduleName}');
-            debugPrint('status: ${exam.status}');
-          }
-
-          return exams.where((exam) {
-            final courseMatches =
-                exam.courseId?.trim().toLowerCase() == registeredCourseId;
-            final typeMatches = testType == null ||
-                exam.testType?.trim().toLowerCase() ==
-                    testType.trim().toLowerCase();
-            return courseMatches && typeMatches;
-          }).toList();
-        } else {
-          final String errorMessage = responseData['message'] as String? ??
-              'Failed to fetch available exams.';
-          throw Exception(errorMessage);
-        }
-      } else {
+      if (response.statusCode != 200) {
         final String errorMessage = responseData['message'] as String? ??
             responseData['error'] as String? ??
             'Failed to fetch exams (Status: ${response.statusCode}).';
         throw Exception(errorMessage);
       }
+
+      final bool isSuccess = responseData['success'] == true;
+      if (!isSuccess || responseData['data'] is! List) {
+        final String errorMessage = responseData['message'] as String? ??
+            'Failed to fetch available exams.';
+        throw Exception(errorMessage);
+      }
+
+      final List<dynamic> dataList = responseData['data'] as List<dynamic>;
+      final List<StudentExamModel> exams = dataList
+          .map((item) =>
+              StudentExamModel.fromJson(item as Map<String, dynamic>))
+          .toList();
+
+      for (final exam in exams) {
+        debugPrint('[STUDENT EXAM]');
+        debugPrint('  id: ${exam.id}');
+        debugPrint('  title: ${exam.title}');
+        debugPrint('  testType: ${exam.testType}');
+        debugPrint('  courseId: ${exam.courseId}');
+        debugPrint('  status: ${exam.status}');
+      }
+
+      // -----------------------------------------------------------------------
+      // GRAND MOCK PATH — no courseId filter
+      // Grand Mock Tests are global curriculum-wide tests accessible to all
+      // students. They do NOT have a courseId and must never be filtered by one.
+      // -----------------------------------------------------------------------
+      if (isGrandMock) {
+        debugPrint('[getAvailableExams] Grand Mock path — skipping courseId filter.');
+        // Optionally further filter by testType field in the model if the backend
+        // returns a mixed list even when the query param is sent.
+        if (testType != null && testType.trim().isNotEmpty) {
+          return exams.where((exam) {
+            final t = (exam.testType ?? '').trim().toLowerCase();
+            return t == normalizedType || t.isEmpty;
+          }).toList();
+        }
+        return exams;
+      }
+
+      // -----------------------------------------------------------------------
+      // COURSE TEST PATH — requires and filters by registeredCourseId
+      // -----------------------------------------------------------------------
+      if (isCourseTest) {
+        debugPrint('[getAvailableExams] Course Test path — applying courseId filter.');
+        final currentUser = await AuthService().fetchUserProfile() ??
+            await AuthService().getCurrentUser();
+        final String? registeredCourseId = currentUser?.registeredCourseId;
+
+        if (registeredCourseId == null || registeredCourseId.isEmpty) {
+          throw Exception(
+            'Course information is not available. Please refresh your profile.',
+          );
+        }
+        debugPrint('[getAvailableExams] Filtering by registeredCourseId: $registeredCourseId');
+
+        return exams.where((exam) {
+          final courseMatches =
+              exam.courseId?.trim().toLowerCase() == registeredCourseId;
+          return courseMatches;
+        }).toList();
+      }
+
+      // -----------------------------------------------------------------------
+      // NO testType specified — mixed/dashboard call:
+      // Return all exams. The caller is responsible for any further filtering.
+      // We do NOT throw here so the dashboard section can display a preview.
+      // -----------------------------------------------------------------------
+      debugPrint('[getAvailableExams] No testType — returning all exams unfiltered.');
+      return exams;
     } catch (e) {
       debugPrint('Error in StudentExamService.getAvailableExams: $e');
       rethrow;
@@ -155,32 +192,58 @@ class StudentExamService {
   ///   • `{ success, data: { _id, title, questions, ... } }` — flat data object
   ///   • `{ success, data: { exam: { _id, title, questions, ... } } }` — nested exam key
   ///
+  /// **Course access validation:**
+  /// - Grand Mock Tests: no pre-flight course check — they are global.
+  /// - Course Tests: validates that [examId] appears in the student's course-
+  ///   filtered exam list before hitting the start endpoint.
+  ///
   /// Throws an [Exception] if session token is missing or API returns an error status.
   Future<ActiveExamModel> startExam(String examId, {String? testType}) async {
     final String baseUrl = ApiConstants.studentExams;
     final Uri url = Uri.parse('$baseUrl/$examId/start');
-    debugPrint('StudentExamService.startExam → GET $url');
+    debugPrint('StudentExamService.startExam → GET $url  testType=$testType');
 
     final String? authToken = await _getAuthToken();
-
     if (authToken == null || authToken.trim().isEmpty) {
       throw Exception('Session expired. Please log in again.');
     }
 
-    final currentUser = await AuthService().getCurrentUser();
-    final registeredCourseId = currentUser?.registeredCourseId;
-    if (registeredCourseId == null || registeredCourseId.isEmpty) {
-      throw Exception('Your registered course could not be loaded.');
-    }
+    // -----------------------------------------------------------------------
+    // PRE-FLIGHT COURSE ACCESS CHECK — Course Tests only.
+    // Grand Mock Tests are globally accessible and must NOT require a courseId.
+    // -----------------------------------------------------------------------
+    final String normalizedType = (testType ?? '').trim().toLowerCase();
+    final bool isCourseTest =
+        normalizedType == 'course_test' || normalizedType == 'coursetest';
 
-    final availableExams = await getAvailableExams();
-    final belongsToStudentCourse = availableExams.any(
-      (exam) =>
-          exam.id == examId &&
-          exam.courseId?.trim().toLowerCase() == registeredCourseId,
-    );
-    if (!belongsToStudentCourse) {
-      throw Exception('This test is not available for your registered course.');
+    if (isCourseTest) {
+      debugPrint('[startExam] Course Test — verifying course membership...');
+      final currentUser = await AuthService().getCurrentUser();
+      final String? registeredCourseId = currentUser?.registeredCourseId;
+
+      if (registeredCourseId == null || registeredCourseId.isEmpty) {
+        throw Exception(
+          'Your registered course could not be loaded. Please refresh your profile.',
+        );
+      }
+
+      // Fetch only this student's course tests and verify the requested exam
+      // is in that list before allowing the start endpoint call.
+      final List<StudentExamModel> courseExams =
+          await getAvailableExams(testType: 'course_test');
+      final bool belongsToStudentCourse = courseExams.any(
+        (exam) => exam.id == examId,
+      );
+      if (!belongsToStudentCourse) {
+        debugPrint(
+          '[startExam] ACCESS DENIED: examId=$examId not in course exams for $registeredCourseId',
+        );
+        throw Exception(
+          'This test is not available for your registered course.',
+        );
+      }
+    } else {
+      debugPrint('[startExam] Grand Mock path — skipping course membership check.');
     }
 
     final Map<String, String> headers = {

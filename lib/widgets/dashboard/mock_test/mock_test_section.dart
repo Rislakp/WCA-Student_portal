@@ -59,8 +59,11 @@ class _MockTestSectionState extends State<MockTestSection> {
 
     if (loggedIn) {
       try {
+        // The dashboard homepage preview shows Grand Mock Tests.
+        // We explicitly request testType: 'grand_mock' so no courseId filter
+        // is applied — Grand Mock Tests are global and need no course association.
         final List<StudentExamModel> apiExams =
-            await _examService.getAvailableExams();
+            await _examService.getAvailableExams(testType: 'grand_mock');
         if (!mounted) return;
 
         setState(() {
