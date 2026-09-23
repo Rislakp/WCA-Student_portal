@@ -50,10 +50,6 @@ class StudentResultService {
     }
 
     final studentCourseId = currentUser.registeredCourseId;
-    if (studentCourseId == null || studentCourseId.trim().isEmpty) {
-      throw Exception('Your registered course could not be loaded.');
-    }
-
     final String? token = await _getToken();
 
     if (token == null || token.isEmpty) {
@@ -94,8 +90,17 @@ class StudentResultService {
               .map((item) => StudentResult.fromJson(item))
               .toList();
 
-          final String normalizedCourseId = studentCourseId.trim().toLowerCase();
+          final String normalizedCourseId = studentCourseId?.trim().toLowerCase() ?? '';
           final filteredResults = results.where((r) {
+            // Grand Mock tests are global and must not be filtered out by courseId
+            if (r.isGrandMock ||
+                r.exam.courseId == null ||
+                r.exam.courseId!.trim().isEmpty) {
+              return true;
+            }
+            if (normalizedCourseId.isEmpty) {
+              return true;
+            }
             final examCourseId = r.exam.courseId?.trim().toLowerCase() ?? '';
             return examCourseId == normalizedCourseId;
           }).toList();

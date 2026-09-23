@@ -102,7 +102,7 @@ class StudentResult {
 
     void addQuestionToMap(dynamic q, int index) {
       if (q is Map<String, dynamic>) {
-        final qId = q['_id']?.toString() ?? q['id']?.toString() ?? '';
+        final qId = q['_id']?.toString() ?? q['id']?.toString() ?? q['questionId']?.toString() ?? '';
         if (qId.isNotEmpty) {
           examQuestionsMap[qId] = q;
         }
@@ -120,19 +120,43 @@ class StudentResult {
         addQuestionToMap(list[i], i);
       }
     }
+    if (json['examQuestions'] is List) {
+      final list = json['examQuestions'] as List;
+      for (int i = 0; i < list.length; i++) {
+        addQuestionToMap(list[i], i);
+      }
+    }
+    if (json['testQuestions'] is List) {
+      final list = json['testQuestions'] as List;
+      for (int i = 0; i < list.length; i++) {
+        addQuestionToMap(list[i], i);
+      }
+    }
+    if (json['questionDetails'] is List) {
+      final list = json['questionDetails'] as List;
+      for (int i = 0; i < list.length; i++) {
+        addQuestionToMap(list[i], i);
+      }
+    }
 
     // Parse answers array safely with question data merged
     List<StudentAnswer> parsedAnswers = [];
-    if (json['answers'] is List) {
-      final ansList = json['answers'] as List;
+    final dynamic rawAnswersList = json['answers'] ??
+        json['results'] ??
+        json['questionBreakdown'] ??
+        json['details'] ??
+        (json['questions'] is List && (json['questions'] as List).any((q) => q is Map && (q.containsKey('selectedOption') || q.containsKey('userAnswer'))) ? json['questions'] : null);
+
+    if (rawAnswersList is List) {
+      final ansList = rawAnswersList;
       for (int i = 0; i < ansList.length; i++) {
         final item = ansList[i];
         if (item is Map<String, dynamic>) {
           String extractedQId = '';
-          final rawQId = item['questionId'] ?? item['_id'] ?? item['id'];
+          final rawQId = item['questionId'] ?? item['_id'] ?? item['id'] ?? item['question'];
           if (rawQId is Map) {
             extractedQId =
-                rawQId['_id']?.toString() ?? rawQId['id']?.toString() ?? '';
+                rawQId['_id']?.toString() ?? rawQId['id']?.toString() ?? rawQId['questionId']?.toString() ?? '';
           } else if (rawQId != null) {
             extractedQId = rawQId.toString();
           }
@@ -157,17 +181,34 @@ class StudentResult {
             merged['optionD'] ??= matchedQ['optionD'] ?? matchedQ['option_d'];
             merged['correctAnswer'] ??= matchedQ['correctOption'] ??
                 matchedQ['correctAnswer'] ??
+                matchedQ['correctOptionId'] ??
+                matchedQ['correctAnswerId'] ??
+                matchedQ['correctOptionKey'] ??
+                matchedQ['correctAnswerKey'] ??
                 matchedQ['correct_option'] ??
                 matchedQ['correct_answer'] ??
+                matchedQ['correct_option_id'] ??
+                matchedQ['correct_answer_id'] ??
+                matchedQ['correct_option_key'] ??
+                matchedQ['correct_answer_key'] ??
                 matchedQ['correct'] ??
                 matchedQ['answerKey'] ??
-                matchedQ['answer'];
+                matchedQ['answer_key'] ??
+                matchedQ['answer'] ??
+                matchedQ['rightAnswer'] ??
+                matchedQ['rightOption'] ??
+                matchedQ['correctVal'] ??
+                matchedQ['correct_val'];
             merged['correctIndex'] ??= matchedQ['correctIndex'] ??
+                matchedQ['correct_index'] ??
                 matchedQ['correctAnswerIndex'] ??
-                matchedQ['correctOptionIndex'];
+                matchedQ['correct_answer_index'] ??
+                matchedQ['correctOptionIndex'] ??
+                matchedQ['correct_option_index'];
             merged['explanation'] ??= matchedQ['explanation'] ??
                 matchedQ['rationale'] ??
-                matchedQ['solution'];
+                matchedQ['solution'] ??
+                matchedQ['description'];
           }
           parsedAnswers.add(StudentAnswer.fromJson(merged));
         }
@@ -434,25 +475,39 @@ class StudentAnswer {
     }
 
     if (qMap != null) {
-      qId = qMap['_id']?.toString() ?? qMap['id']?.toString() ?? '';
+      qId = qMap['_id']?.toString() ?? qMap['id']?.toString() ?? qMap['questionId']?.toString() ?? '';
       qText = qMap['questionText']?.toString() ??
           qMap['question']?.toString() ??
           qMap['title']?.toString() ??
           '';
       correctAns = qMap['correctAnswer']?.toString() ??
           qMap['correctOption']?.toString() ??
+          qMap['correctOptionId']?.toString() ??
+          qMap['correctAnswerId']?.toString() ??
+          qMap['correctOptionKey']?.toString() ??
+          qMap['correctAnswerKey']?.toString() ??
           qMap['correct_answer']?.toString() ??
           qMap['correct_option']?.toString() ??
+          qMap['correct_option_id']?.toString() ??
+          qMap['correct_answer_id']?.toString() ??
+          qMap['correct_option_key']?.toString() ??
+          qMap['correct_answer_key']?.toString() ??
           qMap['correct']?.toString() ??
           qMap['answerKey']?.toString() ??
-          qMap['answer']?.toString();
+          qMap['answer_key']?.toString() ??
+          qMap['answer']?.toString() ??
+          qMap['rightAnswer']?.toString() ??
+          qMap['rightOption']?.toString() ??
+          qMap['correctVal']?.toString() ??
+          qMap['correct_val']?.toString() ??
+          qMap['expectedAnswer']?.toString() ??
+          qMap['expectedOption']?.toString();
       expl = qMap['explanation']?.toString() ??
           qMap['rationale']?.toString() ??
-          qMap['solution']?.toString();
-      if (qMap['options'] is Map) {
-        opts = (qMap['options'] as Map).map(
-          (k, v) => MapEntry(k.toString().toUpperCase(), v?.toString() ?? ''),
-        );
+          qMap['solution']?.toString() ??
+          qMap['description']?.toString();
+      if (qMap['options'] != null) {
+        opts = parseCanonicalOptions(qMap['options'], qMap);
       }
     } else {
       qId = json['questionId']?.toString() ??
@@ -470,27 +525,46 @@ class StudentAnswer {
 
     correctAns ??= json['correctOption']?.toString() ??
         json['correctAnswer']?.toString() ??
+        json['correctOptionId']?.toString() ??
+        json['correctAnswerId']?.toString() ??
+        json['correctOptionKey']?.toString() ??
+        json['correctAnswerKey']?.toString() ??
         json['correct_option']?.toString() ??
         json['correct_answer']?.toString() ??
-        json['correctOptionKey']?.toString() ??
+        json['correct_option_id']?.toString() ??
+        json['correct_answer_id']?.toString() ??
         json['correct_option_key']?.toString() ??
+        json['correct_answer_key']?.toString() ??
         json['correct']?.toString() ??
         json['answerKey']?.toString() ??
+        json['answer_key']?.toString() ??
         json['answer']?.toString() ??
         json['rightAnswer']?.toString() ??
-        json['rightOption']?.toString();
+        json['right_answer']?.toString() ??
+        json['rightOption']?.toString() ??
+        json['right_option']?.toString() ??
+        json['correctVal']?.toString() ??
+        json['correct_val']?.toString() ??
+        json['expectedAnswer']?.toString() ??
+        json['expected_answer']?.toString() ??
+        json['expectedOption']?.toString() ??
+        json['expected_option']?.toString();
 
     // Check index-based correct answers
     if (correctAns == null || correctAns.isEmpty) {
       final rawIndex = json['correctIndex'] ??
           json['correct_index'] ??
           json['correctAnswerIndex'] ??
+          json['correct_answer_index'] ??
           json['correctOptionIndex'] ??
+          json['correct_option_index'] ??
           (qMap != null
               ? (qMap['correctIndex'] ??
                   qMap['correct_index'] ??
                   qMap['correctAnswerIndex'] ??
-                  qMap['correctOptionIndex'])
+                  qMap['correct_answer_index'] ??
+                  qMap['correctOptionIndex'] ??
+                  qMap['correct_option_index'])
               : null);
       if (rawIndex != null) {
         final idx = int.tryParse(rawIndex.toString());
@@ -505,24 +579,61 @@ class StudentAnswer {
       }
     }
 
-    expl ??= json['explanation']?.toString() ??
-        json['rationale']?.toString() ??
-        json['solution']?.toString();
-
     // Parse options from all possible structures (Map, List, flat optionA..D) using parseCanonicalOptions
     final rawOpts = qMap?['options'] ?? json['options'];
     opts = parseCanonicalOptions(rawOpts, qMap ?? json);
 
+    // Check if any option object in raw options list has isCorrect == true
+    if ((correctAns == null || correctAns.isEmpty) && rawOpts is List) {
+      for (int i = 0; i < rawOpts.length; i++) {
+        final opt = rawOpts[i];
+        if (opt is Map &&
+            (opt['isCorrect'] == true ||
+                opt['correct'] == true ||
+                opt['is_correct'] == true ||
+                opt['isAnswer'] == true ||
+                opt['is_answer'] == true ||
+                opt['isRight'] == true)) {
+          final explicitKey = opt['key'] ?? opt['letter'] ?? opt['optionKey'] ?? opt['id'] ?? opt['_id'];
+          if (explicitKey != null) {
+            correctAns = explicitKey.toString().trim();
+          } else {
+            const letters = ['A', 'B', 'C', 'D'];
+            correctAns = i < letters.length ? letters[i] : opt['text']?.toString();
+          }
+          break;
+        }
+      }
+    }
+
+    expl ??= json['explanation']?.toString() ??
+        json['rationale']?.toString() ??
+        json['solution']?.toString() ??
+        json['description']?.toString();
+
     final String selected = json['selectedOption']?.toString() ??
         json['selectedAnswer']?.toString() ??
         json['userAnswer']?.toString() ??
+        json['user_answer']?.toString() ??
+        json['studentAnswer']?.toString() ??
         '';
+
+    final bool isBackendCorrect = json['isCorrect'] == true ||
+        json['is_correct'] == true ||
+        json['correct'] == true ||
+        json['isCorrect'] == 'true' ||
+        json['is_correct'] == 'true';
+
+    // If backend marked it correct and correctAns wasn't explicit, student's selection IS correct
+    if ((correctAns == null || correctAns.isEmpty) && isBackendCorrect && selected.isNotEmpty) {
+      correctAns = selected;
+    }
 
     final bool correct = isAnswerCorrect(
       selectedOption: selected,
       correctOption: correctAns,
       options: opts,
-      isCorrectFromBackend: json['isCorrect'] == true,
+      isCorrectFromBackend: isBackendCorrect,
     );
 
     return StudentAnswer(

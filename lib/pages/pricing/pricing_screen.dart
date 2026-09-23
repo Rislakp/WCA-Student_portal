@@ -52,17 +52,17 @@ class _PricingScreenContent extends StatelessWidget {
                     builder: (context, constraints) {
                       final double gridWidth = constraints.maxWidth;
                       int columns = 5;
-                      double cardHeight = 470;
+                      double cardHeight = 520;
 
                       if (gridWidth < 640) {
                         columns = 1;
-                        cardHeight = 430;
+                        cardHeight = 480;
                       } else if (gridWidth < 980) {
                         columns = 2;
-                        cardHeight = 450;
+                        cardHeight = 500;
                       } else if (gridWidth < 1300) {
                         columns = 3;
-                        cardHeight = 460;
+                        cardHeight = 520;
                       }
 
                       final double gap = 20.0;

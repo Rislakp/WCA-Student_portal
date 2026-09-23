@@ -5,6 +5,7 @@ import 'package:student_frontend/models/active_exam_model.dart';
 import 'package:student_frontend/models/test_result_model.dart';
 import 'package:student_frontend/models/student_result_model.dart';
 import 'package:student_frontend/provider/student_result_provider.dart';
+import 'package:student_frontend/services/answer_key_pdf_service.dart';
 import 'package:student_frontend/services/student_exam_service.dart';
 import 'package:student_frontend/widgets/mock_test/answer_key_dialog.dart';
 
@@ -49,7 +50,11 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
     });
   }
 
-  Future<void> _handleDownloadPdf(String examId, String examTitle) async {
+  Future<void> _handleDownloadPdf(
+    String examId,
+    String examTitle, {
+    StudentResult? activeResult,
+  }) async {
     if (_isDownloadingPdf) return;
 
     setState(() {
@@ -57,14 +62,36 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
     });
 
     try {
-      final bytes = await StudentExamService().downloadAnswerKeyPdf(examId);
+      final items = buildAnswerKeyItems(
+        result: activeResult,
+        questions: widget.questions,
+        selectedAnswers: widget.selectedAnswers,
+      );
+
+      List<int> bytes;
+      if (items.isNotEmpty) {
+        bytes = await AnswerKeyPdfService.generateAnswerKeyPdf(
+          examTitle: examTitle,
+          items: items,
+          totalCorrect: activeResult?.totalCorrect,
+          totalQuestions: items.length,
+          score: activeResult?.score,
+          totalMarks: activeResult?.totalMarks.toDouble(),
+          percentage: activeResult?.percentage,
+        );
+      } else if (examId.isNotEmpty) {
+        bytes = await StudentExamService().downloadAnswerKeyPdf(examId);
+      } else {
+        throw Exception('Exam data not available for download.');
+      }
+
       final sanitizedTitle = examTitle
           .replaceAll(RegExp(r'[^\w\s\-]'), '')
           .trim()
           .replaceAll(RegExp(r'\s+'), '_');
       final fileName = sanitizedTitle.isNotEmpty
           ? 'Answer_Key_$sanitizedTitle.pdf'
-          : 'Answer_Key_$examId.pdf';
+          : (examId.isNotEmpty ? 'Answer_Key_$examId.pdf' : 'Answer_Key.pdf');
 
       FileDownloadHelper.downloadBytes(bytes, fileName);
 
@@ -234,7 +261,7 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
             activeResult = provider.getResultByExamId(targetId);
           }
 
-          // Fallback to widget.result if API results list is empty
+          // Fallback to widget.result if API results list is empty or answers are unpopulated
           if (activeResult == null && widget.result != null) {
             final fallback = widget.result!;
             final String fallbackType =
@@ -255,6 +282,7 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                 negativeMark: fallback.negativeMark,
                 durationMinutes: 0,
                 totalQuestions: fallback.totalAttempted,
+                rawQuestions: widget.questions?.map((q) => q.toJson()).toList() ?? const [],
               ),
               testType: fallbackType,
               score: fallback.score.toDouble(),
@@ -265,8 +293,30 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
               status: fallback.status,
               negativeMark: fallback.negativeMark,
               penalty: fallback.penalty,
-              answers: const [],
+              answers: fallback.answers ?? const [],
               createdAt: DateTime.now(),
+            );
+          } else if (activeResult != null &&
+              activeResult.answers.isEmpty &&
+              widget.result?.answers != null &&
+              widget.result!.answers!.isNotEmpty) {
+            // Merge answers from submission if provider result had empty answers
+            activeResult = StudentResult(
+              id: activeResult.id,
+              studentId: activeResult.studentId,
+              exam: activeResult.exam,
+              testType: activeResult.testType,
+              score: activeResult.score,
+              totalMarks: activeResult.totalMarks,
+              totalAttempted: activeResult.totalAttempted,
+              totalCorrect: activeResult.totalCorrect,
+              totalWrong: activeResult.totalWrong,
+              status: activeResult.status,
+              negativeMark: activeResult.negativeMark,
+              penalty: activeResult.penalty,
+              answers: widget.result!.answers!,
+              createdAt: activeResult.createdAt,
+              updatedAt: activeResult.updatedAt,
             );
           }
 
@@ -718,8 +768,8 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                                     widget.resultId ??
                                     widget.result?.examId ??
                                     '';
-                                if (targetId.isNotEmpty) {
-                                  _handleDownloadPdf(targetId, examTitle);
+                                if (targetId.isNotEmpty || activeResult != null) {
+                                  _handleDownloadPdf(targetId, examTitle, activeResult: activeResult);
                                 } else {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     const SnackBar(

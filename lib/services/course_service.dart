@@ -77,7 +77,6 @@ class CourseService {
       debugPrint(errorMsg);
       rethrow;
     }
-
   }
 
   static List<Map<String, dynamic>> _extractCourseMaps(dynamic decoded) {
@@ -317,6 +316,10 @@ class CourseService {
     final candidateUrls = [
       Uri.parse(ApiConstants.studentCourseProgress(cleanId)),
       Uri.parse(ApiConstants.courseProgress(cleanId)),
+      Uri.parse('${ApiConstants.baseUrl}/student/courses/$cleanId/progress'),
+      Uri.parse('${ApiConstants.baseUrl}/courses/$cleanId/progress'),
+      Uri.parse('${ApiConstants.baseUrl}/student/progress/$cleanId'),
+      Uri.parse('${ApiConstants.baseUrl}/progress/courses/$cleanId'),
     ];
 
     for (final url in candidateUrls) {
@@ -367,6 +370,8 @@ class CourseService {
     final candidateUrls = [
       Uri.parse(ApiConstants.studentPatchLessonProgress(cleanCourseId, cleanModuleId, cleanLessonId)),
       Uri.parse(ApiConstants.patchLessonProgress(cleanCourseId, cleanModuleId, cleanLessonId)),
+      Uri.parse('${ApiConstants.baseUrl}/student/courses/$cleanCourseId/lessons/$cleanLessonId/progress'),
+      Uri.parse('${ApiConstants.baseUrl}/v1/student/courses/$cleanCourseId/modules/$cleanModuleId/lessons/$cleanLessonId/progress'),
     ];
 
     for (final url in candidateUrls) {

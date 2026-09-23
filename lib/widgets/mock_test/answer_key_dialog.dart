@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:student_frontend/core/utils/download_helper.dart';
 import 'package:student_frontend/models/active_exam_model.dart';
 import 'package:student_frontend/models/student_result_model.dart';
+import 'package:student_frontend/services/answer_key_pdf_service.dart';
 import 'package:student_frontend/services/student_exam_service.dart';
 
 /// Data structure representing resolved option key (e.g. "B") and corresponding option text (e.g. "Right coronary artery").
@@ -74,19 +75,15 @@ OptionResolution resolveOptionTextAndKey(dynamic rawOption, Map<String, String> 
     return OptionResolution(key: letter, text: optionText);
   }
 
-  // 4. Extract numeric index e.g. 0 -> A, 1 -> B, 2 -> C, 3 -> D
+  // 4. Extract numeric index e.g. 0 -> 1st option, 1 -> 2nd option, 2 -> 3rd option
   final numVal = int.tryParse(str);
-  if (numVal != null) {
-    const letters = ['A', 'B', 'C', 'D'];
-    String resolvedKey = '';
-    if (numVal >= 0 && numVal < letters.length) {
-      resolvedKey = letters[numVal];
-    } else if (numVal >= 1 && numVal <= letters.length) {
-      resolvedKey = letters[numVal - 1];
-    }
-    if (resolvedKey.isNotEmpty) {
-      final optionText = _lookupTextByKeyOrIndex(resolvedKey, options);
-      return OptionResolution(key: resolvedKey, text: optionText);
+  if (numVal != null && options.isNotEmpty) {
+    if (numVal >= 0 && numVal < options.length) {
+      final entry = options.entries.elementAt(numVal);
+      return OptionResolution(key: entry.key.trim().toUpperCase(), text: entry.value.trim());
+    } else if (numVal >= 1 && numVal <= options.length) {
+      final entry = options.entries.elementAt(numVal - 1);
+      return OptionResolution(key: entry.key.trim().toUpperCase(), text: entry.value.trim());
     }
   }
 
@@ -105,7 +102,18 @@ OptionResolution resolveOptionTextAndKey(dynamic rawOption, Map<String, String> 
     return OptionResolution(key: upper, text: _lookupTextByKeyOrIndex(upper, options));
   }
 
-  return OptionResolution(key: upper, text: str);
+  // 7. Check if str matches option values with all whitespace and symbols stripped
+  final cleanStr = str.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toLowerCase();
+  if (cleanStr.isNotEmpty) {
+    for (final entry in options.entries) {
+      final cleanVal = entry.value.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toLowerCase();
+      if (cleanVal.isNotEmpty && cleanVal == cleanStr) {
+        return OptionResolution(key: entry.key.trim().toUpperCase(), text: entry.value.trim());
+      }
+    }
+  }
+
+  return OptionResolution(key: upper.length <= 2 ? upper : '', text: str);
 }
 
 String _lookupTextByKeyOrIndex(String key, Map<String, String> options) {
@@ -145,24 +153,36 @@ String extractCorrectOptionFromMap(Map<String, dynamic>? map) {
   if (map['questionData'] is Map<String, dynamic>) {
     target.addAll(map['questionData'] as Map<String, dynamic>);
   }
+  if (map['questionDetails'] is Map<String, dynamic>) {
+    target.addAll(map['questionDetails'] as Map<String, dynamic>);
+  }
 
   final raw = target['correctOption'] ??
       target['correctAnswer'] ??
+      target['correctOptionId'] ??
+      target['correctAnswerId'] ??
+      target['correctOptionKey'] ??
+      target['correctAnswerKey'] ??
       target['correct_option'] ??
       target['correct_answer'] ??
-      target['correctOptionKey'] ??
-      target['correct_option_key'] ??
-      target['correctAnswerKey'] ??
-      target['correct_answer_key'] ??
-      target['correctOptionId'] ??
       target['correct_option_id'] ??
+      target['correct_answer_id'] ??
+      target['correct_option_key'] ??
+      target['correct_answer_key'] ??
       target['correct'] ??
       target['answerKey'] ??
+      target['answer_key'] ??
       target['answer'] ??
       target['rightAnswer'] ??
+      target['right_answer'] ??
       target['rightOption'] ??
+      target['right_option'] ??
       target['correct_val'] ??
-      target['correctVal'];
+      target['correctVal'] ??
+      target['expectedAnswer'] ??
+      target['expected_answer'] ??
+      target['expectedOption'] ??
+      target['expected_option'];
 
   if (raw != null) {
     final str = raw.toString().trim();
@@ -172,6 +192,7 @@ String extractCorrectOptionFromMap(Map<String, dynamic>? map) {
   final rawIndex = target['correctIndex'] ??
       target['correct_index'] ??
       target['correctAnswerIndex'] ??
+      target['correct_answer_index'] ??
       target['correctOptionIndex'] ??
       target['correct_option_index'];
   if (rawIndex != null) {
@@ -182,6 +203,26 @@ String extractCorrectOptionFromMap(Map<String, dynamic>? map) {
         return letters[idx];
       } else if (idx >= 1 && idx <= letters.length) {
         return letters[idx - 1];
+      }
+    }
+  }
+
+  // Check if options list contains an option with isCorrect == true
+  final rawOpts = target['options'];
+  if (rawOpts is List) {
+    for (int i = 0; i < rawOpts.length; i++) {
+      final opt = rawOpts[i];
+      if (opt is Map &&
+          (opt['isCorrect'] == true ||
+              opt['correct'] == true ||
+              opt['is_correct'] == true ||
+              opt['isAnswer'] == true ||
+              opt['is_answer'] == true ||
+              opt['isRight'] == true)) {
+        final explicitKey = opt['key'] ?? opt['letter'] ?? opt['optionKey'] ?? opt['id'] ?? opt['_id'];
+        if (explicitKey != null) return explicitKey.toString().trim();
+        const letters = ['A', 'B', 'C', 'D'];
+        return i < letters.length ? letters[i] : (opt['text']?.toString() ?? '');
       }
     }
   }
@@ -332,6 +373,9 @@ List<AnswerKeyItem> buildAnswerKeyItems({
       }
 
       String userAns = ans.selectedOption.trim();
+      if (userAns.isEmpty && selectedAnswers != null) {
+        userAns = selectedAnswers[ans.questionId] ?? selectedAnswers['$i'] ?? '';
+      }
 
       // Find correct answer from all possible sources
       String rawCorrect = '';
@@ -354,10 +398,10 @@ List<AnswerKeyItem> buildAnswerKeyItems({
         rawCorrect = userAns;
       }
 
-      final normalizedUserAns = normalizeOptionKey(userAns, opts);
-      final normalizedCorrect = normalizeOptionKey(rawCorrect, opts);
+      final userRes = resolveOptionTextAndKey(userAns, opts);
+      final correctRes = resolveOptionTextAndKey(rawCorrect, opts);
 
-      final bool isAns = userAns.isNotEmpty || normalizedUserAns.isNotEmpty;
+      final bool isAns = userAns.isNotEmpty || userRes.isValid;
       bool isCorr = isAnswerCorrect(
         selectedOption: userAns,
         correctOption: rawCorrect,
@@ -365,8 +409,8 @@ List<AnswerKeyItem> buildAnswerKeyItems({
         isCorrectFromBackend: isBackendCorrect,
       );
 
-      if (!isCorr && normalizedUserAns.isNotEmpty && normalizedCorrect.isNotEmpty) {
-        isCorr = (normalizedUserAns == normalizedCorrect);
+      if (!isCorr && userRes.key.isNotEmpty && correctRes.key.isNotEmpty) {
+        isCorr = (userRes.key == correctRes.key);
       }
 
       if (isCorr && rawCorrect.isEmpty && userAns.isNotEmpty) {
@@ -379,8 +423,8 @@ List<AnswerKeyItem> buildAnswerKeyItems({
           questionId: ans.questionId,
           questionText: qText,
           options: opts,
-          selectedOption: normalizedUserAns.isNotEmpty ? normalizedUserAns : userAns,
-          correctOption: normalizedCorrect.isNotEmpty ? normalizedCorrect : rawCorrect,
+          selectedOption: userRes.key.isNotEmpty ? userRes.key : (userAns.isNotEmpty ? userAns : ''),
+          correctOption: correctRes.key.isNotEmpty ? correctRes.key : (rawCorrect.isNotEmpty ? rawCorrect : ''),
           isCorrect: isCorr,
           isAnswered: isAns,
           explanation: ans.explanation ?? matchedQ?.explanation ?? rawExamQ?['explanation']?.toString(),
@@ -402,8 +446,8 @@ List<AnswerKeyItem> buildAnswerKeyItems({
           q.questionText.isNotEmpty ? q.questionText : 'Question ${i + 1}';
 
       final String correctAns = q.correctAnswer ?? '';
-      final normalizedUserAns = normalizeOptionKey(userAns, q.options);
-      final normalizedCorrect = normalizeOptionKey(correctAns, q.options);
+      final userRes = resolveOptionTextAndKey(userAns, q.options);
+      final correctRes = resolveOptionTextAndKey(correctAns, q.options);
 
       bool isCorr = isAnswerCorrect(
         selectedOption: userAns,
@@ -411,8 +455,8 @@ List<AnswerKeyItem> buildAnswerKeyItems({
         options: q.options,
       );
 
-      if (!isCorr && normalizedUserAns.isNotEmpty && normalizedCorrect.isNotEmpty) {
-        isCorr = (normalizedUserAns == normalizedCorrect);
+      if (!isCorr && userRes.key.isNotEmpty && correctRes.key.isNotEmpty) {
+        isCorr = (userRes.key == correctRes.key);
       }
 
       items.add(
@@ -421,8 +465,8 @@ List<AnswerKeyItem> buildAnswerKeyItems({
           questionId: q.id,
           questionText: qText,
           options: q.options,
-          selectedOption: normalizedUserAns.isNotEmpty ? normalizedUserAns : userAns,
-          correctOption: normalizedCorrect.isNotEmpty ? normalizedCorrect : correctAns,
+          selectedOption: userRes.key.isNotEmpty ? userRes.key : (userAns.isNotEmpty ? userAns : ''),
+          correctOption: correctRes.key.isNotEmpty ? correctRes.key : (correctAns.isNotEmpty ? correctAns : ''),
           isCorrect: isCorr,
           isAnswered: userAns.isNotEmpty,
           explanation: q.explanation,
@@ -534,21 +578,34 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
 
   Future<void> _downloadPdf() async {
     final examId = widget.examId;
-    if (examId == null || examId.isEmpty || _isDownloadingPdf) return;
+    if (_isDownloadingPdf) return;
 
     setState(() {
       _isDownloadingPdf = true;
     });
 
     try {
-      final bytes = await StudentExamService().downloadAnswerKeyPdf(examId);
+      List<int> bytes;
+      if (widget.items.isNotEmpty) {
+        bytes = await AnswerKeyPdfService.generateAnswerKeyPdf(
+          examTitle: widget.examTitle,
+          items: widget.items,
+          totalCorrect: widget.totalCorrect,
+          totalQuestions: widget.items.length,
+        );
+      } else if (examId != null && examId.isNotEmpty) {
+        bytes = await StudentExamService().downloadAnswerKeyPdf(examId);
+      } else {
+        throw Exception('Exam data not available for download.');
+      }
+
       final sanitizedTitle = widget.examTitle
           .replaceAll(RegExp(r'[^\w\s\-]'), '')
           .trim()
           .replaceAll(RegExp(r'\s+'), '_');
       final fileName = sanitizedTitle.isNotEmpty
           ? 'Answer_Key_$sanitizedTitle.pdf'
-          : 'Answer_Key_$examId.pdf';
+          : (examId != null && examId.isNotEmpty ? 'Answer_Key_$examId.pdf' : 'Answer_Key.pdf');
 
       FileDownloadHelper.downloadBytes(bytes, fileName);
 
@@ -1439,9 +1496,11 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
                                     ? correctRes.displayText
                                     : (correctLabel.isNotEmpty
                                         ? 'Option $correctLabel'
-                                        : (item.correctOption.isNotEmpty
-                                            ? 'Option ${item.correctOption}'
-                                            : '')),
+                                        : (item.correctOption.trim().isNotEmpty
+                                            ? (item.correctOption.trim().length == 1 && RegExp(r'[A-Za-z]').hasMatch(item.correctOption.trim())
+                                                ? 'Option ${item.correctOption.trim().toUpperCase()}'
+                                                : item.correctOption.trim())
+                                            : 'Not Specified')),
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   fontWeight: FontWeight.bold,
                                   color: Colors.green.shade800,

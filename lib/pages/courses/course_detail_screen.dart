@@ -872,8 +872,18 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     final watchedPercent = progress['watchedPercent'];
     final videoProgress = progress['videoProgress'];
     final videoDuration = progress['videoDuration'];
+    final status = (progress['status'] ?? '').toString().toLowerCase().trim();
     return progress['videoWatched'] == true ||
         progress['pdfDownloaded'] == true ||
+        progress['isCompleted'] == true ||
+        progress['completed'] == true ||
+        progress['is_completed'] == true ||
+        progress['pdfViewed'] == true ||
+        progress['viewed'] == true ||
+        progress['accessed'] == true ||
+        status == 'completed' ||
+        status == 'done' ||
+        status == 'watched' ||
         progress['completedAt'] != null ||
         (watchedPercent is num && watchedPercent >= 90) ||
         (videoProgress is num && videoDuration is num && videoDuration > 0 && videoProgress / videoDuration >= .9);
@@ -884,7 +894,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     final results = <String, Map<String, dynamic>>{};
     void visit(dynamic value, [String? fallbackId]) {
       if (value is List) {
-        for (final item in value) visit(item);
+        for (final item in value) {
+          visit(item);
+        }
       } else if (value is Map) {
         final map = Map<String, dynamic>.from(value);
         final id = (map['lessonId'] ?? map['lesson_id'] ?? map['_id'] ?? map['id'] ?? fallbackId)?.toString();
@@ -893,12 +905,14 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
           results[id] = map;
         }
         for (final entry in map.entries) {
-          if (entry.value is Map || entry.value is List) visit(entry.value, entry.key);
+          if (entry.value is Map || entry.value is List) {
+            visit(entry.value, entry.key);
+          }
         }
       }
     }
 
-    visit(response['data'] ?? response);
+    visit(response['data'] ?? response['progress'] ?? response['lessons'] ?? response['lessonProgress'] ?? response);
     return results;
   }
 
@@ -922,7 +936,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     void visit(dynamic value) {
       if (found != null) return;
       if (value is List) {
-        for (final item in value) visit(item);
+        for (final item in value) {
+          visit(item);
+        }
       } else if (value is Map) {
         final map = Map<String, dynamic>.from(value);
         for (final key in hours) {
@@ -937,11 +953,13 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
           final parsed = parse(map[key]);
           if (parsed != null) { found = parsed / 3600; return; }
         }
-        for (final child in map.values) visit(child);
+        for (final child in map.values) {
+          visit(child);
+        }
       }
     }
 
-    visit(response['data'] ?? response);
+    visit(response['data'] ?? response['progress'] ?? response);
     return found ?? 0;
   }
 
@@ -1826,21 +1844,22 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             ),
           ),
           const SizedBox(width: 6),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.1),
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: Text(
-              '$count',
-              style: GoogleFonts.inter(
-                fontSize: 9.5,
-                fontWeight: FontWeight.w700,
-                color: color,
+          if (count > 0)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                '$count',
+                style: GoogleFonts.inter(
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w700,
+                  color: color,
+                ),
               ),
             ),
-          ),
         ],
       ),
     );
@@ -1918,17 +1937,25 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        subtitle,
-                        style: GoogleFonts.inter(
-                          fontSize: 11,
-                          color: AppColors.textMuted,
+                    if (subtitle.trim().isNotEmpty &&
+                        subtitle.trim() != '0' &&
+                        subtitle.trim() != '0 min' &&
+                        subtitle.trim() != '0 mins' &&
+                        subtitle.trim() != '0:00' &&
+                        subtitle.trim() != '00:00' &&
+                        subtitle.trim().toLowerCase() != 'null') ...[
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          subtitle,
+                          style: GoogleFonts.inter(
+                            fontSize: 11,
+                            color: AppColors.textMuted,
+                          ),
+                          overflow: TextOverflow.ellipsis,
                         ),
-                        overflow: TextOverflow.ellipsis,
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ],
@@ -2057,40 +2084,6 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     color: AppColors.textPrimary,
                   ),
                 ),
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFEF2F2),
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: const Color(0xFFFECACA)),
-                      ),
-                      child: Text(
-                        'PDF',
-                        style: GoogleFonts.inter(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFFB91C1C),
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        subtitle,
-                        style: GoogleFonts.inter(
-                          fontSize: 11,
-                          color: AppColors.textMuted,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
-                ),
               ],
             ),
           ),
@@ -2211,40 +2204,6 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     fontWeight: FontWeight.w600,
                     color: AppColors.textPrimary,
                   ),
-                ),
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF0FDFA),
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: const Color(0xFF99F6E4)),
-                      ),
-                      child: Text(
-                        fileType.isNotEmpty ? fileType : 'RESOURCE',
-                        style: GoogleFonts.inter(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF0F766E),
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        subtitle,
-                        style: GoogleFonts.inter(
-                          fontSize: 11,
-                          color: AppColors.textMuted,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ],
                 ),
               ],
             ),

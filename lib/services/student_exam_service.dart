@@ -8,6 +8,8 @@ import 'package:student_frontend/models/active_exam_model.dart';
 import 'package:student_frontend/models/student_exam_model.dart';
 import 'package:student_frontend/models/test_result_model.dart';
 import 'package:student_frontend/services/auth_service.dart';
+import 'package:student_frontend/models/student_result_model.dart';
+import 'package:student_frontend/services/student_result_service.dart';
 
 /// Service responsible for fetching available mock exams, starting exam sessions,
 /// and submitting test answers.
@@ -119,7 +121,38 @@ class StudentExamService {
               StudentExamModel.fromJson(item as Map<String, dynamic>))
           .toList();
 
-      for (final exam in exams) {
+      // Cross-check with student's result history to ensure all attempted exams reflect Completed status
+      List<StudentResult> studentResults = [];
+      try {
+        studentResults = await StudentResultService().getStudentResults();
+      } catch (e) {
+        debugPrint('[getAvailableExams] Student results cross-check notice: $e');
+      }
+
+      final Map<String, StudentResult> resultMap = {};
+      for (final r in studentResults) {
+        if (r.exam.id.isNotEmpty) {
+          resultMap[r.exam.id] = r;
+        }
+        if (r.id.isNotEmpty) {
+          resultMap[r.id] = r;
+        }
+      }
+
+      final List<StudentExamModel> enrichedExams = exams.map((exam) {
+        final matchedResult = resultMap[exam.id];
+        if (matchedResult != null) {
+          return exam.copyWith(
+            status: 'Completed',
+            resultId: matchedResult.id,
+            previousScore: matchedResult.score,
+            lastAttemptedAt: matchedResult.createdAt,
+          );
+        }
+        return exam;
+      }).toList();
+
+      for (final exam in enrichedExams) {
         debugPrint('[STUDENT EXAM]');
         debugPrint('  id: ${exam.id}');
         debugPrint('  title: ${exam.title}');
@@ -138,12 +171,12 @@ class StudentExamService {
         // Optionally further filter by testType field in the model if the backend
         // returns a mixed list even when the query param is sent.
         if (testType != null && testType.trim().isNotEmpty) {
-          return exams.where((exam) {
+          return enrichedExams.where((exam) {
             final t = (exam.testType ?? '').trim().toLowerCase();
             return t == normalizedType || t.isEmpty;
           }).toList();
         }
-        return exams;
+        return enrichedExams;
       }
 
       // -----------------------------------------------------------------------
@@ -162,7 +195,7 @@ class StudentExamService {
         }
         debugPrint('[getAvailableExams] Filtering by registeredCourseId: $registeredCourseId');
 
-        return exams.where((exam) {
+        return enrichedExams.where((exam) {
           final courseMatches =
               exam.courseId?.trim().toLowerCase() == registeredCourseId;
           return courseMatches;
@@ -175,7 +208,7 @@ class StudentExamService {
       // We do NOT throw here so the dashboard section can display a preview.
       // -----------------------------------------------------------------------
       debugPrint('[getAvailableExams] No testType — returning all exams unfiltered.');
-      return exams;
+      return enrichedExams;
     } catch (e) {
       debugPrint('Error in StudentExamService.getAvailableExams: $e');
       rethrow;

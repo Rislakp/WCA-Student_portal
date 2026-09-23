@@ -169,28 +169,32 @@ class _PricingCardState extends State<PricingCard> {
                   // Features check list
                   Expanded(
                     child: ListView.separated(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
+                      padding: EdgeInsets.zero,
+                      physics: const BouncingScrollPhysics(),
                       itemCount: widget.plan.features.length,
-                      separatorBuilder: (context, index) => const SizedBox(height: 10),
+                      separatorBuilder: (context, index) => const SizedBox(height: 8),
                       itemBuilder: (context, index) {
                         final feature = widget.plan.features[index];
                         return Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Icon(
-                              Icons.check_circle_rounded,
-                              size: 16,
-                              color: isSelected ? Colors.white : AppColors.primary,
+                            Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: Icon(
+                                Icons.check_circle_rounded,
+                                size: 15,
+                                color: isSelected ? Colors.white : AppColors.primary,
+                              ),
                             ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: Text(
                                 feature,
                                 style: GoogleFonts.inter(
-                                  fontSize: 17,
+                                  fontSize: 14,
                                   color: textColor.withValues(alpha: 0.9),
                                   fontWeight: FontWeight.w500,
+                                  height: 1.3,
                                 ),
                               ),
                             ),
@@ -199,7 +203,7 @@ class _PricingCardState extends State<PricingCard> {
                       },
                     ),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 16),
 
                   // Choose/Selected button
                   SizedBox(

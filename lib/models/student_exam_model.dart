@@ -40,8 +40,8 @@ class StudentExamModel {
     this.updatedAt,
   });
 
-  /// Helper getter to check if the student has attempted or completed the exam.
-  bool get isAttempted {
+  /// Helper getter to check if the student has completed/submitted the exam.
+  bool get isCompleted {
     final s = status.toLowerCase().trim();
     return s == 'attempted' ||
         s == 'completed' ||
@@ -50,8 +50,25 @@ class StudentExamModel {
         resultId != null;
   }
 
-  /// Alias for [isAttempted].
-  bool get isCompleted => isAttempted;
+  /// Alias for [isCompleted].
+  bool get isAttempted => isCompleted;
+
+  /// Helper to check if the exam is currently in progress.
+  bool get isInProgress {
+    if (isCompleted) return false;
+    final s = status.toLowerCase().trim();
+    return s == 'in_progress' || s == 'in progress' || s == 'started';
+  }
+
+  /// Helper to check if the student has never started or attempted the exam.
+  bool get isNotStarted => !isCompleted && !isInProgress;
+
+  /// User-friendly label for current attempt status ('Not Started', 'In Progress', 'Completed').
+  String get displayAttemptStatus {
+    if (isCompleted) return 'Completed';
+    if (isInProgress) return 'In Progress';
+    return 'Not Started';
+  }
 
   /// Helper to check if this exam is a course-specific test.
   bool get isCourseTest {
@@ -95,6 +112,125 @@ class StudentExamModel {
     final int totalQ = _asInt(json['totalQuestions']);
     final int calculatedTotalMarks = (marksPerQ * totalQ).round();
 
+    // 1. Direct boolean flags
+    final bool hasAttempted = json['hasAttempted'] == true ||
+        json['has_attempted'] == true ||
+        json['isAttempted'] == true ||
+        json['is_attempted'] == true ||
+        json['attempted'] == true;
+
+    final bool completedFlag = json['completed'] == true ||
+        json['isCompleted'] == true ||
+        json['is_completed'] == true;
+
+    final bool submittedFlag = json['submitted'] == true ||
+        json['isSubmitted'] == true ||
+        json['is_submitted'] == true;
+
+    // 2. Nested attempt / result objects
+    final dynamic rawAttempt = json['attempt'] ??
+        json['latestAttempt'] ??
+        json['studentAttempt'] ??
+        json['userAttempt'];
+    final Map<String, dynamic>? attemptMap =
+        rawAttempt is Map ? Map<String, dynamic>.from(rawAttempt) : null;
+
+    final dynamic rawResult = json['result'] ??
+        json['latestResult'] ??
+        json['studentResult'] ??
+        json['userResult'] ??
+        json['submission'] ??
+        json['latestSubmission'];
+    final Map<String, dynamic>? resultMap =
+        rawResult is Map ? Map<String, dynamic>.from(rawResult) : null;
+
+    // 3. Extract resultId
+    final String? parsedResultId = _asNullableString(
+      json['resultId'] ??
+          json['result_id'] ??
+          resultMap?['_id'] ??
+          resultMap?['id'] ??
+          resultMap?['resultId'] ??
+          attemptMap?['resultId'] ??
+          attemptMap?['result_id'] ??
+          attemptMap?['_id'] ??
+          attemptMap?['id'],
+    );
+
+    // 4. Extract previousScore
+    final num? parsedPreviousScore = _asNullableNum(
+      json['previousScore'] ??
+          json['score'] ??
+          json['userScore'] ??
+          json['obtainedMarks'] ??
+          resultMap?['score'] ??
+          resultMap?['obtainedMarks'] ??
+          attemptMap?['score'] ??
+          attemptMap?['obtainedMarks'],
+    );
+
+    // 5. Extract lastAttemptedAt
+    final dynamic rawLastAttempted = json['lastAttemptedAt'] ??
+        json['last_attempted_at'] ??
+        resultMap?['createdAt'] ??
+        resultMap?['updatedAt'] ??
+        attemptMap?['submittedAt'] ??
+        attemptMap?['completedAt'] ??
+        attemptMap?['createdAt'] ??
+        attemptMap?['updatedAt'];
+    final DateTime? parsedLastAttemptedAt = rawLastAttempted != null
+        ? DateTime.tryParse(rawLastAttempted.toString())
+        : null;
+
+    // 6. Extract status strings
+    final String rawAttemptStatus = _asString(
+      json['attemptStatus'] ??
+          json['attempt_status'] ??
+          json['userStatus'] ??
+          json['studentStatus'] ??
+          attemptMap?['status'] ??
+          resultMap?['status'],
+    ).toLowerCase();
+
+    final String rawExamStatus = _asString(json['status']).toLowerCase();
+
+    // 7. Determine authoritative student attempt status
+    String determinedStatus = 'Not Started';
+
+    if (hasAttempted ||
+        completedFlag ||
+        submittedFlag ||
+        parsedResultId != null ||
+        parsedPreviousScore != null ||
+        rawAttemptStatus == 'completed' ||
+        rawAttemptStatus == 'submitted' ||
+        rawAttemptStatus == 'attempted' ||
+        rawExamStatus == 'completed' ||
+        rawExamStatus == 'submitted' ||
+        rawExamStatus == 'attempted') {
+      determinedStatus = 'Completed';
+    } else if (rawAttemptStatus == 'in_progress' ||
+        rawAttemptStatus == 'in progress' ||
+        rawAttemptStatus == 'started' ||
+        rawExamStatus == 'in_progress' ||
+        rawExamStatus == 'in progress' ||
+        rawExamStatus == 'started') {
+      determinedStatus = 'In Progress';
+    } else if (rawExamStatus.isNotEmpty &&
+        rawExamStatus != 'active' &&
+        rawExamStatus != 'published' &&
+        rawExamStatus != 'draft' &&
+        rawExamStatus != 'archived') {
+      if (rawExamStatus.contains('progress')) {
+        determinedStatus = 'In Progress';
+      } else if (rawExamStatus.contains('complete') ||
+          rawExamStatus.contains('submit')) {
+        determinedStatus = 'Completed';
+      } else {
+        determinedStatus = 'Not Started';
+      }
+    }
+
     return StudentExamModel(
       id: _asString(json['_id'] ?? json['id']),
       title: _asString(json['title']),
@@ -102,13 +238,11 @@ class StudentExamModel {
       negativeMark: negMark,
       durationMinutes: _asInt(json['durationMinutes']),
       totalQuestions: totalQ,
-      status: _asString(json['status'], fallback: 'Not Started'),
-      previousScore: _asNullableNum(json['previousScore']),
+      status: determinedStatus,
+      previousScore: parsedPreviousScore,
       totalMarks: _asInt(json['totalMarks'], fallback: calculatedTotalMarks),
-      lastAttemptedAt: json['lastAttemptedAt'] != null
-          ? DateTime.tryParse(json['lastAttemptedAt'].toString())
-          : null,
-      resultId: _asNullableString(json['resultId']),
+      lastAttemptedAt: parsedLastAttemptedAt,
+      resultId: parsedResultId,
       testType: _asNullableString(json['testType'] ?? json['type']),
       courseId: parsedCourseId?.toString(),
       courseName: parsedCourseName?.toString(),
@@ -120,6 +254,49 @@ class StudentExamModel {
       updatedAt: json['updatedAt'] != null
           ? DateTime.tryParse(json['updatedAt'].toString())
           : null,
+    );
+  }
+
+  /// Creates a copy of this [StudentExamModel] with updated fields.
+  StudentExamModel copyWith({
+    String? id,
+    String? title,
+    double? marksPerQuestion,
+    double? negativeMark,
+    int? durationMinutes,
+    int? totalQuestions,
+    String? status,
+    num? previousScore,
+    int? totalMarks,
+    DateTime? lastAttemptedAt,
+    String? resultId,
+    String? testType,
+    String? courseId,
+    String? courseName,
+    String? moduleId,
+    String? moduleName,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) {
+    return StudentExamModel(
+      id: id ?? this.id,
+      title: title ?? this.title,
+      marksPerQuestion: marksPerQuestion ?? this.marksPerQuestion,
+      negativeMark: negativeMark ?? this.negativeMark,
+      durationMinutes: durationMinutes ?? this.durationMinutes,
+      totalQuestions: totalQuestions ?? this.totalQuestions,
+      status: status ?? this.status,
+      previousScore: previousScore ?? this.previousScore,
+      totalMarks: totalMarks ?? this.totalMarks,
+      lastAttemptedAt: lastAttemptedAt ?? this.lastAttemptedAt,
+      resultId: resultId ?? this.resultId,
+      testType: testType ?? this.testType,
+      courseId: courseId ?? this.courseId,
+      courseName: courseName ?? this.courseName,
+      moduleId: moduleId ?? this.moduleId,
+      moduleName: moduleName ?? this.moduleName,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 
