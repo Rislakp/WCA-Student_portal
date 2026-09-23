@@ -392,4 +392,168 @@ class CourseService {
     }
     return false;
   }
+
+  Future<Map<String, dynamic>?> updateContentItemProgress({
+    required String courseId,
+    required String moduleId,
+    required String lessonId,
+    required String itemId,
+    required String itemType,
+    required bool completed,
+    double? durationSeconds,
+  }) async {
+    final cleanCourseId = courseId.trim();
+    final cleanModuleId = moduleId.trim();
+    final cleanLessonId = lessonId.trim();
+    final cleanItemId = itemId.trim();
+    if (cleanCourseId.isEmpty ||
+        cleanModuleId.isEmpty ||
+        cleanLessonId.isEmpty ||
+        cleanItemId.isEmpty) {
+      return null;
+    }
+
+    final token = await _authService.getToken();
+    final headers = {
+      'Accept': 'application/json',
+      'Content-Type': 'application/json',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
+
+    final Map<String, dynamic> body = {
+      'itemType': itemType,
+      'completed': completed,
+      if (durationSeconds != null && durationSeconds > 0) ...{
+        'durationSeconds': durationSeconds.round(),
+        'studyTimeSeconds': durationSeconds.round(),
+        'seconds': durationSeconds.round(),
+      },
+    };
+
+    debugPrint(
+      '[ITEM PROGRESS REQUEST]\n'
+      'courseId: $cleanCourseId\n'
+      'moduleId: $cleanModuleId\n'
+      'lessonId: $cleanLessonId\n'
+      'itemId: $cleanItemId\n'
+      'itemType: $itemType\n'
+      'completed: $completed',
+    );
+
+    final candidateUrls = [
+      Uri.parse(ApiConstants.studentPatchItemProgress(
+          cleanCourseId, cleanModuleId, cleanLessonId, cleanItemId)),
+      Uri.parse(ApiConstants.patchItemProgress(
+          cleanCourseId, cleanModuleId, cleanLessonId, cleanItemId)),
+      Uri.parse(
+          '${ApiConstants.baseUrl}/student/courses/$cleanCourseId/modules/$cleanModuleId/lessons/$cleanLessonId/items/$cleanItemId/progress'),
+      Uri.parse(
+          '${ApiConstants.baseUrl}/courses/$cleanCourseId/modules/$cleanModuleId/lessons/$cleanLessonId/items/$cleanItemId/progress'),
+    ];
+
+    for (final url in candidateUrls) {
+      try {
+        final response = await http
+            .patch(
+              url,
+              headers: headers,
+              body: json.encode(body),
+            )
+            .timeout(const Duration(seconds: 10));
+
+        debugPrint(
+          '[ITEM PROGRESS RESPONSE]\n'
+          'status: ${response.statusCode}\n'
+          'response: ${response.body}',
+        );
+
+        if (response.statusCode == 200 || response.statusCode == 201) {
+          debugPrint('Content item progress updated successfully via $url');
+          try {
+            final decoded = json.decode(response.body);
+            if (decoded is Map<String, dynamic>) {
+              return decoded;
+            } else if (decoded is Map) {
+              return Map<String, dynamic>.from(decoded);
+            }
+          } catch (_) {}
+          return {'success': true};
+        }
+      } catch (e) {
+        debugPrint('CourseService.updateContentItemProgress error for $url: $e');
+      }
+    }
+    return null;
+  }
+
+  Future<Map<String, dynamic>?> recordStudyTime({
+    required String courseId,
+    required double durationSeconds,
+    String? moduleId,
+    String? lessonId,
+    String? itemId,
+    String? itemType,
+  }) async {
+    final cleanCourseId = courseId.trim();
+    if (cleanCourseId.isEmpty || durationSeconds <= 0) return null;
+
+    final token = await _authService.getToken();
+    final headers = {
+      'Accept': 'application/json',
+      'Content-Type': 'application/json',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
+
+    final Map<String, dynamic> body = {
+      'durationSeconds': durationSeconds.round(),
+      'studyTimeSeconds': durationSeconds.round(),
+      'seconds': durationSeconds.round(),
+      'duration': durationSeconds.round(),
+      if (moduleId != null && moduleId.isNotEmpty) 'moduleId': moduleId,
+      if (lessonId != null && lessonId.isNotEmpty) 'lessonId': lessonId,
+      if (itemId != null && itemId.isNotEmpty) 'itemId': itemId,
+      if (itemType != null && itemType.isNotEmpty) 'itemType': itemType,
+    };
+
+    final candidateUrls = [
+      Uri.parse(ApiConstants.studentCourseStudyTime(cleanCourseId)),
+      Uri.parse(ApiConstants.courseStudyTime(cleanCourseId)),
+      Uri.parse('${ApiConstants.baseUrl}/student/courses/$cleanCourseId/study-time'),
+      Uri.parse('${ApiConstants.baseUrl}/courses/$cleanCourseId/study-time'),
+    ];
+
+    for (final url in candidateUrls) {
+      try {
+        final response = await http
+            .post(
+              url,
+              headers: headers,
+              body: json.encode(body),
+            )
+            .timeout(const Duration(seconds: 10));
+
+        debugPrint(
+          '[STUDY TIME]\n'
+          'durationSeconds: ${durationSeconds.round()}\n'
+          'API status: ${response.statusCode}\n'
+          'response: ${response.body}',
+        );
+
+        if (response.statusCode == 200 || response.statusCode == 201) {
+          try {
+            final decoded = json.decode(response.body);
+            if (decoded is Map<String, dynamic>) {
+              return decoded;
+            } else if (decoded is Map) {
+              return Map<String, dynamic>.from(decoded);
+            }
+          } catch (_) {}
+          return {'success': true};
+        }
+      } catch (e) {
+        debugPrint('CourseService.recordStudyTime error for $url: $e');
+      }
+    }
+    return null;
+  }
 }

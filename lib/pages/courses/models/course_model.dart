@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import '../../../../utils/document_viewer_utils.dart';
 
 class CourseModel {
@@ -156,8 +157,20 @@ class CourseModel {
       if (v is String && v.trim().isNotEmpty) {
         rawBanner = v.trim();
         break;
+      } else if (v is Map) {
+        final nestedUrl = v['url'] ?? v['secure_url'] ?? v['path'] ?? v['link'];
+        if (nestedUrl is String && nestedUrl.trim().isNotEmpty) {
+          rawBanner = nestedUrl.trim();
+          break;
+        }
       }
     }
+
+    debugPrint(
+      '[DASHBOARD COURSE] course ID = ${json['_id'] ?? json['id'] ?? json['courseId']}, '
+      'course title = ${json['courseTitle'] ?? json['title'] ?? json['name']}, '
+      'banner field = $rawBanner',
+    );
 
     double parseDouble(dynamic val, [double defaultVal = 0.0]) {
       if (val is num) return val.toDouble();

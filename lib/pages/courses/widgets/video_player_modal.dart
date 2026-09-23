@@ -91,7 +91,10 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
       final pos = _controller?.value.position.inSeconds.toDouble() ?? 0.0;
       final dur = _controller?.value.duration.inSeconds.toDouble() ?? 0.0;
       final now = DateTime.now();
-      if (_lastProgressSent == null || now.difference(_lastProgressSent!).inSeconds >= 5) {
+      final bool is90Percent = dur > 0 && (pos / dur) >= 0.9;
+      if (_lastProgressSent == null ||
+          now.difference(_lastProgressSent!).inSeconds >= 3 ||
+          is90Percent) {
         _lastProgressSent = now;
         widget.onProgress?.call(pos, dur);
       }

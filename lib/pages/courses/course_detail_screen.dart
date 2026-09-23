@@ -6,6 +6,7 @@ import 'package:student_frontend/core/utils/download_helper.dart';
 import 'package:student_frontend/services/course_service.dart';
 import 'package:student_frontend/utils/document_viewer_utils.dart';
 import 'models/course_model.dart';
+import 'models/course_progress_model.dart';
 import 'provider/course_provider.dart';
 import 'widgets/course_enroll_dialog.dart';
 import 'widgets/video_player_modal.dart';
@@ -48,6 +49,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   final Map<int, bool> _expandedModules = {};
   final Map<String, Map<String, dynamic>> _localLessonProgress = {};
   final Map<String, Map<String, dynamic>> _serverLessonProgress = {};
+  CourseProgressModel? _apiProgress;
   double _apiStudyTimeHours = 0.0;
   double _localStudyTimeSeconds = 0.0;
   final List<Map<String, dynamic>> _activityLogs = [];
@@ -69,20 +71,35 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       final detailedCourse = await _courseService.getCourseById(_course.id);
       final progressData = await _courseService.getCourseProgress(_course.id);
       if (detailedCourse != null && mounted) {
+        CourseProgressModel? parsedProgress;
+        if (progressData != null) {
+          parsedProgress = CourseProgressModel.fromJson(progressData);
+          debugPrint(
+            '[COURSE PROGRESS RESPONSE]\n'
+            'totalItems: ${parsedProgress.totalItems}\n'
+            'completedItems: ${parsedProgress.completedItems}\n'
+            'completedItemIds: ${parsedProgress.completedItemIds}\n'
+            'progressPercentage: ${parsedProgress.progressPercentage}%\n'
+            'progress: ${parsedProgress.progress}\n'
+            'studyTimeSeconds: ${parsedProgress.studyTimeSeconds}\n'
+            'studyTimeHours: ${parsedProgress.studyTimeHours}\n'
+            'status: ${parsedProgress.status}',
+          );
+        }
+
         setState(() {
           _course = detailedCourse;
+          _apiProgress = parsedProgress;
           _courseLoadError = null;
           _serverLessonProgress
             ..clear()
             ..addAll(_extractLessonProgress(progressData));
-          _apiStudyTimeHours = _extractStudyTimeHours(progressData);
+          _apiStudyTimeHours = parsedProgress?.studyTimeHours ??
+              _extractStudyTimeHours(progressData);
           _hydrateActivityLogs();
+          _logContentItemBreakdown(detailedCourse);
           if (_course.modules.isNotEmpty) {
             _expandedModules[0] = true;
-          }
-          if (progressData != null && progressData['progress'] != null) {
-            debugPrint(
-                '[PROGRESS] progress records: ${progressData['progress']}');
           }
         });
       } else if (mounted) {
@@ -105,6 +122,74 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     }
   }
 
+  void _logContentItemBreakdown(CourseModel course) {
+    int totalVideos = 0;
+    int totalPdfs = 0;
+    int totalAssignments = 0;
+    int totalAttachments = 0;
+    final StringBuffer details = StringBuffer();
+
+    for (var m in course.modules) {
+      final moduleId = (m['_id'] ?? m['id'] ?? '').toString();
+      final moduleTitle = (m['title'] ?? m['name'] ?? 'Module').toString();
+      final lessons = m['lessons'] as List? ?? [];
+      details.writeln('  Module: $moduleTitle ($moduleId) - ${lessons.length} lessons');
+
+      for (var l in lessons) {
+        final lMap = l is Map ? l : {};
+        final lessonId = (lMap['_id'] ?? lMap['id'] ?? '').toString();
+        final lessonTitle = (lMap['title'] ?? lMap['name'] ?? 'Lesson').toString();
+
+        int vCount = 0;
+        final vp = lMap['videoParts'] ?? lMap['videos'] ?? lMap['subVideos'] ?? lMap['videoList'];
+        if (vp is List) {
+          vCount = vp.length;
+        } else if ((lMap['videoUrl'] ?? lMap['mediaUrlOrPath'] ?? '').toString().trim().isNotEmpty) {
+          vCount = 1;
+        }
+        totalVideos += vCount;
+
+        int pCount = 0;
+        final pdfs = lMap['pdfNotes'] ?? lMap['pdfFiles'] ?? lMap['notes'] ?? lMap['studyNotes'];
+        if (pdfs is List) {
+          pCount = pdfs.length;
+        } else if ((lMap['pdfUrl'] ?? lMap['documentUrl'] ?? '').toString().trim().isNotEmpty) {
+          pCount = 1;
+        }
+        totalPdfs += pCount;
+
+        int asCount = 0;
+        final asgs = lMap['assignments'] ?? lMap['assignmentFiles'] ?? lMap['tasks'];
+        if (asgs is List) asCount = asgs.length;
+        totalAssignments += asCount;
+
+        int atCount = 0;
+        final atts = lMap['attachments'] ?? lMap['worksheets'] ?? lMap['materials'] ?? lMap['files'] ?? lMap['resources'];
+        if (atts is List) atCount = atts.length;
+        totalAttachments += atCount;
+
+        final lessonTotal = vCount + pCount + asCount + atCount;
+        details.writeln(
+          '    Lesson: $lessonTitle ($lessonId) -> $lessonTotal items '
+          '(videos: $vCount, pdfs: $pCount, assignments: $asCount, attachments: $atCount)',
+        );
+      }
+    }
+
+    final total = totalVideos + totalPdfs + totalAssignments + totalAttachments;
+    debugPrint(
+      '[CONTENT ITEM COUNT]\n'
+      'Course: ${course.title} (${course.id})\n'
+      'Modules: ${course.modules.length}\n'
+      'Total Items: $total\n'
+      '  - Video Parts: $totalVideos\n'
+      '  - PDF Notes: $totalPdfs\n'
+      '  - Assignments: $totalAssignments\n'
+      '  - Attachments: $totalAttachments\n'
+      'Detailed Breakdown:\n$details',
+    );
+  }
+
   void _recordLessonProgress({
     required String moduleId,
     required String lessonId,
@@ -122,8 +207,6 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       if (videoWatched != null) 'videoWatched': videoWatched,
       if (pdfDownloaded != null) 'pdfDownloaded': pdfDownloaded,
     };
-    final wasComplete = _isLessonComplete(previous);
-    final isComplete = _isLessonComplete(next);
     final previousPosition = (previous['videoProgress'] as num?)?.toDouble() ?? 0.0;
     final currentPosition = videoProgress ?? previousPosition;
     final watchedSecondsDelta =
@@ -142,13 +225,131 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       videoDuration: videoDuration,
       videoWatched: videoWatched,
       pdfDownloaded: pdfDownloaded,
-    );
-    if (!wasComplete && isComplete && videoWatched == true) {
-      _recordActivity(
-        type: 'video',
-        title: 'Completed Video Lecture',
-        subtitle: lessonId,
+    ).then((success) {
+      if (success) {
+        _courseService.getCourseProgress(_course.id).then((freshProgress) {
+          if (freshProgress != null && mounted) {
+            final parsed = CourseProgressModel.fromJson(freshProgress);
+            debugPrint(
+              '[COURSE PROGRESS RESPONSE]\n'
+              'totalItems: ${parsed.totalItems}\n'
+              'completedItems: ${parsed.completedItems}\n'
+              'completedItemIds: ${parsed.completedItemIds}\n'
+              'progressPercentage: ${parsed.progressPercentage}%\n'
+              'progress: ${parsed.progress}\n'
+              'studyTimeSeconds: ${parsed.studyTimeSeconds}\n'
+              'studyTimeHours: ${parsed.studyTimeHours}\n'
+              'status: ${parsed.status}',
+            );
+            setState(() {
+              _apiProgress = parsed;
+              _serverLessonProgress
+                ..clear()
+                ..addAll(_extractLessonProgress(freshProgress));
+              _apiStudyTimeHours = parsed.studyTimeHours;
+            });
+          }
+        });
+      }
+    });
+  }
+
+  Future<void> _recordItemProgress({
+    required String moduleId,
+    required String lessonId,
+    required String itemId,
+    required String itemType,
+    required bool completed,
+    double? durationSeconds,
+  }) async {
+    if (moduleId.isEmpty || lessonId.isEmpty || itemId.isEmpty) return;
+    try {
+      final result = await _courseService.updateContentItemProgress(
+        courseId: _course.id,
+        moduleId: moduleId,
+        lessonId: lessonId,
+        itemId: itemId,
+        itemType: itemType,
+        completed: completed,
+        durationSeconds: durationSeconds,
       );
+
+      Map<String, dynamic>? progressData = result;
+      // Fetch authoritative progress from server to synchronize
+      final freshProgress = await _courseService.getCourseProgress(_course.id);
+      if (freshProgress != null) {
+        progressData = freshProgress;
+      }
+
+      if (progressData != null && mounted) {
+        final parsed = CourseProgressModel.fromJson(progressData);
+        debugPrint(
+          '[COURSE PROGRESS RESPONSE]\n'
+          'totalItems: ${parsed.totalItems}\n'
+          'completedItems: ${parsed.completedItems}\n'
+          'completedItemIds: ${parsed.completedItemIds}\n'
+          'progressPercentage: ${parsed.progressPercentage}%\n'
+          'progress: ${parsed.progress}\n'
+          'studyTimeSeconds: ${parsed.studyTimeSeconds}\n'
+          'studyTimeHours: ${parsed.studyTimeHours}\n'
+          'status: ${parsed.status}',
+        );
+        setState(() {
+          _apiProgress = parsed;
+          _serverLessonProgress
+            ..clear()
+            ..addAll(_extractLessonProgress(progressData!));
+          _apiStudyTimeHours = parsed.studyTimeHours;
+        });
+      }
+    } catch (e) {
+      debugPrint('Error recording item progress: $e');
+    }
+  }
+
+  Future<void> _recordStudyTime({
+    required double durationSeconds,
+    String? moduleId,
+    String? lessonId,
+    String? itemId,
+    String? itemType,
+  }) async {
+    if (durationSeconds <= 0) return;
+    try {
+      final result = await _courseService.recordStudyTime(
+        courseId: _course.id,
+        durationSeconds: durationSeconds,
+        moduleId: moduleId,
+        lessonId: lessonId,
+        itemId: itemId,
+        itemType: itemType,
+      );
+      if (result != null) {
+        final freshProgress = await _courseService.getCourseProgress(_course.id);
+        if (freshProgress != null && mounted) {
+          final parsed = CourseProgressModel.fromJson(freshProgress);
+          debugPrint(
+            '[COURSE PROGRESS RESPONSE]\n'
+            'totalItems: ${parsed.totalItems}\n'
+            'completedItems: ${parsed.completedItems}\n'
+            'completedItemIds: ${parsed.completedItemIds}\n'
+            'progressPercentage: ${parsed.progressPercentage}%\n'
+            'progress: ${parsed.progress}\n'
+            'studyTimeSeconds: ${parsed.studyTimeSeconds}\n'
+            'studyTimeHours: ${parsed.studyTimeHours}\n'
+            'status: ${parsed.status}',
+          );
+          setState(() {
+            _apiProgress = parsed;
+            _serverLessonProgress
+              ..clear()
+              ..addAll(_extractLessonProgress(freshProgress));
+            _apiStudyTimeHours = parsed.studyTimeHours;
+          });
+        }
+      }
+    } catch (e) {
+      debugPrint('Error recording study time: $e');
     }
   }
 
@@ -1705,6 +1906,15 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     ? vp['subtitle'].toString()
                     : 'HD Video Stream';
                 final vpUrl = (vp['url'] ?? '').toString();
+                final vpItemId = (vp['_id'] ??
+                        vp['id'] ??
+                        vp['videoPartId'] ??
+                        vp['videoId'] ??
+                        '')
+                    .toString();
+                final resolvedItemId = vpItemId.isNotEmpty
+                    ? vpItemId
+                    : '$lessonId:videoParts:${entry.key}';
 
                 return _buildVideoPartActionTile(
                   context: context,
@@ -1714,6 +1924,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   isEnrolled: isEnrolled,
                   moduleId: moduleId,
                   lessonId: lessonId,
+                  itemId: resolvedItemId,
                   partIndex: videoParts.length > 1 ? idx : null,
                 );
               }),
@@ -1728,16 +1939,28 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 count: pdfNotes.length,
                 color: const Color(0xFFDC2626),
               ),
-              ...pdfNotes.map((pdf) {
+              ...pdfNotes.asMap().entries.map((entry) {
+                final idx = entry.key + 1;
+                final pdf = entry.value;
                 final pdfTitle = (pdf['title'] != null &&
                         pdf['title'].toString().trim().isNotEmpty)
                     ? pdf['title'].toString()
-                    : 'Study Notes.pdf';
+                    : 'Study Notes $idx.pdf';
                 final pdfSubtitle = (pdf['subtitle'] != null &&
                         pdf['subtitle'].toString().trim().isNotEmpty)
                     ? pdf['subtitle'].toString()
                     : 'PDF Document';
                 final pdfUrl = (pdf['url'] ?? '').toString();
+                final pdfItemId = (pdf['_id'] ??
+                        pdf['id'] ??
+                        pdf['pdfId'] ??
+                        pdf['documentId'] ??
+                        pdf['materialId'] ??
+                        '')
+                    .toString();
+                final resolvedPdfId = pdfItemId.isNotEmpty
+                    ? pdfItemId
+                    : '$lessonId:pdfNotes:${entry.key}';
 
                 return _buildPdfActionTile(
                   context: context,
@@ -1747,6 +1970,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   isEnrolled: isEnrolled,
                   moduleId: moduleId,
                   lessonId: lessonId,
+                  itemId: resolvedPdfId,
                 );
               }),
               const SizedBox(height: 6),
@@ -1760,11 +1984,13 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 count: attachments.length,
                 color: const Color(0xFF0D9488),
               ),
-              ...attachments.map((att) {
+              ...attachments.asMap().entries.map((entry) {
+                final idx = entry.key + 1;
+                final att = entry.value;
                 final attTitle = (att['title'] != null &&
                         att['title'].toString().trim().isNotEmpty)
                     ? att['title'].toString()
-                    : 'Worksheet Material';
+                    : 'Attachment $idx';
                 final attSubtitle = (att['subtitle'] != null &&
                         att['subtitle'].toString().trim().isNotEmpty)
                     ? att['subtitle'].toString()
@@ -1772,6 +1998,20 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 final attUrl = (att['url'] ?? '').toString();
                 final attType =
                     (att['type'] ?? 'FILE').toString().toUpperCase();
+                final bool isAssignment = attTitle.toLowerCase().contains('assignment') ||
+                    attType.toLowerCase().contains('assignment') ||
+                    (att['isAssignment'] == true);
+                final arrayKey = isAssignment ? 'assignments' : 'attachments';
+                final attItemId = (att['_id'] ??
+                        att['id'] ??
+                        att['assignmentId'] ??
+                        att['attachmentId'] ??
+                        att['fileId'] ??
+                        '')
+                    .toString();
+                final resolvedAttId = attItemId.isNotEmpty
+                    ? attItemId
+                    : '$lessonId:$arrayKey:${entry.key}';
 
                 return _buildAttachmentActionTile(
                   context: context,
@@ -1782,6 +2022,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   isEnrolled: isEnrolled,
                   moduleId: moduleId,
                   lessonId: lessonId,
+                  itemId: resolvedAttId,
+                  itemType: isAssignment ? 'assignment' : 'attachment',
                 );
               }),
             ],
@@ -1800,6 +2042,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 isEnrolled: isEnrolled,
                 moduleId: moduleId,
                 lessonId: lessonId,
+                itemId: lessonId,
               )
             else
               _buildPdfActionTile(
@@ -1812,6 +2055,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 isEnrolled: isEnrolled,
                 moduleId: moduleId,
                 lessonId: lessonId,
+                itemId: lessonId,
               ),
           ],
         ],
@@ -1843,23 +2087,6 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               letterSpacing: 0.5,
             ),
           ),
-          const SizedBox(width: 6),
-          if (count > 0)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                '$count',
-                style: GoogleFonts.inter(
-                  fontSize: 9.5,
-                  fontWeight: FontWeight.w700,
-                  color: color,
-                ),
-              ),
-            ),
         ],
       ),
     );
@@ -1873,6 +2100,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     required bool isEnrolled,
     required String moduleId,
     required String lessonId,
+    required String itemId,
     int? partIndex,
   }) {
     return Container(
@@ -1916,55 +2144,75 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     color: AppColors.textPrimary,
                   ),
                 ),
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEFF6FF),
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(color: const Color(0xFFDBEAFE)),
-                      ),
-                      child: Text(
-                        partIndex != null ? 'PART $partIndex' : 'VIDEO',
-                        style: GoogleFonts.inter(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF1D4ED8),
-                          letterSpacing: 0.5,
-                        ),
-                      ),
-                    ),
-                    if (subtitle.trim().isNotEmpty &&
+                if (partIndex != null ||
+                    (subtitle.trim().isNotEmpty &&
                         subtitle.trim() != '0' &&
                         subtitle.trim() != '0 min' &&
                         subtitle.trim() != '0 mins' &&
                         subtitle.trim() != '0:00' &&
                         subtitle.trim() != '00:00' &&
-                        subtitle.trim().toLowerCase() != 'null') ...[
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          subtitle,
-                          style: GoogleFonts.inter(
-                            fontSize: 11,
-                            color: AppColors.textMuted,
+                        subtitle.trim().toLowerCase() != 'null' &&
+                        subtitle.trim().toLowerCase() != 'hd video stream')) ...[
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      if (partIndex != null)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFEFF6FF),
+                            borderRadius: BorderRadius.circular(4),
+                            border: Border.all(color: const Color(0xFFDBEAFE)),
                           ),
-                          overflow: TextOverflow.ellipsis,
+                          child: Text(
+                            'PART $partIndex',
+                            style: GoogleFonts.inter(
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF1D4ED8),
+                              letterSpacing: 0.5,
+                            ),
+                          ),
                         ),
-                      ),
+                      if (partIndex != null &&
+                          subtitle.trim().isNotEmpty &&
+                          subtitle.trim() != '0' &&
+                          subtitle.trim() != '0 min' &&
+                          subtitle.trim() != '0 mins' &&
+                          subtitle.trim() != '0:00' &&
+                          subtitle.trim() != '00:00' &&
+                          subtitle.trim().toLowerCase() != 'null' &&
+                          subtitle.trim().toLowerCase() != 'hd video stream')
+                        const SizedBox(width: 6),
+                      if (subtitle.trim().isNotEmpty &&
+                          subtitle.trim() != '0' &&
+                          subtitle.trim() != '0 min' &&
+                          subtitle.trim() != '0 mins' &&
+                          subtitle.trim() != '0:00' &&
+                          subtitle.trim() != '00:00' &&
+                          subtitle.trim().toLowerCase() != 'null' &&
+                          subtitle.trim().toLowerCase() != 'hd video stream')
+                        Expanded(
+                          child: Text(
+                            subtitle,
+                            style: GoogleFonts.inter(
+                              fontSize: 11,
+                              color: AppColors.textMuted,
+                            ),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
                     ],
-                  ],
-                ),
+                  ),
+                ],
               ],
             ),
           ),
           const SizedBox(width: 10),
           // PLAY Action Button (Gated & triggers Cloudinary streaming modal)
           ElevatedButton.icon(
-            onPressed: () {
+            onPressed: () async {
               if (!isEnrolled) {
                 _promptEnrollment('stream "$title"');
                 return;
@@ -1979,31 +2227,84 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 return;
               }
               final resolvedUrl = DocumentViewerUtils.resolveUrl(videoUrl);
-              _recordActivity(
-                type: 'video',
-                title: 'Watched Video Lecture',
-                subtitle: title,
-              );
-              _recordLessonProgress(
-                moduleId: moduleId,
-                lessonId: lessonId,
-                videoWatched: true,
-              );
-              VideoPlayerModal.show(
+
+              debugPrint('[VIDEO START] Playing "$title" (itemId: $itemId, lessonId: $lessonId)');
+
+              double sessionWatchedSeconds = 0.0;
+              double lastReportedPos = 0.0;
+              bool videoCompletionTriggered = false;
+
+              await VideoPlayerModal.show(
                 context,
                 videoUrl: resolvedUrl,
                 title: title,
                 onProgress: (pos, dur) {
+                  final double delta = pos - lastReportedPos;
+                  if (delta > 0 && delta < 60) {
+                    sessionWatchedSeconds += delta;
+                  }
+                  lastReportedPos = pos;
+
                   final bool isWatched = dur > 0 && (pos / dur) >= 0.9;
-                  _recordLessonProgress(
-                    moduleId: moduleId,
-                    lessonId: lessonId,
-                    videoProgress: pos,
-                    videoDuration: dur,
-                    videoWatched: isWatched,
-                  );
+                  if (isWatched && !videoCompletionTriggered) {
+                    videoCompletionTriggered = true;
+                    debugPrint(
+                      '[VIDEO COMPLETION]\n'
+                      'Title: $title\n'
+                      'ModuleId: $moduleId\n'
+                      'LessonId: $lessonId\n'
+                      'ItemId: $itemId\n'
+                      'Position: ${pos.toStringAsFixed(1)}s / ${dur.toStringAsFixed(1)}s '
+                      '(${(dur > 0 ? (pos / dur * 100).toStringAsFixed(1) : "0")}%)',
+                    );
+                    _recordActivity(
+                      type: 'video',
+                      title: 'Completed Video Lecture',
+                      subtitle: title,
+                    );
+                    _recordLessonProgress(
+                      moduleId: moduleId,
+                      lessonId: lessonId,
+                      videoProgress: pos,
+                      videoDuration: dur,
+                      videoWatched: true,
+                    );
+                    _recordItemProgress(
+                      moduleId: moduleId,
+                      lessonId: lessonId,
+                      itemId: itemId,
+                      itemType: 'videoPart',
+                      completed: true,
+                    );
+                  } else if (!videoCompletionTriggered) {
+                    _recordLessonProgress(
+                      moduleId: moduleId,
+                      lessonId: lessonId,
+                      videoProgress: pos,
+                      videoDuration: dur,
+                      videoWatched: false,
+                    );
+                  }
                 },
               );
+
+              if (sessionWatchedSeconds > 0) {
+                await _recordStudyTime(
+                  durationSeconds: sessionWatchedSeconds,
+                  moduleId: moduleId,
+                  lessonId: lessonId,
+                  itemId: itemId,
+                  itemType: 'videoPart',
+                );
+              }
+
+              if (sessionWatchedSeconds >= 10 && !videoCompletionTriggered) {
+                _recordActivity(
+                  type: 'video',
+                  title: 'Watched Video Lecture',
+                  subtitle: title,
+                );
+              }
             },
             icon: Icon(
               isEnrolled ? Icons.play_arrow_rounded : Icons.lock_rounded,
@@ -2040,6 +2341,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     required bool isEnrolled,
     required String moduleId,
     required String lessonId,
+    required String itemId,
   }) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -2091,7 +2393,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
 
           // PREVIEW Action Button
           OutlinedButton.icon(
-            onPressed: () {
+            onPressed: () async {
               if (!isEnrolled) {
                 _promptEnrollment('preview "$title"');
                 return;
@@ -2116,11 +2418,30 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 lessonId: lessonId,
                 pdfDownloaded: true,
               );
-              FileDownloadHelper.previewDocument(
+              _recordItemProgress(
+                moduleId: moduleId,
+                lessonId: lessonId,
+                itemId: itemId,
+                itemType: 'pdfNote',
+                completed: true,
+              );
+              final startTime = DateTime.now();
+              await FileDownloadHelper.previewDocument(
                 context,
                 resolvedUrl,
                 title: title,
               );
+              final endTime = DateTime.now();
+              final durationSeconds = endTime.difference(startTime).inSeconds;
+              if (durationSeconds > 0) {
+                await _recordStudyTime(
+                  durationSeconds: durationSeconds.toDouble(),
+                  moduleId: moduleId,
+                  lessonId: lessonId,
+                  itemId: itemId,
+                  itemType: 'pdfNote',
+                );
+              }
             },
             icon: Icon(
               isEnrolled
@@ -2161,6 +2482,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     required bool isEnrolled,
     required String moduleId,
     required String lessonId,
+    required String itemId,
+    String itemType = 'attachment',
   }) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -2212,7 +2535,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
 
           // PREVIEW Action Button
           OutlinedButton.icon(
-            onPressed: () {
+            onPressed: () async {
               if (!isEnrolled) {
                 _promptEnrollment('preview "$title"');
                 return;
@@ -2229,7 +2552,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               final resolvedUrl = DocumentViewerUtils.resolveUrl(fileUrl);
               _recordActivity(
                 type: 'preview',
-                title: 'Previewed Resource Material',
+                title: itemType == 'assignment'
+                    ? 'Submitted/Viewed Assignment'
+                    : 'Previewed Resource Material',
                 subtitle: title,
               );
               _recordLessonProgress(
@@ -2237,11 +2562,30 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 lessonId: lessonId,
                 pdfDownloaded: true,
               );
-              FileDownloadHelper.previewDocument(
+              _recordItemProgress(
+                moduleId: moduleId,
+                lessonId: lessonId,
+                itemId: itemId,
+                itemType: itemType,
+                completed: true,
+              );
+              final startTime = DateTime.now();
+              await FileDownloadHelper.previewDocument(
                 context,
                 resolvedUrl,
                 title: title,
               );
+              final endTime = DateTime.now();
+              final durationSeconds = endTime.difference(startTime).inSeconds;
+              if (durationSeconds > 0) {
+                await _recordStudyTime(
+                  durationSeconds: durationSeconds.toDouble(),
+                  moduleId: moduleId,
+                  lessonId: lessonId,
+                  itemId: itemId,
+                  itemType: itemType,
+                );
+              }
             },
             icon: Icon(
               isEnrolled
@@ -2667,13 +3011,11 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   // Progress History & Student Activity Card
   // ─────────────────────────────────────────────────────────────────────────────
   Widget _buildProgressHistoryCard(CourseModel course, bool isEnrolled) {
-    int totalLessons = 0;
-    int apiCompletedLessons = 0;
-    double totalWatchedSeconds = 0.0;
+    int localTotalItems = 0;
+    int localCompletedItems = 0;
 
     for (var m in course.modules) {
       final lessons = m['lessons'] as List? ?? [];
-      totalLessons += lessons.length;
       for (var l in lessons) {
         final lMap = l is Map ? l : {};
         final lessonId = (lMap['_id'] ?? lMap['id'] ?? '').toString();
@@ -2683,24 +3025,89 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
           ...?_serverLessonProgress[lessonId],
           ...?_localLessonProgress[lessonId],
         };
-        if (_isLessonComplete(pMap)) {
-          apiCompletedLessons++;
+
+        // Count video parts
+        final vp = lMap['videoParts'] ??
+            lMap['videos'] ??
+            lMap['subVideos'] ??
+            lMap['videoList'];
+        if (vp is List && vp.isNotEmpty) {
+          localTotalItems += vp.length;
+        } else if ((lMap['videoUrl'] ?? lMap['mediaUrlOrPath'] ?? '')
+            .toString()
+            .trim()
+            .isNotEmpty) {
+          localTotalItems += 1;
         }
-        if (pMap['videoProgress'] is num) {
-          totalWatchedSeconds += (pMap['videoProgress'] as num).toDouble();
+
+        // Count study notes, pdfs, assignments, worksheets, attachments
+        localTotalItems += _countDisplayedStudyMaterials(lMap);
+
+        if (_isLessonComplete(pMap)) {
+          localCompletedItems++;
         }
       }
     }
 
-    final int completedLessons = isEnrolled ? apiCompletedLessons : 0;
-    final double progressRatio = isEnrolled && totalLessons > 0
-        ? (completedLessons / totalLessons).clamp(0.0, 1.0)
+    final int effectiveTotalItems =
+        (_apiProgress != null && _apiProgress!.totalItems > 0)
+            ? _apiProgress!.totalItems
+            : (localTotalItems > 0 ? localTotalItems : 1);
+
+    final int effectiveCompletedItems = _apiProgress != null
+        ? (_apiProgress!.completedItems > 0
+            ? _apiProgress!.completedItems
+            : (_apiProgress!.completedItemIds.isNotEmpty
+                ? _apiProgress!.completedItemIds.length
+                : _apiProgress!.completedItems))
+        : localCompletedItems;
+
+    final int completedItems = isEnrolled ? effectiveCompletedItems : 0;
+    final int totalItems = isEnrolled ? effectiveTotalItems : localTotalItems;
+
+    final double progressRatio = isEnrolled
+        ? ((_apiProgress != null &&
+                (_apiProgress!.totalItems > 0 || _apiProgress!.progress > 0))
+            ? _apiProgress!.progress
+            : (totalItems > 0
+                ? (completedItems / totalItems).clamp(0.0, 1.0)
+                : 0.0))
         : 0.0;
-    final int progressPercent = (progressRatio * 100).toInt();
-    final double effectiveStudyHours = _apiStudyTimeHours +
-        (_localStudyTimeSeconds > 0
-            ? _localStudyTimeSeconds / 3600.0
-            : (_apiStudyTimeHours == 0 ? totalWatchedSeconds / 3600.0 : 0));
+
+    final int progressPercent = isEnrolled
+        ? ((_apiProgress != null &&
+                (_apiProgress!.totalItems > 0 ||
+                    _apiProgress!.progressPercentage > 0))
+            ? _apiProgress!.progressPercentage.toInt()
+            : (progressRatio * 100).toInt())
+        : 0;
+
+    final String effectiveStatus = isEnrolled
+        ? ((_apiProgress != null && _apiProgress!.status.isNotEmpty)
+            ? _apiProgress!.status
+            : (totalItems > 0 && completedItems >= totalItems
+                ? 'Completed'
+                : (completedItems > 0 ? 'In Progress' : 'Not Started')))
+        : 'Not Started';
+
+    final double effectiveStudyHours = _apiProgress != null &&
+            (_apiProgress!.studyTimeHours > 0 ||
+                _apiProgress!.studyTimeSeconds > 0)
+        ? (_apiProgress!.studyTimeHours > 0
+            ? _apiProgress!.studyTimeHours
+            : _apiProgress!.studyTimeSeconds / 3600.0)
+        : (_apiStudyTimeHours > 0
+            ? _apiStudyTimeHours
+            : (_localStudyTimeSeconds > 0
+                ? _localStudyTimeSeconds / 3600.0
+                : 0.0));
+
+    debugPrint(
+      '[PROGRESS CARD] totalItems=$totalItems, '
+      'completedItems=$completedItems, progressPercent=$progressPercent%, '
+      'studyHours=${effectiveStudyHours.toStringAsFixed(2)}, '
+      'status=$effectiveStatus, fromApi=${_apiProgress != null}',
+    );
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -2803,7 +3210,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               children: [
                 _buildMetricCol(
                   label: 'Completed',
-                  value: '$completedLessons / $totalLessons',
+                  value: '$completedItems / $totalItems',
                   icon: Icons.task_alt_rounded,
                   color: AppColors.primary,
                 ),
@@ -2812,22 +3219,18 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   label: 'Study Time',
                   value: isEnrolled
                       ? '${effectiveStudyHours.toStringAsFixed(1)} hrs'
-                      : '0 hrs',
+                      : '0.0 hrs',
                   icon: Icons.access_time_rounded,
                   color: const Color(0xFF2563EB),
                 ),
                 Container(width: 1, height: 26, color: const Color(0xFFCBD5E1)),
                 _buildMetricCol(
                   label: 'Status',
-                  value: isEnrolled
-                      ? (totalLessons > 0 && completedLessons >= totalLessons
-                          ? 'Completed'
-                          : (completedLessons > 0
-                              ? 'In Progress'
-                              : 'Not Started'))
-                      : 'Pending',
+                  value: effectiveStatus,
                   icon: Icons.flag_rounded,
-                  color: isEnrolled && completedLessons > 0
+                  color: isEnrolled &&
+                          (effectiveStatus == 'In Progress' ||
+                              effectiveStatus == 'Completed')
                       ? const Color(0xFF16A34A)
                       : AppColors.textMuted,
                 ),
