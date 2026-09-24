@@ -907,12 +907,16 @@ class AuthService {
   Future<UserModel?> fetchUserProfile() async {
     try {
       final token = await getToken();
+      final bool tokenExists = token != null && token.trim().isNotEmpty;
+      debugPrint('[PROFILE DEBUG]');
+      debugPrint('endpoint: ${ApiConstants.me}');
+      debugPrint('token exists: $tokenExists');
       debugPrint('[COURSE DEBUG]');
-      debugPrint('JWT exists: ${token != null && token.trim().isNotEmpty}');
+      debugPrint('JWT exists: $tokenExists');
       debugPrint('[AUTH]');
       debugPrint(
           'studentId: ${(await getCurrentUser())?.id ?? '(unavailable)'}');
-      debugPrint('token available: ${token?.trim().isNotEmpty == true}');
+      debugPrint('token available: $tokenExists');
       if (token == null || token.trim().isEmpty) return null;
 
       final Map<String, String> headers = {
@@ -928,6 +932,12 @@ class AuthService {
         headers: headers,
       );
 
+      debugPrint('[PROFILE DEBUG]');
+      debugPrint('endpoint: $profileEndpoint');
+      debugPrint('token exists: $tokenExists');
+      debugPrint('HTTP status: ${response.statusCode}');
+      debugPrint('response body: ${response.body}');
+
       // Fallback endpoint if /api/auth/me returns 404 or 405
       if (response.statusCode == 404 || response.statusCode == 405) {
         profileEndpoint =
@@ -936,6 +946,11 @@ class AuthService {
           profileEndpoint,
           headers: headers,
         );
+        debugPrint('[PROFILE DEBUG]');
+        debugPrint('endpoint: $profileEndpoint');
+        debugPrint('token exists: $tokenExists');
+        debugPrint('HTTP status: ${response.statusCode}');
+        debugPrint('response body: ${response.body}');
       }
 
       debugPrint('[STUDENT PROFILE]');

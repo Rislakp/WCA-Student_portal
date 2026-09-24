@@ -7,7 +7,6 @@
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:student_frontend/student_app.dart';
-import 'package:student_frontend/student_app.dart';
 
 void main() {
   testWidgets('WhiteCoatStudentPortal smoke test', (WidgetTester tester) async {
