@@ -905,9 +905,13 @@ class AuthService {
   /// using Bearer token, performs flexible approval checks (isApproved == true, status == "Approved" or "Active"),
   /// and updates cached approval status in Hive & SharedPreferences.
   Future<UserModel?> fetchUserProfile() async {
+    debugPrint('[PROFILE TRACE 1]');
+    debugPrint('fetchUserProfile() ENTERED');
     try {
       final token = await getToken();
       final bool tokenExists = token != null && token.trim().isNotEmpty;
+      debugPrint('[PROFILE TRACE 2]');
+      debugPrint('token exists: $tokenExists');
       debugPrint('[PROFILE DEBUG]');
       debugPrint('endpoint: ${ApiConstants.me}');
       debugPrint('token exists: $tokenExists');
@@ -917,7 +921,11 @@ class AuthService {
       debugPrint(
           'studentId: ${(await getCurrentUser())?.id ?? '(unavailable)'}');
       debugPrint('token available: $tokenExists');
-      if (token == null || token.trim().isEmpty) return null;
+      if (token == null || token.trim().isEmpty) {
+        debugPrint('[PROFILE TRACE 10]');
+        debugPrint('fetchUserProfile RETURNING: false');
+        return null;
+      }
 
       final Map<String, String> headers = {
         'Content-Type': 'application/json',
@@ -926,12 +934,16 @@ class AuthService {
       };
 
       // 1. Call Fresh Profile Endpoint (/api/auth/me)
+      debugPrint('[PROFILE TRACE 3]');
+      debugPrint('calling /api/auth/me');
       Uri profileEndpoint = Uri.parse(ApiConstants.me);
       http.Response response = await http.get(
         profileEndpoint,
         headers: headers,
       );
 
+      debugPrint('[PROFILE TRACE 4]');
+      debugPrint('HTTP status: ${response.statusCode}');
       debugPrint('[PROFILE DEBUG]');
       debugPrint('endpoint: $profileEndpoint');
       debugPrint('token exists: $tokenExists');
@@ -946,6 +958,8 @@ class AuthService {
           profileEndpoint,
           headers: headers,
         );
+        debugPrint('[PROFILE TRACE 4]');
+        debugPrint('HTTP status (fallback): ${response.statusCode}');
         debugPrint('[PROFILE DEBUG]');
         debugPrint('endpoint: $profileEndpoint');
         debugPrint('token exists: $tokenExists');
@@ -967,6 +981,10 @@ class AuthService {
         await prefs.setBool('isApproved', false);
         await prefs.setString('accountStatus', 'rejected');
 
+        debugPrint('[PROFILE TRACE 9]');
+        debugPrint('currentUser assigned: true (rejected)');
+        debugPrint('[PROFILE TRACE 10]');
+        debugPrint('fetchUserProfile RETURNING: true');
         return const UserModel(
           id: '',
           name: 'Student',
@@ -988,6 +1006,8 @@ class AuthService {
         Map<String, dynamic>? userData;
         if (decoded is Map) {
           final responseMap = Map<String, dynamic>.from(decoded);
+          debugPrint('[PROFILE TRACE 5]');
+          debugPrint('response success field: ${responseMap['success']}');
           if (responseMap['user'] is Map) {
             userData = Map<String, dynamic>.from(responseMap['user']);
           } else if (responseMap['data'] is Map &&
@@ -1015,6 +1035,9 @@ class AuthService {
             userData = responseMap;
           }
         }
+
+        debugPrint('[PROFILE TRACE 6]');
+        debugPrint('user field exists: ${userData != null}');
 
         if (userData != null) {
           final dynamic rawApproved =
@@ -1054,7 +1077,11 @@ class AuthService {
           debugPrint('enrolledCourseId: ${userData['enrolledCourseId']}');
           debugPrint('packageId: ${userData['packageId']}');
 
+          debugPrint('[PROFILE TRACE 7]');
+          debugPrint('UserModel.fromJson START');
           final user = UserModel.fromJson(userData);
+          debugPrint('[PROFILE TRACE 8]');
+          debugPrint('UserModel.fromJson SUCCESS');
 
           debugPrint('[STUDENT PROFILE]');
           debugPrint('studentId: ${user.id}');
@@ -1077,15 +1104,24 @@ class AuthService {
           debugPrint(
             'AuthService.fetchUserProfile: User profile updated. Approved: ${user.checkIsApproved} (${user.accountStatus})',
           );
+          debugPrint('[PROFILE TRACE 9]');
+          debugPrint('currentUser assigned: true');
+          debugPrint('[PROFILE TRACE 10]');
+          debugPrint('fetchUserProfile RETURNING: true');
           return user;
         }
       }
       debugPrint('[STUDENT PROFILE] No usable profile was returned.');
+      debugPrint('[PROFILE TRACE 10]');
+      debugPrint('fetchUserProfile RETURNING: false');
       return null;
-    } catch (e) {
+    } catch (e, stack) {
+      debugPrint('[PROFILE TRACE ERROR]');
+      debugPrint('Exception: $e');
+      debugPrint('Stack: $stack');
       debugPrint('AuthService.fetchUserProfile error: $e');
-      // A cached user is not authoritative for course access. Callers must
-      // surface this as a profile/API failure instead of using a stale course.
+      debugPrint('[PROFILE TRACE 10]');
+      debugPrint('fetchUserProfile RETURNING: false');
       return null;
     }
   }

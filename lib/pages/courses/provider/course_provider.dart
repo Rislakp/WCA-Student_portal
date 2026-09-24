@@ -127,7 +127,13 @@ class CourseProvider extends ChangeNotifier {
 
     try {
       // 1. The fresh authenticated profile is authoritative for courseId.
+      debugPrint('[COURSE TRACE 1]');
+      debugPrint('fetchUserProfile() called');
       _currentUser = await _authService.fetchUserProfile();
+      debugPrint('[COURSE TRACE 2]');
+      debugPrint('returned null: ${_currentUser == null}');
+      debugPrint('[COURSE TRACE 3]');
+      debugPrint('currentUser after profile fetch: ${_currentUser != null}');
       if (_currentUser == null) {
         final hasSession = await _authService.isLoggedIn();
         if (hasSession) {
