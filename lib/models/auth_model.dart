@@ -128,13 +128,24 @@ class UserModel {
         ? (rawCourseRef['_id'] ?? rawCourseRef['id'])
         : rawCourseRef;
 
+    // Check if courseValue is an ObjectId string (e.g. 24 hex characters)
+    final bool isCourseValueObjectId = courseValue is String &&
+        RegExp(r'^[0-9a-fA-F]{24}$').hasMatch(courseValue.trim());
+
+    // Priority 1: courseId / course_id
+    // Priority 2: courseRef / course_ref
+    // Priority 3: nested course._id / id / courseId
+    // Priority 4: enrolledCourseId / packageId / unnested Mongo ObjectId course field
     final dynamic rawCourseId = targetJson['courseId'] ??
         targetJson['course_id'] ??
-        targetJson['enrolledCourseId'] ??
-        targetJson['packageId'] ??
+        targetJson['courseRef'] ??
+        targetJson['course_ref'] ??
         nestedCourse?['_id'] ??
         nestedCourse?['id'] ??
         nestedCourse?['courseId'] ??
+        targetJson['enrolledCourseId'] ??
+        targetJson['packageId'] ??
+        (isCourseValueObjectId ? courseValue : null) ??
         nestedCourseRef;
 
     final dynamic nestedCourseId = rawCourseId is Map

@@ -148,11 +148,20 @@ class CourseProvider extends ChangeNotifier {
         _registeredCourse = existingCourse;
         debugPrint('[COURSE CONTEXT] Using existing authenticated course context.');
       }
-      debugPrint('[COURSE CONTEXT]');
-      debugPrint('resolved courseId: ${_resolvedCourseId ?? '(missing)'}');
+      debugPrint('[COURSE DEBUG]');
+      debugPrint('preferredCourse: ${_currentUser?.course ?? _currentUser?.enrolledCourse ?? '(missing)'}');
+      debugPrint('course: ${_currentUser?.course ?? '(missing)'}');
+      debugPrint('courseId: ${_currentUser?.courseId ?? '(missing)'}');
+      debugPrint('courseRef: ${_currentUser?.courseRef ?? '(missing)'}');
+      debugPrint('enrolledCourseId: ${_currentUser?.courseId ?? '(missing)'}');
+      debugPrint('packageId: ${_currentUser?.courseId ?? '(missing)'}');
+      debugPrint('[COURSE DEBUG]');
+      debugPrint('resolvedCourseId:');
+      debugPrint(_resolvedCourseId ?? '(missing)');
 
       if (_resolvedCourseId == null || _resolvedCourseId!.isEmpty) {
-        throw Exception('Your registered course could not be loaded.');
+        throw Exception(
+            'Your registered course information is missing. Please contact the administrator.');
       }
       _syncUserEnrollments();
 
@@ -165,6 +174,10 @@ class CourseProvider extends ChangeNotifier {
       _registeredCourse = courses.isEmpty ? null : courses.first;
       _courseContextInitialized = _registeredCourse != null;
       debugPrint('course context initialized: $_courseContextInitialized');
+      if (_registeredCourse != null) {
+        debugPrint('[COURSE]');
+        debugPrint('resolved course: ${_registeredCourse!.title} (${_registeredCourse!.id})');
+      }
       _errorMessage = null;
     } catch (error) {
       final errorMsg = 'CourseProvider.fetchCourses error: $error';

@@ -57,7 +57,7 @@ class StudentDashboardScreenState extends State<StudentDashboardScreen> {
           return const Scaffold(
             body: Center(
               child: Text(
-                'Your registered course could not be loaded.',
+                'Your registered course information is missing. Please contact the administrator.',
                 style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.bold,

@@ -15,6 +15,9 @@ class CourseService {
   Future<List<CourseModel>> getActiveCourses({String? registeredCourseId}) async {
     final Uri url = Uri.parse(ApiConstants.studentCourses);
     final String resolvedCourseId = registeredCourseId?.trim().toLowerCase() ?? '';
+    debugPrint('[COURSE DEBUG]');
+    debugPrint('Calling:');
+    debugPrint('GET /api/student/courses');
     debugPrint('[COURSE API]');
     debugPrint('endpoint: $url');
     debugPrint('courseId: ${resolvedCourseId.isEmpty ? '(missing)' : resolvedCourseId}');
@@ -36,7 +39,12 @@ class CourseService {
           .get(url, headers: headers)
           .timeout(const Duration(seconds: 10));
 
-      debugPrint('status: ${response.statusCode}');
+      debugPrint('[COURSE DEBUG]');
+      debugPrint('Response status:');
+      debugPrint('${response.statusCode}');
+      debugPrint('[COURSE DEBUG]');
+      debugPrint('Response body:');
+      debugPrint(response.body);
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         final decoded = json.decode(response.body);

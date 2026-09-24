@@ -907,6 +907,8 @@ class AuthService {
   Future<UserModel?> fetchUserProfile() async {
     try {
       final token = await getToken();
+      debugPrint('[COURSE DEBUG]');
+      debugPrint('JWT exists: ${token != null && token.trim().isNotEmpty}');
       debugPrint('[AUTH]');
       debugPrint(
           'studentId: ${(await getCurrentUser())?.id ?? '(unavailable)'}');
@@ -1027,6 +1029,15 @@ class AuthService {
                   rawStatus.isNotEmpty ? rawStatus : 'Approved';
             }
           }
+
+          debugPrint('[COURSE DEBUG]');
+          debugPrint('/api/auth/me response:');
+          debugPrint('preferredCourse: ${userData['preferredCourse'] ?? userData['preferred_course']}');
+          debugPrint('course: ${userData['course']}');
+          debugPrint('courseId: ${userData['courseId'] ?? userData['course_id']}');
+          debugPrint('courseRef: ${userData['courseRef'] ?? userData['course_ref']}');
+          debugPrint('enrolledCourseId: ${userData['enrolledCourseId']}');
+          debugPrint('packageId: ${userData['packageId']}');
 
           final user = UserModel.fromJson(userData);
 
