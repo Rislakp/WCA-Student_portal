@@ -105,8 +105,13 @@ class TestResultModel {
         (totalM > 0 ? (finalScore / totalM) * 100 : 0.0);
 
     List<StudentAnswer>? parsedAnswers;
-    if (data['answers'] is List) {
-      final list = data['answers'] as List;
+    final dynamic rawAnsList = data['answers'] ??
+        data['results'] ??
+        data['questions'] ??
+        data['questionBreakdown'] ??
+        data['details'];
+    if (rawAnsList is List) {
+      final list = rawAnsList;
       parsedAnswers = list
           .whereType<Map<String, dynamic>>()
           .map((item) => StudentAnswer.fromJson(item))

@@ -1,5 +1,3 @@
-import 'package:flutter/foundation.dart';
-
 /// Helper function to parse and canonicalize options map/list/flat fields to standard uppercase keys ('A', 'B', 'C', 'D').
 Map<String, String> parseCanonicalOptions(
     dynamic rawOptions, Map<String, dynamic> json) {
@@ -56,19 +54,48 @@ Map<String, String> parseCanonicalOptions(
     return str;
   }
 
+  String extractOptionText(dynamic val) {
+    if (val == null) return '';
+    if (val is Map) {
+      final textVal = val['text'] ??
+          val['optionText'] ??
+          val['value'] ??
+          val['title'] ??
+          val['label'] ??
+          val['option'] ??
+          val['name'];
+      if (textVal != null) return textVal.toString().trim();
+    }
+    return val.toString().trim();
+  }
+
   if (rawOptions is Map) {
     int idx = 0;
     rawOptions.forEach((k, v) {
       if (v != null) {
         final keyName = normalizeKey(k, idx);
-        temp[keyName] = v.toString().trim();
+        final text = extractOptionText(v);
+        if (text.isNotEmpty) {
+          temp[keyName] = text;
+        }
         idx++;
       }
     });
   } else if (rawOptions is List) {
-    for (int i = 0; i < rawOptions.length && i < standardKeys.length; i++) {
-      if (rawOptions[i] != null) {
-        temp[standardKeys[i]] = rawOptions[i].toString().trim();
+    for (int i = 0; i < rawOptions.length; i++) {
+      final item = rawOptions[i];
+      if (item != null) {
+        String key = i < standardKeys.length ? standardKeys[i] : 'OPT_${i + 1}';
+        if (item is Map) {
+          final explicitKey = item['key'] ?? item['letter'] ?? item['optionKey'] ?? item['id'] ?? item['_id'];
+          if (explicitKey != null && explicitKey.toString().trim().length == 1) {
+            key = normalizeKey(explicitKey, i);
+          }
+        }
+        final text = extractOptionText(item);
+        if (text.isNotEmpty) {
+          temp[key] = text;
+        }
       }
     }
   }
@@ -79,13 +106,21 @@ Map<String, String> parseCanonicalOptions(
     final optB = json['optionB'] ?? json['option_b'];
     final optC = json['optionC'] ?? json['option_c'];
     final optD = json['optionD'] ?? json['option_d'];
-    if (optA != null) temp['A'] = optA.toString().trim();
-    if (optB != null) temp['B'] = optB.toString().trim();
-    if (optC != null) temp['C'] = optC.toString().trim();
-    if (optD != null) temp['D'] = optD.toString().trim();
+    if (optA != null && optA.toString().trim().isNotEmpty) {
+      temp['A'] = optA.toString().trim();
+    }
+    if (optB != null && optB.toString().trim().isNotEmpty) {
+      temp['B'] = optB.toString().trim();
+    }
+    if (optC != null && optC.toString().trim().isNotEmpty) {
+      temp['C'] = optC.toString().trim();
+    }
+    if (optD != null && optD.toString().trim().isNotEmpty) {
+      temp['D'] = optD.toString().trim();
+    }
   }
 
-  // Guarantee canonical key ordering: A, B, C, D
+  // Preserve canonical keys and any existing custom keys
   final Map<String, String> canonicalMap = {};
   for (final key in standardKeys) {
     if (temp.containsKey(key)) {
@@ -93,7 +128,6 @@ Map<String, String> parseCanonicalOptions(
     }
   }
 
-  // Preserve any additional keys if present
   temp.forEach((k, v) {
     if (!canonicalMap.containsKey(k)) {
       canonicalMap[k] = v;
@@ -148,19 +182,29 @@ class SanitizedQuestionModel {
 
     final dynamic tableData = json['tableData'] ?? json['table_data'];
 
-    // Temporary debug logging
-    debugPrint('\n[QUESTION IMAGE]');
-    debugPrint('questionId: $parsedId');
-    debugPrint('imageUrl: ${imageUrl ?? "(none)"}');
-
     String? correct;
     final rawCorrect = json['correctAnswer'] ??
         json['correctOption'] ??
+        json['correctOptionId'] ??
+        json['correctAnswerId'] ??
+        json['correctOptionKey'] ??
+        json['correctAnswerKey'] ??
         json['correct_answer'] ??
         json['correct_option'] ??
+        json['correct_option_id'] ??
+        json['correct_answer_id'] ??
+        json['correct_option_key'] ??
+        json['correct_answer_key'] ??
         json['correct'] ??
         json['answerKey'] ??
-        json['answer'];
+        json['answer_key'] ??
+        json['answer'] ??
+        json['rightAnswer'] ??
+        json['right_answer'] ??
+        json['rightOption'] ??
+        json['right_option'] ??
+        json['correctVal'] ??
+        json['correct_val'];
 
     if (rawCorrect != null) {
       final str = rawCorrect.toString().trim();
@@ -171,15 +215,44 @@ class SanitizedQuestionModel {
 
     if (correct == null) {
       final rawIndex = json['correctIndex'] ??
+          json['correct_index'] ??
           json['correctAnswerIndex'] ??
-          json['correctOptionIndex'];
+          json['correct_answer_index'] ??
+          json['correctOptionIndex'] ??
+          json['correct_option_index'];
       if (rawIndex != null) {
         final idx = int.tryParse(rawIndex.toString());
         if (idx != null) {
           const letters = ['A', 'B', 'C', 'D'];
           if (idx >= 0 && idx < letters.length) {
             correct = letters[idx];
+          } else if (idx >= 1 && idx <= letters.length) {
+            correct = letters[idx - 1];
           }
+        }
+      }
+    }
+
+    // Check if any option object in raw options list has isCorrect == true
+    if (correct == null && json['options'] is List) {
+      final list = json['options'] as List;
+      for (int i = 0; i < list.length; i++) {
+        final opt = list[i];
+        if (opt is Map &&
+            (opt['isCorrect'] == true ||
+                opt['correct'] == true ||
+                opt['is_correct'] == true ||
+                opt['isAnswer'] == true ||
+                opt['is_answer'] == true ||
+                opt['isRight'] == true)) {
+          final explicitKey = opt['key'] ?? opt['letter'] ?? opt['optionKey'] ?? opt['id'] ?? opt['_id'];
+          if (explicitKey != null) {
+            correct = explicitKey.toString().trim();
+          } else {
+            const letters = ['A', 'B', 'C', 'D'];
+            correct = i < letters.length ? letters[i] : opt['text']?.toString();
+          }
+          break;
         }
       }
     }

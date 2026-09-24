@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:student_frontend/core/theme/app_colors.dart';
 import 'package:student_frontend/core/theme/app_text_styles.dart';
+import '../../../../utils/document_viewer_utils.dart';
 import '../models/course_model.dart';
 import '../provider/course_provider.dart';
 import '../course_detail_screen.dart';
@@ -32,7 +33,9 @@ class _CourseCardState extends State<CourseCard> {
     final priceStr =
         course.price > 0 ? '₹${course.price.toStringAsFixed(0)}' : 'Free';
 
-    final String? bannerImage = course.courseBanner;
+    final String? bannerImage = course.bannerUrl ??
+        course.courseBanner ??
+        (course.image.isNotEmpty ? DocumentViewerUtils.resolveUrl(course.image) : null);
 
     return MouseRegion(
       onEnter: (_) => setState(() => _isHovered = true),
@@ -54,11 +57,11 @@ class _CourseCardState extends State<CourseCard> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Top Banner Area (height: 150)
+              // Top Banner Area (height: 155)
               Stack(
                 children: [
                   Container(
-                    height: 150,
+                    height: 155,
                     width: double.infinity,
                     decoration: const BoxDecoration(
                       gradient: LinearGradient(
@@ -72,6 +75,25 @@ class _CourseCardState extends State<CourseCard> {
                         ? Image.network(
                             bannerImage,
                             fit: BoxFit.cover,
+                            loadingBuilder: (context, child, loadingProgress) {
+                              if (loadingProgress == null) return child;
+                              return Center(
+                                child: SizedBox(
+                                  width: 24,
+                                  height: 24,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    valueColor: AlwaysStoppedAnimation<Color>(
+                                      Colors.white.withValues(alpha: 0.7),
+                                    ),
+                                    value: loadingProgress.expectedTotalBytes != null
+                                        ? loadingProgress.cumulativeBytesLoaded /
+                                            loadingProgress.expectedTotalBytes!
+                                        : null,
+                                  ),
+                                ),
+                              );
+                            },
                             errorBuilder: (context, error, stackTrace) =>
                                 _buildFallbackBanner(),
                           )

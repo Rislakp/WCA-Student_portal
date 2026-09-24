@@ -7,6 +7,7 @@ import 'package:student_frontend/models/active_exam_model.dart';
 import 'package:student_frontend/models/student_exam_model.dart';
 import 'package:student_frontend/pages/mock_test/active_exam_screen.dart';
 import 'package:student_frontend/pages/mock_test/all_mock_tests_screen.dart';
+import 'package:student_frontend/pages/mock_test/result_summary_screen.dart';
 import 'package:student_frontend/services/auth_service.dart';
 import 'package:student_frontend/services/student_exam_service.dart';
 import 'package:student_frontend/widgets/dashboard/appbar.dart';
@@ -59,8 +60,11 @@ class _MockTestSectionState extends State<MockTestSection> {
 
     if (loggedIn) {
       try {
+        // The dashboard homepage preview shows Grand Mock Tests.
+        // We explicitly request testType: 'grand_mock' so no courseId filter
+        // is applied — Grand Mock Tests are global and need no course association.
         final List<StudentExamModel> apiExams =
-            await _examService.getAvailableExams();
+            await _examService.getAvailableExams(testType: 'grand_mock');
         if (!mounted) return;
 
         setState(() {
@@ -517,6 +521,7 @@ class _MockTestCardState extends State<_MockTestCard> {
                     decoration: BoxDecoration(
                       color: const Color(0xFFDCFCE7),
                       borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: const Color(0xFF86EFAC)),
                     ),
                     child: const Text(
                       'COMPLETED',
@@ -524,6 +529,24 @@ class _MockTestCardState extends State<_MockTestCard> {
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
                         color: Color(0xFF15803D),
+                      ),
+                    ),
+                  )
+                else if (widget.isLoggedIn && exam.isInProgress)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF3C7),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: const Color(0xFFFDE68A)),
+                    ),
+                    child: const Text(
+                      'IN PROGRESS',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                        color: Color(0xFFB45309),
                       ),
                     ),
                   )
@@ -665,34 +688,66 @@ class _MockTestCardState extends State<_MockTestCard> {
               SizedBox(
                 width: double.infinity,
                 height: 42,
-                child: ElevatedButton.icon(
-                  onPressed: widget.onStartExam,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: isCompleted
-                        ? const Color(0xFFF1F5F9)
-                        : AppColors.primary,
-                    foregroundColor: isCompleted
-                        ? const Color(0xFF334155)
-                        : Colors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  icon: Icon(
-                    isCompleted
-                        ? Icons.check_circle_outline_rounded
-                        : Icons.play_circle_fill_rounded,
-                    size: 16,
-                  ),
-                  label: Text(
-                    isCompleted ? 'Attempted' : 'Start Mock Test',
-                    style: GoogleFonts.inter(
-                      fontSize: 15,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
+                child: isCompleted
+                    ? OutlinedButton.icon(
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => ResultSummaryScreen(
+                                examId: exam.id,
+                                resultId: exam.resultId,
+                                testType: exam.testType ?? 'grand_mock',
+                              ),
+                            ),
+                          );
+                        },
+                        style: OutlinedButton.styleFrom(
+                          side: const BorderSide(
+                            color: AppColors.primary,
+                            width: 1.5,
+                          ),
+                          foregroundColor: AppColors.primary,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        icon: const Icon(Icons.analytics_outlined, size: 16),
+                        label: Text(
+                          'View Result >',
+                          style: GoogleFonts.inter(
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      )
+                    : ElevatedButton.icon(
+                        onPressed: widget.onStartExam,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: exam.isInProgress
+                              ? const Color(0xFFD97706)
+                              : AppColors.primary,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        icon: Icon(
+                          exam.isInProgress
+                              ? Icons.play_circle_outline_rounded
+                              : Icons.play_circle_fill_rounded,
+                          size: 16,
+                        ),
+                        label: Text(
+                          exam.isInProgress
+                              ? 'Continue Mock Test >'
+                              : 'Start Mock Test >',
+                          style: GoogleFonts.inter(
+                            fontSize: 15,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
               ),
             ],
           ],

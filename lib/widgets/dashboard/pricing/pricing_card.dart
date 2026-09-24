@@ -34,7 +34,7 @@ class PricingCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               Text(
                 plan.title,
                 style: GoogleFonts.inter(
@@ -42,15 +42,17 @@ class PricingCard extends StatelessWidget {
                   fontWeight: FontWeight.bold,
                   fontSize: 20,
                 ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   const Text(
                     "₹",
                     style: TextStyle(
-                      fontSize: 28,
+                      fontSize: 26,
                       fontWeight: FontWeight.bold,
                       color: AppColors.textPrimary,
                     ),
@@ -58,7 +60,7 @@ class PricingCard extends StatelessWidget {
                   Text(
                     plan.price,
                     style: GoogleFonts.inter(
-                      fontSize: 44,
+                      fontSize: 38,
                       fontWeight: FontWeight.w800,
                       color: AppColors.textPrimary,
                     ),
@@ -70,19 +72,30 @@ class PricingCard extends StatelessWidget {
                       plan.duration,
                       style: GoogleFonts.inter(
                         color: AppColors.textMuted,
-                        fontSize: 17,
+                        fontSize: 15,
                       ),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 24),
-              ...plan.features
-                  .map((e) => FeatureTile(text: e)),
-              const Spacer(),
+              const SizedBox(height: 16),
+              const Divider(height: 1, color: AppColors.divider),
+              const SizedBox(height: 14),
+              Expanded(
+                child: SingleChildScrollView(
+                  physics: const BouncingScrollPhysics(),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: plan.features
+                        .map((e) => FeatureTile(text: e))
+                        .toList(),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
               SizedBox(
                 width: double.infinity,
-                height: 48,
+                height: 46,
                 child: ElevatedButton(
                   style: ElevatedButton.styleFrom(
                     backgroundColor: plan.isPopular
@@ -120,7 +133,7 @@ class PricingCard extends StatelessWidget {
                           "Get started",
                           style: GoogleFonts.inter(
                             fontWeight: FontWeight.bold,
-                            fontSize: 18,
+                            fontSize: 16,
                           ),
                         ),
                 ),

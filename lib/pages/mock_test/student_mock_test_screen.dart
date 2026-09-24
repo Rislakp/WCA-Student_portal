@@ -615,8 +615,42 @@ class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
               width: itemWidth,
               child: StudentExamCard(
                 exam: exam,
-                onActionPressed:
-                    exam.isAttempted ? null : () => _handleStartExam(exam),
+                onStartTest: () => _handleStartExam(exam),
+                onContinueTest: () => _handleStartExam(exam),
+                onViewResult: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (context) => ResultSummaryScreen(
+                        examId: exam.id,
+                        resultId: exam.resultId,
+                        testType: exam.testType ?? _selectedTestType,
+                      ),
+                    ),
+                  ).then((_) {
+                    if (mounted) {
+                      _fetchExams();
+                    }
+                  });
+                },
+                onActionPressed: () {
+                  if (exam.isCompleted) {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (context) => ResultSummaryScreen(
+                          examId: exam.id,
+                          resultId: exam.resultId,
+                          testType: exam.testType ?? _selectedTestType,
+                        ),
+                      ),
+                    ).then((_) {
+                      if (mounted) {
+                        _fetchExams();
+                      }
+                    });
+                  } else {
+                    _handleStartExam(exam);
+                  }
+                },
               ),
             );
           }).toList(),

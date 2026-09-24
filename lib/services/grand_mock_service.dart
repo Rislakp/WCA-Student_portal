@@ -5,6 +5,8 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:student_frontend/core/constants/api_constants.dart';
 import 'package:student_frontend/models/student_exam_model.dart';
+import 'package:student_frontend/models/student_result_model.dart';
+import 'package:student_frontend/services/student_result_service.dart';
 
 /// Service dedicated to fetching and managing Grand Mock tests.
 ///
@@ -62,8 +64,40 @@ class GrandMockService {
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         final List<StudentExamModel> exams = _parseExamList(response.body);
-        debugPrint('Fetched ${exams.length} grand mock tests from global endpoint.');
-        return exams;
+
+        // Cross-check with student results to ensure all attempted Grand Mocks reflect Completed
+        List<StudentResult> studentResults = [];
+        try {
+          studentResults = await StudentResultService().getStudentResults();
+        } catch (e) {
+          debugPrint('GrandMockService: Could not fetch student results for cross-check: $e');
+        }
+
+        final Map<String, StudentResult> resultMap = {};
+        for (final r in studentResults) {
+          if (r.exam.id.isNotEmpty) {
+            resultMap[r.exam.id] = r;
+          }
+          if (r.id.isNotEmpty) {
+            resultMap[r.id] = r;
+          }
+        }
+
+        final List<StudentExamModel> enrichedExams = exams.map((exam) {
+          final matchedResult = resultMap[exam.id];
+          if (matchedResult != null) {
+            return exam.copyWith(
+              status: 'Completed',
+              resultId: matchedResult.id,
+              previousScore: matchedResult.score,
+              lastAttemptedAt: matchedResult.createdAt,
+            );
+          }
+          return exam;
+        }).toList();
+
+        debugPrint('Fetched ${enrichedExams.length} grand mock tests from global endpoint.');
+        return enrichedExams;
       }
 
       if (response.statusCode == 401 || response.statusCode == 403) {

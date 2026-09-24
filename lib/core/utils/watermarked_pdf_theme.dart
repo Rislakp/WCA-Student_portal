@@ -9,16 +9,24 @@ class WatermarkedPdfTheme {
   static Future<pw.PageTheme> create({
     PdfPageFormat pageFormat = PdfPageFormat.a4,
     pw.EdgeInsets margin = const pw.EdgeInsets.all(32),
+    pw.ImageProvider? customLogo,
   }) async {
-    final logoData = await rootBundle.load(_logoAssetPath);
-    final logo = pw.MemoryImage(logoData.buffer.asUint8List());
+    pw.ImageProvider? logo = customLogo;
+    if (logo == null) {
+      try {
+        final logoData = await rootBundle.load(_logoAssetPath);
+        logo = pw.MemoryImage(logoData.buffer.asUint8List());
+      } catch (_) {
+        logo = null;
+      }
+    }
 
     return pw.PageTheme(
       pageFormat: pageFormat,
       margin: margin,
       buildBackground: (context) => pw.FullPage(
         ignoreMargins: true,
-        child: buildPdfWatermark(logo),
+        child: logo != null ? buildPdfWatermark(logo) : pw.SizedBox(),
       ),
     );
   }

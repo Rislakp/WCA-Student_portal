@@ -1,3 +1,4 @@
+
 import 'package:student_frontend/widgets/common_widgetts.dart/import.dart';
 
 class PricingSection extends StatelessWidget {
@@ -117,7 +118,7 @@ class PricingSection extends StatelessWidget {
                     crossAxisCount: columns,
                     crossAxisSpacing: 16,
                     mainAxisSpacing: 20,
-                    mainAxisExtent: 480,
+                    mainAxisExtent: 510,
                   ),
                   itemBuilder: (context, index) {
                     return PricingCard(plan: provider.plans[index]);

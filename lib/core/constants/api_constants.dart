@@ -70,6 +70,16 @@ class ApiConstants {
   static String patchLessonProgress(
           String courseId, String moduleId, String lessonId) =>
       '$courses/$courseId/modules/$moduleId/lessons/$lessonId/progress';
+  static String studentPatchItemProgress(
+          String courseId, String moduleId, String lessonId, String itemId) =>
+      '$studentCourses/$courseId/modules/$moduleId/lessons/$lessonId/items/$itemId/progress';
+  static String patchItemProgress(
+          String courseId, String moduleId, String lessonId, String itemId) =>
+      '$courses/$courseId/modules/$moduleId/lessons/$lessonId/items/$itemId/progress';
+  static String studentCourseStudyTime(String courseId) =>
+      '$studentCourses/$courseId/study-time';
+  static String courseStudyTime(String courseId) =>
+      '$courses/$courseId/study-time';
   static String get recordings => '$baseUrl/recordings';
   static String get liveRecords => '$baseUrl/live-records';
   static String studentAnswerKeyDownload(String examId) =>

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:student_frontend/core/theme/app_colors.dart';
+import 'package:student_frontend/pages/courses/course_detail_screen.dart';
 import 'category_model.dart';
 import 'category_provider.dart';
 
@@ -9,6 +10,70 @@ class CategoryCard extends StatelessWidget {
   final CategoryModel category;
 
   const CategoryCard({super.key, required this.category});
+
+  Widget _buildDefaultIcon(bool isSelected) {
+    return Container(
+      width: 36,
+      height: 36,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: isSelected
+            ? Colors.white.withValues(alpha: 0.2)
+            : AppColors.primaryLight,
+        shape: BoxShape.circle,
+      ),
+      child: Icon(
+        category.icon,
+        size: 20,
+        color: isSelected ? Colors.white : AppColors.primary,
+      ),
+    );
+  }
+
+  Widget _buildLeading(BuildContext context, bool isSelected) {
+    final bannerUrl = category.imageUrl?.trim();
+    if (bannerUrl != null && bannerUrl.isNotEmpty) {
+      return Container(
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: isSelected
+              ? Colors.white.withValues(alpha: 0.2)
+              : AppColors.primaryLight,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: isSelected
+                ? Colors.white30
+                : AppColors.primary.withValues(alpha: 0.15),
+            width: 1,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: Image.network(
+          bannerUrl,
+          fit: BoxFit.cover,
+          loadingBuilder: (context, child, loadingProgress) {
+            if (loadingProgress == null) return child;
+            return Center(
+              child: SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  valueColor: AlwaysStoppedAnimation<Color>(
+                    isSelected ? Colors.white : AppColors.primary,
+                  ),
+                ),
+              ),
+            );
+          },
+          errorBuilder: (context, error, stackTrace) =>
+              _buildDefaultIcon(isSelected),
+        ),
+      );
+    }
+    return _buildDefaultIcon(isSelected);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -52,56 +117,9 @@ class CategoryCard extends StatelessWidget {
                 child: InkWell(
                   borderRadius: BorderRadius.circular(18),
                   onTap: () {
-                    // provider.selectCategory(category.id);
-
-                    // Widget screen;
-                    // switch (category.id) {
-                    //   case 0:
-                    //     screen = const AIAPGETScreen();
-                    //     break;
-                    //   case 1:
-                    //     screen = const NeetPGScreen();
-                    //     break;
-                    //   case 2:
-                    //     screen = const NTETScreen();
-                    //     break;
-                    //   case 3:
-                    //     screen = const ExitExamScreen();
-                    //     break;
-                    //   case 4:
-                    //     screen = const UPSCPSCScreen();
-                    //     break;
-                    //   case 5:
-                    //     screen = const MateriaMedicaScreen();
-                    //     break;
-                    //   case 6:
-                    //     screen = const OrganonScreen();
-                    //     break;
-                    //   case 7:
-                    //     screen = const RepertoryScreen();
-                    //     break;
-                    //   case 8:
-                    //     screen = const ClinicalScreen();
-                    //     break;
-                    //   case 9:
-                    //     screen = const PathologyScreen();
-                    //     break;
-                    //   case 10:
-                    //     screen = const ResearchMethodologyScreen();
-                    //     break;
-                    //   case 11:
-                    //     screen = const MCQTestSeriesScreen();
-                    //     break;
-                    //   default:
-                    //     screen = const Scaffold(
-                    //       body: Center(child: Text("Coming Soon")),
-                    //     );
-                    // }
-
-                    // Navigator.push(
-                    //   context,
-                    //   MaterialPageRoute(builder: (_) => screen),
-                    // );
+                    if (category.course != null) {
+                      CourseDetailScreen.navigate(context, category.course!);
+                    }
                   },
                   child: Padding(
                     padding: const EdgeInsets.all(16),
@@ -109,22 +127,7 @@ class CategoryCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Container(
-                          width: 36,
-                          height: 36,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            color: isSelected
-                                ? Colors.white.withValues(alpha: 0.2)
-                                : AppColors.primaryLight,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            category.icon,
-                            size: 20,
-                            color: isSelected ? Colors.white : AppColors.primary,
-                          ),
-                        ),
+                        _buildLeading(context, isSelected),
                         const SizedBox(height: 12),
 
                         Text(

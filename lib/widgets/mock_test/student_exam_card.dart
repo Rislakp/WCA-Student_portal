@@ -5,18 +5,24 @@ import 'package:student_frontend/models/student_exam_model.dart';
 class StudentExamCard extends StatelessWidget {
   final StudentExamModel exam;
   final VoidCallback? onActionPressed;
+  final VoidCallback? onStartTest;
+  final VoidCallback? onContinueTest;
+  final VoidCallback? onViewResult;
 
   const StudentExamCard({
     super.key,
     required this.exam,
     this.onActionPressed,
+    this.onStartTest,
+    this.onContinueTest,
+    this.onViewResult,
   });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final bool isAttempted = exam.isAttempted;
+    final bool isCompleted = exam.isCompleted;
 
     return Card(
       elevation: 0,
@@ -80,7 +86,7 @@ class StudentExamCard extends StatelessWidget {
             // -----------------------------------------------------------
             // 4. Previous Score Container (Conditional: Attempted & score exists)
             // -----------------------------------------------------------
-            if (isAttempted && exam.previousScore != null) ...[
+            if (isCompleted && exam.previousScore != null) ...[
               _buildPreviousScoreContainer(context),
               const SizedBox(height: 16),
             ],
@@ -97,8 +103,8 @@ class StudentExamCard extends StatelessWidget {
               spacing: 8,
               runSpacing: 10,
               children: [
-                _buildStatusBadge(context, isAttempted),
-                _buildActionButton(context, isAttempted),
+                _buildStatusBadge(context),
+                _buildActionButton(context),
               ],
             ),
           ],
@@ -253,28 +259,36 @@ class StudentExamCard extends StatelessWidget {
     );
   }
 
-  /// Builds the status badge (Attempted vs Not Started).
-  Widget _buildStatusBadge(BuildContext context, bool isAttempted) {
+  /// Builds the status badge (Completed vs In Progress vs Not Started).
+  Widget _buildStatusBadge(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    final String label = isAttempted ? 'Attempted' : 'Not Started';
+    final String label;
+    final Color bgColor;
+    final Color textColor;
+    final Color borderColor;
+    final IconData icon;
 
-    final Color bgColor = isAttempted
-        ? colorScheme.primaryContainer.withValues(alpha: 0.5)
-        : colorScheme.surfaceContainerHighest.withValues(alpha: 0.5);
-
-    final Color textColor = isAttempted
-        ? colorScheme.primary
-        : colorScheme.onSurfaceVariant;
-
-    final Color borderColor = isAttempted
-        ? colorScheme.primary.withValues(alpha: 0.25)
-        : colorScheme.outlineVariant;
-
-    final IconData icon = isAttempted
-        ? Icons.check_circle_outline_rounded
-        : Icons.radio_button_unchecked_rounded;
+    if (exam.isCompleted) {
+      label = 'Completed';
+      bgColor = const Color(0xFFDCFCE7); // Soft Green
+      textColor = const Color(0xFF15803D); // Forest Green
+      borderColor = const Color(0xFF86EFAC);
+      icon = Icons.check_circle_outline_rounded;
+    } else if (exam.isInProgress) {
+      label = 'In Progress';
+      bgColor = const Color(0xFFFEF3C7); // Soft Amber
+      textColor = const Color(0xFFB45309); // Dark Amber
+      borderColor = const Color(0xFFFDE68A);
+      icon = Icons.timelapse_rounded;
+    } else {
+      label = 'Not Started';
+      bgColor = colorScheme.surfaceContainerHighest.withValues(alpha: 0.5);
+      textColor = colorScheme.onSurfaceVariant;
+      borderColor = colorScheme.outlineVariant;
+      icon = Icons.radio_button_unchecked_rounded;
+    }
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -301,28 +315,51 @@ class StudentExamCard extends StatelessWidget {
     );
   }
 
-  /// Builds the primary action button ("Start Test >" or disabled "Completed").
-  Widget _buildActionButton(BuildContext context, bool isAttempted) {
+  /// Builds the primary action button based on the actual status:
+  /// - Completed: 'View Result >'
+  /// - In Progress: 'Continue Test >'
+  /// - Not Started: 'Start Test >'
+  Widget _buildActionButton(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    if (isAttempted) {
-      return ElevatedButton.icon(
-        onPressed: null, // Disabled: exams can only be attempted once
-        icon: const Icon(Icons.check_circle_rounded, size: 15),
-        label: const Text('Completed'),
-        style: ElevatedButton.styleFrom(
-          elevation: 0,
-          disabledBackgroundColor:
-              colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
-          disabledForegroundColor:
-              colorScheme.onSurfaceVariant.withValues(alpha: 0.65),
+    if (exam.isCompleted) {
+      return OutlinedButton.icon(
+        onPressed: onViewResult ?? onActionPressed,
+        icon: const Icon(Icons.analytics_outlined, size: 15),
+        label: const Text('View Result >'),
+        style: OutlinedButton.styleFrom(
+          side: BorderSide(
+            color: colorScheme.primary,
+            width: 1.5,
+          ),
+          foregroundColor: colorScheme.primary,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
-            side: BorderSide(
-              color: colorScheme.outlineVariant.withValues(alpha: 0.5),
-              width: 1,
-            ),
+          ),
+          padding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 10,
+          ),
+          textStyle: theme.textTheme.labelMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+            fontSize: 14,
+          ),
+        ),
+      );
+    }
+
+    if (exam.isInProgress) {
+      return ElevatedButton.icon(
+        onPressed: onContinueTest ?? onActionPressed,
+        icon: const Icon(Icons.play_circle_outline_rounded, size: 15),
+        label: const Text('Continue Test >'),
+        style: ElevatedButton.styleFrom(
+          elevation: 0,
+          backgroundColor: const Color(0xFFD97706), // Amber-600
+          foregroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
           ),
           padding: const EdgeInsets.symmetric(
             horizontal: 14,
@@ -337,7 +374,8 @@ class StudentExamCard extends StatelessWidget {
     }
 
     return ElevatedButton(
-      onPressed: onActionPressed ??
+      onPressed: onStartTest ??
+          onActionPressed ??
           () {
             debugPrint('Exam selected: ${exam.id} (${exam.title})');
           },
