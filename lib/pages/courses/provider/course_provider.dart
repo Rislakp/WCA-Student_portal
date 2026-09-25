@@ -127,13 +127,27 @@ class CourseProvider extends ChangeNotifier {
 
     try {
       // 1. The fresh authenticated profile is authoritative for courseId.
-      debugPrint('[COURSE TRACE 1]');
-      debugPrint('fetchUserProfile() called');
-      _currentUser = await _authService.fetchUserProfile();
-      debugPrint('[COURSE TRACE 2]');
-      debugPrint('returned null: ${_currentUser == null}');
-      debugPrint('[COURSE TRACE 3]');
-      debugPrint('currentUser after profile fetch: ${_currentUser != null}');
+      debugPrint('[COURSE PROVIDER] Fetching authenticated student profile...');
+      try {
+        _currentUser = await _authService.fetchUserProfile();
+      } catch (profileError, profileStack) {
+        debugPrint('[COURSE PROVIDER ERROR] Profile fetch exception: $profileError');
+        debugPrint('Stack: $profileStack');
+        final errStr = profileError.toString().toLowerCase();
+        if (errStr.contains('timeout')) {
+          throw Exception('Connection timed out while loading your profile. Please check your network and try again.');
+        } else if (errStr.contains('socket') || errStr.contains('network') || errStr.contains('clientexception')) {
+          throw Exception('Network connection error. Please check your internet connection.');
+        } else if (errStr.contains('expired') || errStr.contains('401') || errStr.contains('unauthorized')) {
+          throw Exception('Your session has expired. Please log in again.');
+        } else if (profileError is FormatException || errStr.contains('formatexception') || errStr.contains('parse')) {
+          throw Exception('Profile data parsing error. Please try reloading or contact support.');
+        } else {
+          throw Exception(profileError.toString().replaceFirst('Exception: ', '').replaceFirst('FormatException: ', ''));
+        }
+      }
+
+      debugPrint('[COURSE PROVIDER] Current user after profile fetch: ${_currentUser?.name} (ID: ${_currentUser?.id})');
       if (_currentUser == null) {
         final hasSession = await _authService.isLoggedIn();
         if (hasSession) {
@@ -154,16 +168,7 @@ class CourseProvider extends ChangeNotifier {
         _registeredCourse = existingCourse;
         debugPrint('[COURSE CONTEXT] Using existing authenticated course context.');
       }
-      debugPrint('[COURSE DEBUG]');
-      debugPrint('preferredCourse: ${_currentUser?.course ?? _currentUser?.enrolledCourse ?? '(missing)'}');
-      debugPrint('course: ${_currentUser?.course ?? '(missing)'}');
-      debugPrint('courseId: ${_currentUser?.courseId ?? '(missing)'}');
-      debugPrint('courseRef: ${_currentUser?.courseRef ?? '(missing)'}');
-      debugPrint('enrolledCourseId: ${_currentUser?.courseId ?? '(missing)'}');
-      debugPrint('packageId: ${_currentUser?.courseId ?? '(missing)'}');
-      debugPrint('[COURSE DEBUG]');
-      debugPrint('resolvedCourseId:');
-      debugPrint(_resolvedCourseId ?? '(missing)');
+      debugPrint('[COURSE PROVIDER] Resolved courseId: ${_resolvedCourseId ?? "(missing)"}');
 
       if (_resolvedCourseId == null || _resolvedCourseId!.isEmpty) {
         throw Exception(
@@ -179,16 +184,16 @@ class CourseProvider extends ChangeNotifier {
       _allCourses = courses;
       _registeredCourse = courses.isEmpty ? null : courses.first;
       _courseContextInitialized = _registeredCourse != null;
-      debugPrint('course context initialized: $_courseContextInitialized');
+      debugPrint('[COURSE PROVIDER] Course context initialized: $_courseContextInitialized');
       if (_registeredCourse != null) {
-        debugPrint('[COURSE]');
-        debugPrint('resolved course: ${_registeredCourse!.title} (${_registeredCourse!.id})');
+        debugPrint('[COURSE PROVIDER] Resolved course: ${_registeredCourse!.title} (${_registeredCourse!.id})');
       }
       _errorMessage = null;
-    } catch (error) {
+    } catch (error, stack) {
       final errorMsg = 'CourseProvider.fetchCourses error: $error';
       debugPrint(errorMsg);
-      _errorMessage = error.toString().replaceFirst('Exception: ', '');
+      debugPrint('Stack: $stack');
+      _errorMessage = error.toString().replaceFirst('Exception: ', '').replaceFirst('FormatException: ', '');
       _allCourses = [];
     } finally {
       _isFetching = false;

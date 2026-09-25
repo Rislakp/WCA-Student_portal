@@ -97,14 +97,29 @@ class UserModel {
   }
 
   factory UserModel.fromJson(Map<String, dynamic> json) {
-    final Map<String, dynamic> targetJson = (json['user'] is Map<String, dynamic>)
-        ? json['user'] as Map<String, dynamic>
-        : (json['data'] is Map<String, dynamic> &&
-                json['data']['user'] is Map<String, dynamic>)
-            ? json['data']['user'] as Map<String, dynamic>
-            : (json['data'] is Map<String, dynamic>
-                ? json['data'] as Map<String, dynamic>
-                : json);
+    Map<String, dynamic> targetJson;
+    if (json['user'] is Map) {
+      targetJson = Map<String, dynamic>.from(json['user'] as Map);
+    } else if (json['data'] is Map && (json['data'] as Map)['user'] is Map) {
+      targetJson =
+          Map<String, dynamic>.from((json['data'] as Map)['user'] as Map);
+    } else if (json['data'] is Map &&
+        (json['data'] as Map)['student'] is Map) {
+      targetJson =
+          Map<String, dynamic>.from((json['data'] as Map)['student'] as Map);
+    } else if (json['data'] is Map &&
+        (json['data'] as Map)['profile'] is Map) {
+      targetJson =
+          Map<String, dynamic>.from((json['data'] as Map)['profile'] as Map);
+    } else if (json['data'] is Map) {
+      targetJson = Map<String, dynamic>.from(json['data'] as Map);
+    } else if (json['student'] is Map) {
+      targetJson = Map<String, dynamic>.from(json['student'] as Map);
+    } else if (json['profile'] is Map) {
+      targetJson = Map<String, dynamic>.from(json['profile'] as Map);
+    } else {
+      targetJson = Map<String, dynamic>.from(json);
+    }
 
     String? extractName(dynamic val) {
       if (val == null) return null;

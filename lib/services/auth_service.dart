@@ -905,25 +905,19 @@ class AuthService {
   /// using Bearer token, performs flexible approval checks (isApproved == true, status == "Approved" or "Active"),
   /// and updates cached approval status in Hive & SharedPreferences.
   Future<UserModel?> fetchUserProfile() async {
-    debugPrint('[PROFILE TRACE 1]');
-    debugPrint('fetchUserProfile() ENTERED');
+    debugPrint('--------------------------------------------------');
+    debugPrint('[PROFILE FETCH] fetchUserProfile() started');
     try {
       final token = await getToken();
-      final bool tokenExists = token != null && token.trim().isNotEmpty;
-      debugPrint('[PROFILE TRACE 2]');
-      debugPrint('token exists: $tokenExists');
-      debugPrint('[PROFILE DEBUG]');
-      debugPrint('endpoint: ${ApiConstants.me}');
-      debugPrint('token exists: $tokenExists');
-      debugPrint('[COURSE DEBUG]');
-      debugPrint('JWT exists: $tokenExists');
-      debugPrint('[AUTH]');
-      debugPrint(
-          'studentId: ${(await getCurrentUser())?.id ?? '(unavailable)'}');
-      debugPrint('token available: $tokenExists');
-      if (token == null || token.trim().isEmpty) {
-        debugPrint('[PROFILE TRACE 10]');
-        debugPrint('fetchUserProfile RETURNING: false');
+      if (token != null && token.trim().isNotEmpty) {
+        final maskedToken = token.length > 10
+            ? '${token.substring(0, 6)}...${token.substring(token.length - 4)}'
+            : '***';
+        debugPrint('[PROFILE AUTH] Token exists: true, Length: ${token.length}, Masked: $maskedToken');
+      } else {
+        debugPrint('[PROFILE AUTH ERROR] No authentication token found in storage.');
+        debugPrint('[PROFILE FETCH] fetchUserProfile RETURNING: null (unauthenticated)');
+        debugPrint('--------------------------------------------------');
         return null;
       }
 
@@ -933,45 +927,62 @@ class AuthService {
         'Authorization': 'Bearer $token',
       };
 
-      // 1. Call Fresh Profile Endpoint (/api/auth/me)
-      debugPrint('[PROFILE TRACE 3]');
-      debugPrint('calling /api/auth/me');
+      // 1. Call Primary Profile Endpoint (/api/auth/me)
       Uri profileEndpoint = Uri.parse(ApiConstants.me);
-      http.Response response = await http.get(
-        profileEndpoint,
-        headers: headers,
-      );
+      debugPrint('[PROFILE REQUEST] GET $profileEndpoint');
 
-      debugPrint('[PROFILE TRACE 4]');
-      debugPrint('HTTP status: ${response.statusCode}');
-      debugPrint('[PROFILE DEBUG]');
-      debugPrint('endpoint: $profileEndpoint');
-      debugPrint('token exists: $tokenExists');
-      debugPrint('HTTP status: ${response.statusCode}');
-      debugPrint('response body: ${response.body}');
+      http.Response response;
+      try {
+        response = await http.get(
+          profileEndpoint,
+          headers: headers,
+        ).timeout(
+          const Duration(seconds: 30),
+          onTimeout: () => throw TimeoutException(
+            'Connection timed out while fetching profile from $profileEndpoint',
+          ),
+        );
+      } catch (netErr, netStack) {
+        debugPrint('[PROFILE NETWORK ERROR] Failed GET request to $profileEndpoint: $netErr');
+        debugPrint('Stack: $netStack');
+        rethrow;
+      }
+
+      debugPrint('[PROFILE RESPONSE] Endpoint: $profileEndpoint | HTTP status: ${response.statusCode}');
+      debugPrint('[PROFILE RESPONSE BODY] ${response.body}');
 
       // Fallback endpoint if /api/auth/me returns 404 or 405
       if (response.statusCode == 404 || response.statusCode == 405) {
         profileEndpoint =
             Uri.parse('${ApiConstants.baseUrl}/v1/student/profile');
-        response = await http.get(
-          profileEndpoint,
-          headers: headers,
-        );
-        debugPrint('[PROFILE TRACE 4]');
-        debugPrint('HTTP status (fallback): ${response.statusCode}');
-        debugPrint('[PROFILE DEBUG]');
-        debugPrint('endpoint: $profileEndpoint');
-        debugPrint('token exists: $tokenExists');
-        debugPrint('HTTP status: ${response.statusCode}');
-        debugPrint('response body: ${response.body}');
+        debugPrint('[PROFILE INFO] Primary endpoint returned ${response.statusCode}. Falling back to $profileEndpoint...');
+        try {
+          response = await http.get(
+            profileEndpoint,
+            headers: headers,
+          ).timeout(
+            const Duration(seconds: 30),
+            onTimeout: () => throw TimeoutException(
+              'Connection timed out while fetching fallback profile from $profileEndpoint',
+            ),
+          );
+        } catch (fbErr, fbStack) {
+          debugPrint('[PROFILE NETWORK ERROR] Failed GET request to fallback $profileEndpoint: $fbErr');
+          debugPrint('Stack: $fbStack');
+          rethrow;
+        }
+        debugPrint('[PROFILE RESPONSE] Fallback endpoint: $profileEndpoint | HTTP status: ${response.statusCode}');
+        debugPrint('[PROFILE RESPONSE BODY] ${response.body}');
       }
 
-      debugPrint('[STUDENT PROFILE]');
-      debugPrint('endpoint: $profileEndpoint');
-      debugPrint('status: ${response.statusCode}');
+      if (response.statusCode == 401) {
+        debugPrint('[PROFILE AUTH ERROR] HTTP 401 Unauthorized: Bearer token is invalid or expired.');
+        debugPrint('Response Body: ${response.body}');
+        throw Exception('Your session has expired. Please log in again.');
+      }
 
       if (response.statusCode == 403) {
+        debugPrint('[PROFILE AUTH ERROR] HTTP 403 Forbidden: Student account rejected or unauthorized.');
         // User account was explicitly rejected by administrator
         final Box authBox = await _getAuthBox();
         await authBox.put('isApproved', false);
@@ -981,10 +992,8 @@ class AuthService {
         await prefs.setBool('isApproved', false);
         await prefs.setString('accountStatus', 'rejected');
 
-        debugPrint('[PROFILE TRACE 9]');
-        debugPrint('currentUser assigned: true (rejected)');
-        debugPrint('[PROFILE TRACE 10]');
-        debugPrint('fetchUserProfile RETURNING: true');
+        debugPrint('[PROFILE STATE] User marked as rejected in storage.');
+        debugPrint('--------------------------------------------------');
         return const UserModel(
           id: '',
           name: 'Student',
@@ -995,51 +1004,59 @@ class AuthService {
         );
       }
 
+      if (response.statusCode >= 500) {
+        debugPrint('[PROFILE SERVER ERROR] Server error HTTP ${response.statusCode}: ${response.body}');
+        throw Exception('Server error (HTTP ${response.statusCode}). Please try again later.');
+      }
+
       if (response.statusCode == 200 || response.statusCode == 201) {
         dynamic decoded;
         try {
           decoded = json.decode(response.body);
-        } catch (_) {
-          decoded = null;
+          debugPrint('[PROFILE JSON] Decoded response type: ${decoded.runtimeType}');
+        } catch (jsonErr, jsonStack) {
+          debugPrint('[PROFILE JSON PARSE ERROR] json.decode failed: $jsonErr');
+          debugPrint('Raw Body: ${response.body}');
+          debugPrint('Stack: $jsonStack');
+          throw FormatException('Failed to parse profile JSON response: $jsonErr');
         }
 
         Map<String, dynamic>? userData;
         if (decoded is Map) {
           final responseMap = Map<String, dynamic>.from(decoded);
-          debugPrint('[PROFILE TRACE 5]');
-          debugPrint('response success field: ${responseMap['success']}');
+          debugPrint('[PROFILE JSON] Response keys: ${responseMap.keys.toList()}');
           if (responseMap['user'] is Map) {
-            userData = Map<String, dynamic>.from(responseMap['user']);
+            userData = Map<String, dynamic>.from(responseMap['user'] as Map);
           } else if (responseMap['data'] is Map &&
               (responseMap['data'] as Map)['user'] is Map) {
             userData = Map<String, dynamic>.from(
-              (responseMap['data'] as Map)['user'],
+              (responseMap['data'] as Map)['user'] as Map,
             );
           } else if (responseMap['data'] is Map &&
               (responseMap['data'] as Map)['student'] is Map) {
             userData = Map<String, dynamic>.from(
-              (responseMap['data'] as Map)['student'],
+              (responseMap['data'] as Map)['student'] as Map,
             );
           } else if (responseMap['data'] is Map &&
               (responseMap['data'] as Map)['profile'] is Map) {
             userData = Map<String, dynamic>.from(
-              (responseMap['data'] as Map)['profile'],
+              (responseMap['data'] as Map)['profile'] as Map,
             );
           } else if (responseMap['data'] is Map) {
-            userData = Map<String, dynamic>.from(responseMap['data']);
+            userData = Map<String, dynamic>.from(responseMap['data'] as Map);
           } else if (responseMap['student'] is Map) {
-            userData = Map<String, dynamic>.from(responseMap['student']);
+            userData = Map<String, dynamic>.from(responseMap['student'] as Map);
           } else if (responseMap['profile'] is Map) {
-            userData = Map<String, dynamic>.from(responseMap['profile']);
+            userData = Map<String, dynamic>.from(responseMap['profile'] as Map);
           } else {
             userData = responseMap;
           }
+        } else {
+          debugPrint('[PROFILE PARSE ERROR] Expected Map in response but got: ${decoded.runtimeType}');
+          throw const FormatException('Unexpected response format: profile data is not a JSON object.');
         }
 
-        debugPrint('[PROFILE TRACE 6]');
-        debugPrint('user field exists: ${userData != null}');
-
-        if (userData != null) {
+        debugPrint('[PROFILE PARSE] Extracted userData keys: ${userData.keys.toList()}');
           final dynamic rawApproved =
               userData['isApproved'] ?? userData['approved'];
           final String rawStatus = (userData['status'] ??
@@ -1068,63 +1085,63 @@ class AuthService {
             }
           }
 
-          debugPrint('[COURSE DEBUG]');
-          debugPrint('/api/auth/me response:');
-          debugPrint('preferredCourse: ${userData['preferredCourse'] ?? userData['preferred_course']}');
-          debugPrint('course: ${userData['course']}');
-          debugPrint('courseId: ${userData['courseId'] ?? userData['course_id']}');
-          debugPrint('courseRef: ${userData['courseRef'] ?? userData['course_ref']}');
-          debugPrint('enrolledCourseId: ${userData['enrolledCourseId']}');
-          debugPrint('packageId: ${userData['packageId']}');
+          debugPrint('[PROFILE DEBUG] Course fields:');
+          debugPrint('  preferredCourse: ${userData['preferredCourse'] ?? userData['preferred_course']}');
+          debugPrint('  course: ${userData['course']}');
+          debugPrint('  courseId: ${userData['courseId'] ?? userData['course_id']}');
+          debugPrint('  courseRef: ${userData['courseRef'] ?? userData['course_ref']}');
+          debugPrint('  enrolledCourseId: ${userData['enrolledCourseId']}');
+          debugPrint('  packageId: ${userData['packageId']}');
 
-          debugPrint('[PROFILE TRACE 7]');
-          debugPrint('UserModel.fromJson START');
-          final user = UserModel.fromJson(userData);
-          debugPrint('[PROFILE TRACE 8]');
-          debugPrint('UserModel.fromJson SUCCESS');
-
-          debugPrint('[STUDENT PROFILE]');
-          debugPrint('studentId: ${user.id}');
-          debugPrint('studentName: ${user.name}');
-          debugPrint('course: ${user.course}');
-          debugPrint('courseId: ${user.courseId}');
-          debugPrint('registeredCourseId: ${user.registeredCourseId}');
+          UserModel user;
+          try {
+            debugPrint('[PROFILE MODEL] Instantiating UserModel.fromJson...');
+            user = UserModel.fromJson(userData);
+            debugPrint('[PROFILE MODEL SUCCESS] Parsed UserModel:');
+            debugPrint('  id: ${user.id}');
+            debugPrint('  name: ${user.name}');
+            debugPrint('  course: ${user.course}');
+            debugPrint('  courseId: ${user.courseId}');
+            debugPrint('  registeredCourseId: ${user.registeredCourseId}');
+            debugPrint('  isApproved: ${user.checkIsApproved} (${user.accountStatus})');
+          } catch (modelErr, modelStack) {
+            debugPrint('[PROFILE MODEL PARSE ERROR] UserModel.fromJson failed: $modelErr');
+            debugPrint('Stack: $modelStack');
+            debugPrint('Raw userData: $userData');
+            throw FormatException('Error parsing student profile structure: $modelErr');
+          }
 
           // Update Local Storage (Hive & SharedPreferences)
-          final Box authBox = await _getAuthBox();
-          await authBox.put('user', jsonEncode(user.toJson()));
-          await authBox.put('isApproved', user.checkIsApproved);
-          await authBox.put('accountStatus', user.accountStatus);
+          try {
+            final Box authBox = await _getAuthBox();
+            await authBox.put('user', jsonEncode(user.toJson()));
+            await authBox.put('isApproved', user.checkIsApproved);
+            await authBox.put('accountStatus', user.accountStatus);
 
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setString(_userDataKey, jsonEncode(user.toJson()));
-          await prefs.setBool('isApproved', user.checkIsApproved);
-          await prefs.setString('accountStatus', user.accountStatus);
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setString(_userDataKey, jsonEncode(user.toJson()));
+            await prefs.setBool('isApproved', user.checkIsApproved);
+            await prefs.setString('accountStatus', user.accountStatus);
+            debugPrint('[PROFILE CACHE] Local storage updated successfully.');
+          } catch (cacheErr) {
+            debugPrint('[PROFILE CACHE WARNING] Failed to persist user in local storage: $cacheErr');
+          }
 
-          debugPrint(
-            'AuthService.fetchUserProfile: User profile updated. Approved: ${user.checkIsApproved} (${user.accountStatus})',
-          );
-          debugPrint('[PROFILE TRACE 9]');
-          debugPrint('currentUser assigned: true');
-          debugPrint('[PROFILE TRACE 10]');
-          debugPrint('fetchUserProfile RETURNING: true');
+          debugPrint('[PROFILE FETCH] fetchUserProfile RETURNING: UserModel (${user.name})');
+          debugPrint('--------------------------------------------------');
           return user;
         }
+
+        debugPrint('[PROFILE ERROR] HTTP ${response.statusCode}: No usable profile was returned from backend.');
+        debugPrint('--------------------------------------------------');
+        throw Exception('Unable to load your student profile (HTTP ${response.statusCode}). Please try again.');
+      } catch (e, stack) {
+        debugPrint('[PROFILE TRACE ERROR] fetchUserProfile caught exception: $e');
+        debugPrint('Stack: $stack');
+        debugPrint('--------------------------------------------------');
+        rethrow;
       }
-      debugPrint('[STUDENT PROFILE] No usable profile was returned.');
-      debugPrint('[PROFILE TRACE 10]');
-      debugPrint('fetchUserProfile RETURNING: false');
-      return null;
-    } catch (e, stack) {
-      debugPrint('[PROFILE TRACE ERROR]');
-      debugPrint('Exception: $e');
-      debugPrint('Stack: $stack');
-      debugPrint('AuthService.fetchUserProfile error: $e');
-      debugPrint('[PROFILE TRACE 10]');
-      debugPrint('fetchUserProfile RETURNING: false');
-      return null;
     }
-  }
 
   /// Convenience method called by the Pending Landing Screen to check if admin approved the student.
   Future<UserModel?> checkApprovalStatus() async {
