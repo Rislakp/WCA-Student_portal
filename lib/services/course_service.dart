@@ -15,7 +15,32 @@ class CourseService {
   /// Fetches the authenticated student's course(s) from `/api/student/courses`.
   /// When [registeredCourseId] is provided, only the exact database identifier
   /// from the fresh student profile is returned.
+  static final Map<String, Future<List<CourseModel>>> _inFlightActiveCourses = {};
+
   Future<List<CourseModel>> getActiveCourses({
+    String? registeredCourseId,
+    String? courseRef,
+  }) async {
+    final cacheKey = '${registeredCourseId ?? ''}|${courseRef ?? ''}';
+    if (_inFlightActiveCourses.containsKey(cacheKey)) {
+      debugPrint('CourseService: Deduplicating in-flight getActiveCourses: $cacheKey');
+      return _inFlightActiveCourses[cacheKey]!;
+    }
+
+    final future = _getActiveCoursesInternal(
+      registeredCourseId: registeredCourseId,
+      courseRef: courseRef,
+    );
+    _inFlightActiveCourses[cacheKey] = future;
+    try {
+      final res = await future;
+      return res;
+    } finally {
+      _inFlightActiveCourses.remove(cacheKey);
+    }
+  }
+
+  Future<List<CourseModel>> _getActiveCoursesInternal({
     String? registeredCourseId,
     String? courseRef,
   }) async {

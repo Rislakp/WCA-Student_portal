@@ -42,7 +42,26 @@ class StudentResultService {
   ///
   /// Calls GET /api/student/results (or /api/student/results?testType=...)
   /// and applies client-side courseId filtering.
+  static final Map<String, Future<List<StudentResult>>> _inFlightResults = {};
+
   Future<List<StudentResult>> getStudentResults({String? testType}) async {
+    final cacheKey = testType ?? '';
+    if (_inFlightResults.containsKey(cacheKey)) {
+      debugPrint('StudentResultService: Deduplicating in-flight getStudentResults: $cacheKey');
+      return _inFlightResults[cacheKey]!;
+    }
+
+    final future = _getStudentResultsInternal(testType: testType);
+    _inFlightResults[cacheKey] = future;
+    try {
+      final res = await future;
+      return res;
+    } finally {
+      _inFlightResults.remove(cacheKey);
+    }
+  }
+
+  Future<List<StudentResult>> _getStudentResultsInternal({String? testType}) async {
     final AuthService authService = AuthService();
     final currentUser = await authService.getCurrentUser();
     if (currentUser == null) {

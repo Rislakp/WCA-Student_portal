@@ -56,7 +56,29 @@ class StudentExamService {
   /// Includes `Authorization: Bearer <token>` header.
   /// Throws an [Exception] if the auth token is missing/empty or the HTTP
   /// response indicates an error.
+  static final Map<String, Future<List<StudentExamModel>>> _inFlightExams = {};
+
   Future<List<StudentExamModel>> getAvailableExams({
+    String? token,
+    String? testType,
+  }) async {
+    final cacheKey = '${token ?? ''}|${testType ?? ''}';
+    if (_inFlightExams.containsKey(cacheKey)) {
+      debugPrint('StudentExamService: Deduplicating in-flight getAvailableExams: $cacheKey');
+      return _inFlightExams[cacheKey]!;
+    }
+
+    final future = _getAvailableExamsInternal(token: token, testType: testType);
+    _inFlightExams[cacheKey] = future;
+    try {
+      final res = await future;
+      return res;
+    } finally {
+      _inFlightExams.remove(cacheKey);
+    }
+  }
+
+  Future<List<StudentExamModel>> _getAvailableExamsInternal({
     String? token,
     String? testType,
   }) async {
