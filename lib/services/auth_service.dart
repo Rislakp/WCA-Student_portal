@@ -904,7 +904,25 @@ class AuthService {
   /// Re-fetches the current student user profile from backend (/api/auth/me or /api/v1/student/profile)
   /// using Bearer token, performs flexible approval checks (isApproved == true, status == "Approved" or "Active"),
   /// and updates cached approval status in Hive & SharedPreferences.
+  static Future<UserModel?>? _inFlightProfileFetch;
+
+  /// Re-fetches the current student user profile with in-flight deduplication.
   Future<UserModel?> fetchUserProfile() async {
+    if (_inFlightProfileFetch != null) {
+      debugPrint('[PROFILE FETCH] Deduplicating in-flight fetchUserProfile() request');
+      return _inFlightProfileFetch!;
+    }
+    final future = _fetchUserProfileInternal();
+    _inFlightProfileFetch = future;
+    try {
+      final res = await future;
+      return res;
+    } finally {
+      _inFlightProfileFetch = null;
+    }
+  }
+
+  Future<UserModel?> _fetchUserProfileInternal() async {
     debugPrint('--------------------------------------------------');
     debugPrint('[PROFILE FETCH] fetchUserProfile() started');
     try {

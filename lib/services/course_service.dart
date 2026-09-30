@@ -12,77 +12,121 @@ class CourseService {
   /// Fetches the authenticated student's course(s) from `/api/student/courses`.
   /// When [registeredCourseId] is provided, only the exact database identifier
   /// from the fresh student profile is returned.
-  Future<List<CourseModel>> getActiveCourses({String? registeredCourseId}) async {
+  /// Fetches the authenticated student's course(s) from `/api/student/courses`.
+  /// When [registeredCourseId] is provided, only the exact database identifier
+  /// from the fresh student profile is returned.
+  static final Map<String, Future<List<CourseModel>>> _inFlightActiveCourses = {};
+
+  Future<List<CourseModel>> getActiveCourses({
+    String? registeredCourseId,
+    String? courseRef,
+  }) async {
+    final cacheKey = '${registeredCourseId ?? ''}|${courseRef ?? ''}';
+    if (_inFlightActiveCourses.containsKey(cacheKey)) {
+      debugPrint('CourseService: Deduplicating in-flight getActiveCourses: $cacheKey');
+      return _inFlightActiveCourses[cacheKey]!;
+    }
+
+    final future = _getActiveCoursesInternal(
+      registeredCourseId: registeredCourseId,
+      courseRef: courseRef,
+    );
+    _inFlightActiveCourses[cacheKey] = future;
+    try {
+      final res = await future;
+      return res;
+    } finally {
+      _inFlightActiveCourses.remove(cacheKey);
+    }
+  }
+
+  Future<List<CourseModel>> _getActiveCoursesInternal({
+    String? registeredCourseId,
+    String? courseRef,
+  }) async {
     final Uri url = Uri.parse(ApiConstants.studentCourses);
-    final String resolvedCourseId = registeredCourseId?.trim().toLowerCase() ?? '';
-    debugPrint('[COURSE DEBUG]');
-    debugPrint('Calling:');
-    debugPrint('GET /api/student/courses');
-    debugPrint('[COURSE API]');
-    debugPrint('endpoint: $url');
+    final String resolvedCourseId = registeredCourseId?.trim() ?? '';
+    final String resolvedCourseRef = courseRef?.trim() ?? '';
+
+    final token = await _authService.getToken();
+    final bool hasAuth = token != null && token.trim().isNotEmpty;
+
+    final headers = <String, String>{
+      'Accept': 'application/json',
+      if (hasAuth) 'Authorization': 'Bearer $token',
+    };
+
+    debugPrint('[COURSE REQUEST]');
+    debugPrint('URL: $url');
+    debugPrint('Authorization present: $hasAuth');
+    debugPrint('x-student-id present: ${headers.containsKey('x-student-id')}');
+    debugPrint('x-user-id present: ${headers.containsKey('x-user-id')}');
     debugPrint('courseId: ${resolvedCourseId.isEmpty ? '(missing)' : resolvedCourseId}');
+    debugPrint('courseRef: ${resolvedCourseRef.isEmpty ? '(missing)' : resolvedCourseRef}');
+
+    if (!hasAuth) {
+      debugPrint('CourseService.getActiveCourses: Token is missing or null. Unauthorized.');
+      throw Exception('Session expired. Please log in again.');
+    }
 
     try {
-      final token = await _authService.getToken();
-      if (token == null || token.trim().isEmpty) {
-        const errorMsg = 'CourseService.getActiveCourses: Token is missing or null. Unauthorized.';
-        debugPrint(errorMsg);
-        throw Exception('Session expired. Please log in again.');
-      }
-
-      final headers = {
-        'Accept': 'application/json',
-        'Authorization': 'Bearer $token',
-      };
-
       final response = await http
           .get(url, headers: headers)
           .timeout(const Duration(seconds: 10));
 
-      debugPrint('[COURSE DEBUG]');
-      debugPrint('Response status:');
-      debugPrint('${response.statusCode}');
-      debugPrint('[COURSE DEBUG]');
-      debugPrint('Response body:');
-      debugPrint(response.body);
+      debugPrint('[COURSE RESPONSE] Status: ${response.statusCode}');
+      debugPrint('Response body: ${response.body}');
 
       if (response.statusCode == 200 || response.statusCode == 201) {
         final decoded = json.decode(response.body);
         final courseMaps = _extractCourseMaps(decoded);
         debugPrint('response count: ${courseMaps.length}');
 
-        final matchedMaps = resolvedCourseId.isEmpty
+        final matchedMaps = (resolvedCourseId.isEmpty && resolvedCourseRef.isEmpty)
             ? courseMaps
             : courseMaps.where((course) {
-                final matches = _courseMatchesId(course, resolvedCourseId);
+                final matches = _courseMatchesId(course, resolvedCourseId, resolvedCourseRef);
                 if (matches) {
                   debugPrint('matched course: ${_courseDocumentId(course)}');
                 }
                 return matches;
               }).toList();
-        if (resolvedCourseId.isNotEmpty && matchedMaps.isEmpty) {
-          debugPrint('matched course: none');
+
+        final List<Map<String, dynamic>> finalCourseMaps;
+        if (matchedMaps.isNotEmpty) {
+          finalCourseMaps = matchedMaps;
+        } else if (courseMaps.length == 1) {
+          finalCourseMaps = courseMaps;
+        } else {
+          finalCourseMaps = [];
         }
 
-        return matchedMaps
+        return finalCourseMaps
             .map(CourseModel.fromJson)
             .where((course) => course.title.trim().isNotEmpty)
             .toList();
-      } else if (response.statusCode == 401 || response.statusCode == 403) {
-        final errorMsg = 'CourseService.getActiveCourses: Token expired or unauthorized (HTTP ${response.statusCode}).';
-        debugPrint(errorMsg);
-        throw Exception('Session expired or unauthorized. Please log in again.');
+      } else if (response.statusCode == 401) {
+        debugPrint('CourseService.getActiveCourses HTTP 401');
+        throw Exception('Session expired. Please log in again.');
+      } else if (response.statusCode == 403) {
+        debugPrint('CourseService.getActiveCourses HTTP 403');
+        throw Exception('Access denied while loading your course.');
+      } else if (response.statusCode >= 500 && response.statusCode < 600) {
+        debugPrint('CourseService.getActiveCourses HTTP ${response.statusCode}');
+        throw Exception('Unable to load course. Please try again.');
       } else {
         final errorMsg = _responseMessage(
           response.body,
-          'Unable to load your registered course (HTTP ${response.statusCode}).',
+          'Unable to load course. Please try again.',
         );
-        debugPrint(errorMsg);
+        debugPrint('CourseService.getActiveCourses HTTP ${response.statusCode}: $errorMsg');
         throw Exception(errorMsg);
       }
     } catch (e) {
-      final errorMsg = 'CourseService.getActiveCourses error: $e';
-      debugPrint(errorMsg);
+      final errStr = e.toString().toLowerCase();
+      if (errStr.contains('socket') || errStr.contains('network') || errStr.contains('clientexception') || errStr.contains('timeout')) {
+        throw Exception('Network connection error.');
+      }
       rethrow;
     }
   }
@@ -110,11 +154,28 @@ class CourseService {
 
   static bool _courseMatchesId(
     Map<String, dynamic> course,
-    String registeredCourseId,
-  ) {
-    return [course['_id'], course['id'], course['courseId']]
-        .map((value) => value?.toString().trim().toLowerCase() ?? '')
-        .any((value) => value == registeredCourseId);
+    String registeredCourseId, [
+    String? courseRef,
+  ]) {
+    final targetId = registeredCourseId.trim().toLowerCase();
+    final targetRef = (courseRef ?? '').trim().toLowerCase();
+
+    final candidateValues = [
+      course['_id'],
+      course['id'],
+      course['courseId'],
+      course['courseRef'],
+      course['code'],
+      course['title'],
+    ].map((value) => value?.toString().trim().toLowerCase() ?? '').toList();
+
+    if (targetId.isNotEmpty && candidateValues.contains(targetId)) {
+      return true;
+    }
+    if (targetRef.isNotEmpty && candidateValues.contains(targetRef)) {
+      return true;
+    }
+    return false;
   }
 
   static String _courseDocumentId(Map<String, dynamic> course) {

@@ -180,6 +180,7 @@ class CourseProvider extends ChangeNotifier {
       // result against the profile Mongo/ObjectId before exposing it to the UI.
       final courses = await _courseService.getActiveCourses(
         registeredCourseId: _resolvedCourseId,
+        courseRef: _currentUser?.courseRef ?? _currentUser?.course,
       );
       _allCourses = courses;
       _registeredCourse = courses.isEmpty ? null : courses.first;
@@ -193,7 +194,18 @@ class CourseProvider extends ChangeNotifier {
       final errorMsg = 'CourseProvider.fetchCourses error: $error';
       debugPrint(errorMsg);
       debugPrint('Stack: $stack');
-      _errorMessage = error.toString().replaceFirst('Exception: ', '').replaceFirst('FormatException: ', '');
+      final errStr = error.toString().toLowerCase();
+      if (errStr.contains('403') || errStr.contains('access denied')) {
+        _errorMessage = 'Access denied while loading your course.';
+      } else if (errStr.contains('401') || errStr.contains('session expired') || errStr.contains('unauthorized')) {
+        _errorMessage = 'Session expired. Please log in again.';
+      } else if (errStr.contains('500') || errStr.contains('unable to load course')) {
+        _errorMessage = 'Unable to load course. Please try again.';
+      } else if (errStr.contains('network') || errStr.contains('socket') || errStr.contains('clientexception') || errStr.contains('timeout')) {
+        _errorMessage = 'Network connection error.';
+      } else {
+        _errorMessage = error.toString().replaceFirst('Exception: ', '').replaceFirst('FormatException: ', '');
+      }
       _allCourses = [];
     } finally {
       _isFetching = false;
