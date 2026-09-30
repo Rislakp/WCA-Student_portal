@@ -434,22 +434,7 @@ class StudentExamService {
           if ((result.testType == null || result.testType!.isEmpty) &&
               testType != null &&
               testType.isNotEmpty) {
-            return TestResultModel(
-              resultId: result.resultId,
-              examId: result.examId,
-              examTitle: result.examTitle,
-              testType: testType,
-              score: result.score,
-              totalMarks: result.totalMarks,
-              totalAttempted: result.totalAttempted,
-              totalCorrect: result.totalCorrect,
-              totalWrong: result.totalWrong,
-              status: result.status,
-              percentage: result.percentage,
-              negativeMark: result.negativeMark,
-              penalty: result.penalty,
-              answers: result.answers,
-            );
+            return result.copyWith(testType: testType);
           }
           return result;
         } else {

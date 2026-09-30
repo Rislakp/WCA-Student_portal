@@ -11,10 +11,13 @@ class TestResultModel {
   final int totalAttempted;
   final int totalCorrect;
   final int totalWrong;
+  final int? unansweredQuestions;
   final String status;
   final double percentage;
   final double negativeMark;
   final double? penalty;
+  final double? marksPerQuestion;
+  final int? totalQuestions;
   final List<StudentAnswer>? answers;
 
   const TestResultModel({
@@ -27,15 +30,28 @@ class TestResultModel {
     required this.totalAttempted,
     required this.totalCorrect,
     required this.totalWrong,
+    this.unansweredQuestions,
     required this.status,
     required this.percentage,
     this.negativeMark = 0.0,
     this.penalty,
+    this.marksPerQuestion,
+    this.totalQuestions,
     this.answers,
   });
 
   /// Computed penalty value deducted for wrong answers.
-  double get calculatedPenalty => (totalWrong * negativeMark).abs();
+  double get calculatedPenalty {
+    if (penalty != null && penalty! > 0) return penalty!;
+    return (totalWrong * negativeMark).abs();
+  }
+
+  /// Computed skipped/unanswered question count.
+  int get totalSkipped =>
+      unansweredQuestions ??
+      ((totalQuestions != null && totalQuestions! > totalAttempted)
+          ? totalQuestions! - totalAttempted
+          : 0);
 
   /// Helper to check if this exam result is for a course test.
   bool get isCourseTest {
@@ -49,6 +65,46 @@ class TestResultModel {
   /// Display test type label.
   String get displayTestType => isCourseTest ? 'Course Test' : 'Grand Mock';
 
+  TestResultModel copyWith({
+    String? resultId,
+    String? examId,
+    String? examTitle,
+    String? testType,
+    double? score,
+    int? totalMarks,
+    int? totalAttempted,
+    int? totalCorrect,
+    int? totalWrong,
+    int? unansweredQuestions,
+    String? status,
+    double? percentage,
+    double? negativeMark,
+    double? penalty,
+    double? marksPerQuestion,
+    int? totalQuestions,
+    List<StudentAnswer>? answers,
+  }) {
+    return TestResultModel(
+      resultId: resultId ?? this.resultId,
+      examId: examId ?? this.examId,
+      examTitle: examTitle ?? this.examTitle,
+      testType: testType ?? this.testType,
+      score: score ?? this.score,
+      totalMarks: totalMarks ?? this.totalMarks,
+      totalAttempted: totalAttempted ?? this.totalAttempted,
+      totalCorrect: totalCorrect ?? this.totalCorrect,
+      totalWrong: totalWrong ?? this.totalWrong,
+      unansweredQuestions: unansweredQuestions ?? this.unansweredQuestions,
+      status: status ?? this.status,
+      percentage: percentage ?? this.percentage,
+      negativeMark: negativeMark ?? this.negativeMark,
+      penalty: penalty ?? this.penalty,
+      marksPerQuestion: marksPerQuestion ?? this.marksPerQuestion,
+      totalQuestions: totalQuestions ?? this.totalQuestions,
+      answers: answers ?? this.answers,
+    );
+  }
+
   /// Factory constructor to safely parse a [TestResultModel] from backend JSON response.
   factory TestResultModel.fromJson(Map<String, dynamic> json) {
     // Handle nested 'data' or 'result' objects if returned by backend
@@ -59,11 +115,13 @@ class TestResultModel {
             : json;
 
     final int totalM = (data['totalMarks'] as num?)?.toInt() ??
+        (data['maximumScore'] as num?)?.toInt() ??
         (data['maxMarks'] as num?)?.toInt() ??
         0;
 
     final int totalAtt = (data['totalAttempted'] as num?)?.toInt() ??
         (data['attempted'] as num?)?.toInt() ??
+        (data['attemptedQuestions'] as num?)?.toInt() ??
         (data['questionsAttempted'] as num?)?.toInt() ??
         0;
 
@@ -74,6 +132,7 @@ class TestResultModel {
 
     final int totalW = (data['totalWrong'] as num?)?.toInt() ??
         (data['wrong'] as num?)?.toInt() ??
+        (data['wrongAnswers'] as num?)?.toInt() ??
         (data['incorrect'] as num?)?.toInt() ??
         0;
 
@@ -89,20 +148,47 @@ class TestResultModel {
         (data['penaltyRate'] as num?)?.toDouble() ??
         0.0;
 
-    final int totalQCount = totalM > 0
-        ? (totalAtt > 0 ? totalAtt : (totalCorr + totalW))
-        : (totalCorr + totalW);
+    final int? rawTotalQ = (data['totalQuestions'] as num?)?.toInt() ??
+        (data['questionsCount'] as num?)?.toInt();
 
-    final double marksPerQ = (totalM > 0 && totalQCount > 0)
-        ? totalM / totalQCount
-        : 1.0;
+    final double? rawMarksPerQ = (data['marksPerQuestion'] as num?)?.toDouble();
 
-    final double grossScore = totalCorr * marksPerQ;
-    final double calculatedPenaltyVal = (totalW * negMark).abs();
-    final double finalScore = grossScore - calculatedPenaltyVal;
+    final int effectiveTotalQ = (rawTotalQ != null && rawTotalQ > 0)
+        ? rawTotalQ
+        : (totalM > 0 && rawMarksPerQ != null && rawMarksPerQ > 0
+            ? (totalM / rawMarksPerQ).round()
+            : 0);
+
+    final double effectiveMarksPerQ = (rawMarksPerQ != null && rawMarksPerQ > 0)
+        ? rawMarksPerQ
+        : (totalM > 0 && effectiveTotalQ > 0
+            ? (totalM / effectiveTotalQ)
+            : 1.0);
+
+    final double calculatedPenaltyVal = (data['penalty'] as num?)?.toDouble() ??
+        (data['negativeMarks'] as num?)?.toDouble() ??
+        (totalW * negMark).abs();
+
+    // Prefer backend as the authoritative source of truth for score
+    final double? backendScore = (data['score'] as num?)?.toDouble() ??
+        (data['finalScore'] as num?)?.toDouble();
+
+    final double finalScore = backendScore ??
+        ((totalCorr * effectiveMarksPerQ) - calculatedPenaltyVal);
+
+    final int resolvedTotalMarks = totalM > 0
+        ? totalM
+        : (effectiveTotalQ > 0 ? (effectiveTotalQ * effectiveMarksPerQ).round() : 0);
 
     final double pct = (data['percentage'] as num?)?.toDouble() ??
-        (totalM > 0 ? (finalScore / totalM) * 100 : 0.0);
+        (resolvedTotalMarks > 0
+            ? ((finalScore / resolvedTotalMarks) * 100).clamp(0.0, 100.0)
+            : 0.0);
+
+    final int? unansweredQ = (data['unansweredQuestions'] as num?)?.toInt() ??
+        (data['unanswered'] as num?)?.toInt() ??
+        (data['skipped'] as num?)?.toInt() ??
+        (effectiveTotalQ > totalAtt ? effectiveTotalQ - totalAtt : null);
 
     List<StudentAnswer>? parsedAnswers;
     final dynamic rawAnsList = data['answers'] ??
@@ -124,14 +210,17 @@ class TestResultModel {
       examTitle: data['examTitle'] as String? ?? data['title'] as String?,
       testType: data['testType'] as String? ?? data['type'] as String?,
       score: finalScore,
-      totalMarks: totalM,
+      totalMarks: resolvedTotalMarks,
       totalAttempted: totalAtt,
       totalCorrect: totalCorr,
       totalWrong: totalW,
+      unansweredQuestions: unansweredQ,
       status: data['status'] as String? ?? 'Completed',
       percentage: pct,
       negativeMark: negMark,
       penalty: calculatedPenaltyVal,
+      marksPerQuestion: effectiveMarksPerQ,
+      totalQuestions: effectiveTotalQ > 0 ? effectiveTotalQ : null,
       answers: parsedAnswers,
     );
   }
@@ -148,10 +237,13 @@ class TestResultModel {
       'totalAttempted': totalAttempted,
       'totalCorrect': totalCorrect,
       'totalWrong': totalWrong,
+      if (unansweredQuestions != null) 'unansweredQuestions': unansweredQuestions,
       'status': status,
       'percentage': percentage,
       'negativeMark': negativeMark,
       if (penalty != null) 'penalty': penalty,
+      if (marksPerQuestion != null) 'marksPerQuestion': marksPerQuestion,
+      if (totalQuestions != null) 'totalQuestions': totalQuestions,
     };
   }
 

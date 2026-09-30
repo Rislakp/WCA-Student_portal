@@ -228,17 +228,29 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
               widget.activeExam.totalQuestions)
           .round();
 
+      final TestResultModel effectiveResult = result.copyWith(
+        examTitle: (result.examTitle != null && result.examTitle!.isNotEmpty)
+            ? result.examTitle
+            : widget.activeExam.title,
+        totalQuestions: result.totalQuestions ?? widget.activeExam.totalQuestions,
+        marksPerQuestion: result.marksPerQuestion ?? widget.activeExam.marksPerQuestion,
+        totalMarks: result.totalMarks > 0 ? result.totalMarks : calculatedTotalMarks,
+        negativeMark: result.negativeMark > 0
+            ? result.negativeMark
+            : widget.activeExam.negativeMark,
+      );
+
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
           builder: (context) => ResultSummaryScreen(
             examId: widget.activeExam.id,
-            result: result,
-            testType: result.testType ?? effectiveTestType,
-            totalExamMarks: result.totalMarks > 0
-                ? result.totalMarks
+            result: effectiveResult,
+            testType: effectiveResult.testType ?? effectiveTestType,
+            totalExamMarks: effectiveResult.totalMarks > 0
+                ? effectiveResult.totalMarks
                 : calculatedTotalMarks,
-            negativeMark: result.negativeMark > 0
-                ? result.negativeMark
+            negativeMark: effectiveResult.negativeMark > 0
+                ? effectiveResult.negativeMark
                 : widget.activeExam.negativeMark,
             questions: widget.activeExam.questions,
             selectedAnswers: submissionAnswers,

@@ -12,10 +12,12 @@ class StudentResult {
   final int totalAttempted;
   final int totalCorrect;
   final int totalWrong;
+  final int? unansweredQuestions;
   final String status;
   final List<StudentAnswer> answers;
   final double negativeMark;
   final double? penalty;
+  final double? rawPercentage;
   final DateTime? createdAt;
   final DateTime? updatedAt;
 
@@ -29,10 +31,12 @@ class StudentResult {
     required this.totalAttempted,
     required this.totalCorrect,
     required this.totalWrong,
+    this.unansweredQuestions,
     required this.status,
     required this.answers,
     this.negativeMark = 0.0,
     this.penalty,
+    this.rawPercentage,
     this.createdAt,
     this.updatedAt,
   });
@@ -49,9 +53,11 @@ class StudentResult {
   /// User-friendly display label for the test type.
   String get displayTestType => isCourseTest ? 'Course Test' : 'Grand Mock';
 
-  /// Calculates the percentage of total score safely.
-  double get percentage =>
-      totalMarks > 0 ? ((score / totalMarks) * 100).clamp(0.0, 100.0) : 0.0;
+  /// Calculates the percentage of total score safely, using backend percentage if available.
+  double get percentage {
+    if (rawPercentage != null && rawPercentage! >= 0) return rawPercentage!;
+    return totalMarks > 0 ? ((score / totalMarks) * 100).clamp(0.0, 100.0) : 0.0;
+  }
 
   /// Effective negative mark weight per wrong answer.
   double get effectiveNegativeMarkRate {
@@ -62,9 +68,17 @@ class StudentResult {
 
   /// Computed penalty marks deducted (always positive magnitude).
   double get calculatedPenalty {
+    if (penalty != null && penalty! > 0) return penalty!;
     final rate = effectiveNegativeMarkRate;
     return (totalWrong * rate).abs();
   }
+
+  /// Total skipped/unanswered questions count.
+  int get totalSkipped =>
+      unansweredQuestions ??
+      (exam.totalQuestions > totalAttempted
+          ? exam.totalQuestions - totalAttempted
+          : 0);
 
   factory StudentResult.fromJson(Map<String, dynamic> json) {
     // Handle exam field (can be populated Map or plain string ID)
@@ -237,18 +251,23 @@ class StudentResult {
         (json['penaltyRate'] as num?)?.toDouble() ??
         examInfo.negativeMark;
 
-    // Re-evaluate total counts from parsed answers if available
+    // Counts from backend payload, with fallback to parsed answers if available
     int finalCorrect = (json['totalCorrect'] as num?)?.toInt() ??
         (json['correct'] as num?)?.toInt() ??
+        (json['correctAnswers'] as num?)?.toInt() ??
         0;
     int finalAttempted = (json['totalAttempted'] as num?)?.toInt() ??
         (json['attempted'] as num?)?.toInt() ??
+        (json['attemptedQuestions'] as num?)?.toInt() ??
+        (json['questionsAttempted'] as num?)?.toInt() ??
         0;
     int finalWrong = (json['totalWrong'] as num?)?.toInt() ??
         (json['wrong'] as num?)?.toInt() ??
+        (json['wrongAnswers'] as num?)?.toInt() ??
+        (json['incorrect'] as num?)?.toInt() ??
         0;
 
-    if (parsedAnswers.isNotEmpty) {
+    if (finalAttempted == 0 && finalCorrect == 0 && finalWrong == 0 && parsedAnswers.isNotEmpty) {
       finalCorrect = parsedAnswers.where((a) => a.isCorrect).length;
       finalAttempted =
           parsedAnswers.where((a) => a.selectedOption.trim().isNotEmpty).length;
@@ -257,40 +276,93 @@ class StudentResult {
     }
 
     final int rawTotalMarks = (json['totalMarks'] as num?)?.toInt() ??
+        (json['maximumScore'] as num?)?.toInt() ??
         (json['maxMarks'] as num?)?.toInt() ??
         0;
 
-    final int totalQCount = examInfo.totalQuestions > 0
+    final int examTotalQ = examInfo.totalQuestions > 0
         ? examInfo.totalQuestions
-        : (parsedAnswers.isNotEmpty ? parsedAnswers.length : finalAttempted);
+        : ((json['totalQuestions'] as num?)?.toInt() ??
+            (json['questionsCount'] as num?)?.toInt() ??
+            0);
 
-    final double marksPerQ = examInfo.marksPerQuestion > 0
+    final double examMarksPerQ = examInfo.marksPerQuestion > 0
         ? examInfo.marksPerQuestion.toDouble()
+        : ((json['marksPerQuestion'] as num?)?.toDouble() ?? 0.0);
+
+    final int totalQCount = examTotalQ > 0
+        ? examTotalQ
+        : (rawTotalMarks > 0 && examMarksPerQ > 0
+            ? (rawTotalMarks / examMarksPerQ).round()
+            : (parsedAnswers.isNotEmpty ? parsedAnswers.length : finalAttempted));
+
+    final double marksPerQ = examMarksPerQ > 0
+        ? examMarksPerQ
         : (rawTotalMarks > 0 && totalQCount > 0
             ? rawTotalMarks / totalQCount
             : 1.0);
 
-    final double grossScore = finalCorrect * marksPerQ;
-    final double calculatedPenaltyVal = (finalWrong * negMark).abs();
-    final double finalScore = grossScore - calculatedPenaltyVal;
+    final double calculatedPenaltyVal = (json['penalty'] as num?)?.toDouble() ??
+        (json['negativeMarks'] as num?)?.toDouble() ??
+        (finalWrong * negMark).abs();
+
+    // Prefer backend as the authoritative source of truth for score
+    final double? backendScore = (json['score'] as num?)?.toDouble() ??
+        (json['finalScore'] as num?)?.toDouble();
+
+    final double finalScore = backendScore ??
+        ((finalCorrect * marksPerQ) - calculatedPenaltyVal);
+
+    final int? unansweredQ = (json['unansweredQuestions'] as num?)?.toInt() ??
+        (json['unanswered'] as num?)?.toInt() ??
+        (json['skipped'] as num?)?.toInt() ??
+        (totalQCount > finalAttempted ? totalQCount - finalAttempted : null);
+
+    final double? rawPct = (json['percentage'] as num?)?.toDouble();
+
+    final int resolvedTotalMarks = rawTotalMarks > 0
+        ? rawTotalMarks
+        : (totalQCount > 0 ? (totalQCount * marksPerQ).round() : 0);
+
+    // Ensure examInfo contains resolved question count and marks per question
+    ExamResultInfo resolvedExamInfo = examInfo;
+    if ((examInfo.marksPerQuestion == 0 && marksPerQ > 0) ||
+        (examInfo.totalQuestions == 0 && totalQCount > 0) ||
+        (examInfo.negativeMark == 0 && negMark > 0)) {
+      resolvedExamInfo = ExamResultInfo(
+        id: examInfo.id,
+        title: examInfo.title,
+        testType: examInfo.testType,
+        marksPerQuestion: examInfo.marksPerQuestion > 0 ? examInfo.marksPerQuestion : marksPerQ,
+        negativeMark: examInfo.negativeMark > 0 ? examInfo.negativeMark : negMark,
+        durationMinutes: examInfo.durationMinutes,
+        totalQuestions: examInfo.totalQuestions > 0 ? examInfo.totalQuestions : totalQCount,
+        courseId: examInfo.courseId,
+        courseName: examInfo.courseName,
+        moduleId: examInfo.moduleId,
+        moduleName: examInfo.moduleName,
+        rawQuestions: examInfo.rawQuestions,
+      );
+    }
 
     return StudentResult(
       id: json['_id']?.toString() ?? json['id']?.toString() ?? '',
       studentId: json['studentId']?.toString() ?? '',
-      exam: examInfo,
+      exam: resolvedExamInfo,
       testType: json['testType']?.toString() ??
           json['type']?.toString() ??
-          examInfo.testType,
+          resolvedExamInfo.testType,
       score: finalScore,
-      totalMarks:
-          rawTotalMarks > 0 ? rawTotalMarks : (totalQCount * marksPerQ).round(),
+      totalMarks: resolvedTotalMarks,
       totalAttempted: finalAttempted,
       totalCorrect: finalCorrect,
       totalWrong: finalWrong,
+      unansweredQuestions: unansweredQ,
       status: json['status']?.toString() ?? 'Completed',
       answers: parsedAnswers,
       negativeMark: negMark,
       penalty: calculatedPenaltyVal,
+      rawPercentage: rawPct,
       createdAt: parsedCreatedAt,
       updatedAt: parsedUpdatedAt,
     );
@@ -344,7 +416,7 @@ class ExamResultInfo {
   final String id;
   final String title;
   final String? testType;
-  final int marksPerQuestion;
+  final double marksPerQuestion;
   final double negativeMark;
   final int durationMinutes;
   final int totalQuestions;
@@ -406,7 +478,7 @@ class ExamResultInfo {
           json['name']?.toString() ??
           'Mock Test Result',
       testType: json['testType']?.toString() ?? json['type']?.toString(),
-      marksPerQuestion: (json['marksPerQuestion'] as num?)?.toInt() ?? 0,
+      marksPerQuestion: (json['marksPerQuestion'] as num?)?.toDouble() ?? 0.0,
       negativeMark: negMark,
       durationMinutes: (json['durationMinutes'] as num?)?.toInt() ?? 0,
       totalQuestions: (json['totalQuestions'] as num?)?.toInt() ?? 0,

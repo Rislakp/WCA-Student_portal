@@ -268,6 +268,22 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                 widget.testType ?? fallback.testType ?? 'grand_mock';
             final bool isFallbackCourse = fallbackType.toLowerCase().contains('course');
 
+            final int resolvedTotalQ = (fallback.totalQuestions != null && fallback.totalQuestions! > 0)
+                ? fallback.totalQuestions!
+                : (widget.questions != null && widget.questions!.isNotEmpty
+                    ? widget.questions!.length
+                    : (widget.totalExamMarks != null && widget.totalExamMarks! > 0 && fallback.marksPerQuestion != null && fallback.marksPerQuestion! > 0
+                        ? (widget.totalExamMarks! / fallback.marksPerQuestion!).round()
+                        : fallback.totalAttempted));
+
+            final double resolvedMarksPerQ = (fallback.marksPerQuestion != null && fallback.marksPerQuestion! > 0)
+                ? fallback.marksPerQuestion!
+                : (widget.totalExamMarks != null && widget.totalExamMarks! > 0 && resolvedTotalQ > 0
+                    ? widget.totalExamMarks! / resolvedTotalQ
+                    : (fallback.totalMarks > 0 && resolvedTotalQ > 0
+                        ? fallback.totalMarks / resolvedTotalQ
+                        : 1.0));
+
             activeResult = StudentResult(
               id: fallback.resultId ?? '',
               studentId: '',
@@ -278,21 +294,24 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                         ? 'Course Test Result'
                         : 'Grand Mock Test Result'),
                 testType: fallbackType,
-                marksPerQuestion: 0,
+                marksPerQuestion: resolvedMarksPerQ,
                 negativeMark: fallback.negativeMark,
                 durationMinutes: 0,
-                totalQuestions: fallback.totalAttempted,
+                totalQuestions: resolvedTotalQ,
                 rawQuestions: widget.questions?.map((q) => q.toJson()).toList() ?? const [],
               ),
               testType: fallbackType,
-              score: fallback.score.toDouble(),
+              score: fallback.score,
               totalMarks: widget.totalExamMarks ?? fallback.totalMarks,
               totalAttempted: fallback.totalAttempted,
               totalCorrect: fallback.totalCorrect,
               totalWrong: fallback.totalWrong,
+              unansweredQuestions: fallback.unansweredQuestions ??
+                  (resolvedTotalQ > fallback.totalAttempted ? resolvedTotalQ - fallback.totalAttempted : null),
               status: fallback.status,
               negativeMark: fallback.negativeMark,
-              penalty: fallback.penalty,
+              penalty: fallback.penalty ?? fallback.calculatedPenalty,
+              rawPercentage: fallback.percentage,
               answers: fallback.answers ?? const [],
               createdAt: DateTime.now(),
             );
@@ -311,9 +330,11 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
               totalAttempted: activeResult.totalAttempted,
               totalCorrect: activeResult.totalCorrect,
               totalWrong: activeResult.totalWrong,
+              unansweredQuestions: activeResult.unansweredQuestions,
               status: activeResult.status,
               negativeMark: activeResult.negativeMark,
               penalty: activeResult.penalty,
+              rawPercentage: activeResult.rawPercentage,
               answers: widget.result!.answers!,
               createdAt: activeResult.createdAt,
               updatedAt: activeResult.updatedAt,
@@ -377,10 +398,10 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
 
           // Resolve designated negative marking weight per question from all available sources
           final double negativeMarkRate = widget.negativeMark ??
-              (activeResult.exam.negativeMark > 0
-                  ? activeResult.exam.negativeMark
-                  : (activeResult.negativeMark > 0
-                      ? activeResult.negativeMark
+              (activeResult.negativeMark > 0
+                  ? activeResult.negativeMark
+                  : (activeResult.exam.negativeMark > 0
+                      ? activeResult.exam.negativeMark
                       : (widget.result?.negativeMark ?? 0.0)));
 
           final int totalAttemptedCount = activeResult.totalAttempted;
@@ -390,7 +411,9 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
           final int totalQuestions = activeResult.exam.totalQuestions > 0
               ? activeResult.exam.totalQuestions
               : (widget.questions?.length ??
-                  (activeResult.answers.isNotEmpty ? activeResult.answers.length : totalAttemptedCount));
+                  (widget.result?.totalQuestions != null && widget.result!.totalQuestions! > 0
+                      ? widget.result!.totalQuestions!
+                      : (activeResult.answers.isNotEmpty ? activeResult.answers.length : totalAttemptedCount)));
 
           final int totalMarks = activeResult.totalMarks > 0
               ? activeResult.totalMarks
@@ -398,21 +421,26 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
 
           final double marksPerQ = activeResult.exam.marksPerQuestion > 0
               ? activeResult.exam.marksPerQuestion.toDouble()
-              : (totalMarks > 0 && totalQuestions > 0
-                  ? totalMarks.toDouble() / totalQuestions
-                  : 1.0);
+              : (widget.result?.marksPerQuestion != null && widget.result!.marksPerQuestion! > 0
+                  ? widget.result!.marksPerQuestion!
+                  : (totalMarks > 0 && totalQuestions > 0
+                      ? totalMarks.toDouble() / totalQuestions
+                      : 1.0));
 
-          // Calculate total penalty by multiplying wrong count by exact negativeMark rate (totalWrong * negativeMark)
-          final double penaltyDeducted = (totalWrongCount * negativeMarkRate).abs();
-          final double grossScore = totalCorrectCount * marksPerQ;
-          final double score = grossScore - penaltyDeducted;
+          // Authoritative values from backend result:
+          // Student frontend should display the backend result and should NOT independently recalculate the score.
+          final double score = activeResult.score;
 
-          final double percentage = totalMarks > 0
-              ? ((score / totalMarks) * 100).clamp(0.0, 100.0)
-              : 0.0;
+          // Resolve penalty deducted: use backend stored penalty if available, else (totalWrongCount * negativeMarkRate)
+          final double penaltyDeducted = activeResult.penalty ??
+              (totalWrongCount * negativeMarkRate).abs();
+
+          final double percentage = activeResult.percentage;
 
           final String formattedScore = _formatNumber(score);
-          final String formattedTotalMarks = _formatNumber(totalMarks > 0 ? totalMarks : (totalQuestions * marksPerQ).round());
+          final String formattedTotalMarks = _formatNumber(totalMarks > 0
+              ? totalMarks
+              : (totalQuestions * marksPerQ).round());
 
           return Center(
             child: SingleChildScrollView(
