@@ -7,7 +7,12 @@ import 'package:student_frontend/pages/courses/models/course_model.dart';
 import 'package:student_frontend/services/auth_service.dart';
 
 class CourseService {
-  final AuthService _authService = AuthService();
+  CourseService({http.Client? client, AuthService? authService})
+      : _client = client ?? http.Client(),
+        _authService = authService ?? AuthService();
+
+  final http.Client _client;
+  final AuthService _authService;
 
   /// Fetches the authenticated student's course(s) from `/api/student/courses`.
   /// When [registeredCourseId] is provided, only the exact database identifier
@@ -16,6 +21,227 @@ class CourseService {
   /// When [registeredCourseId] is provided, only the exact database identifier
   /// from the fresh student profile is returned.
   static final Map<String, Future<List<CourseModel>>> _inFlightActiveCourses = {};
+
+  @visibleForTesting
+  static Map<String, dynamic>? extractCoursePayload(dynamic decoded) {
+    if (decoded is! Map) return null;
+    final root = Map<String, dynamic>.from(decoded);
+    dynamic payload = root['data'] ?? root;
+    if (payload is! Map) return null;
+
+    final payloadMap = Map<String, dynamic>.from(payload);
+    final course = payloadMap['course'] ?? root['course'];
+    if (course is Map) {
+      final rootFields = Map<String, dynamic>.from(root)
+        ..remove('data')
+        ..remove('course');
+      final payloadFields = Map<String, dynamic>.from(payloadMap)
+        ..remove('course');
+      return <String, dynamic>{
+        ...rootFields,
+        ...Map<String, dynamic>.from(course),
+        ...payloadFields,
+      };
+    }
+    return payloadMap;
+  }
+
+  static List<dynamic> _asList(dynamic value) => value is List ? value : const [];
+
+  static Map<String, dynamic> _normalizeMediaItem(dynamic value) {
+    if (value is! Map) {
+      final reference = value?.toString().trim() ?? '';
+      return {'url': reference};
+    }
+    final item = Map<String, dynamic>.from(value);
+    final nested = item['media'] is Map
+        ? Map<String, dynamic>.from(item['media'] as Map)
+        : item['videoMedia'] is Map
+            ? Map<String, dynamic>.from(item['videoMedia'] as Map)
+            : item['documentMedia'] is Map
+                ? Map<String, dynamic>.from(item['documentMedia'] as Map)
+                : const <String, dynamic>{};
+    final s3Key = (item['s3Key'] ?? nested['s3Key'] ?? nested['key'] ?? '')
+        .toString()
+        .trim();
+    final reference = (item['url'] ??
+            item['secure_url'] ??
+            item['secureUrl'] ??
+            item['fileUrl'] ??
+            item['pdfUrl'] ??
+            item['mediaUrl'] ??
+            item['path'] ??
+            nested['url'] ??
+            nested['secure_url'] ??
+            nested['secureUrl'] ??
+            nested['mediaUrl'] ??
+            nested['path'] ??
+            s3Key)
+        .toString()
+        .trim();
+    return {
+      ...item,
+      if (reference.isNotEmpty) 'url': reference,
+      if (s3Key.isNotEmpty) 's3Key': s3Key,
+      if (item['storageProvider'] == null && nested['storageProvider'] != null)
+        'storageProvider': nested['storageProvider'],
+    };
+  }
+
+  static Map<String, dynamic> _normalizeLessonMedia(
+    Map<String, dynamic> lesson,
+  ) {
+    final normalized = Map<String, dynamic>.from(lesson);
+    final lessonStorageProvider = normalized['storageProvider'];
+
+    List<Map<String, dynamic>> normalizedList(dynamic source) =>
+        _asList(source)
+            .map(_normalizeMediaItem)
+            .map((item) => {
+                  ...item,
+                  if (item['storageProvider'] == null &&
+                      lessonStorageProvider != null)
+                    'storageProvider': lessonStorageProvider,
+                })
+            .where((item) =>
+              (item['url'] ?? '').toString().trim().isNotEmpty ||
+              (item['s3Key'] ?? '').toString().trim().isNotEmpty)
+            .toList();
+
+    final videoKeys = [
+      'videoParts',
+      'videos',
+      'videoList',
+      'subVideos',
+      'recordedVideos',
+      'videoFiles',
+    ];
+    for (final key in videoKeys) {
+      if (normalized[key] is List) {
+        normalized[key] = normalizedList(normalized[key]);
+      }
+    }
+    final documentKeys = [
+      'pdfNotes',
+      'pdfFiles',
+      'pdfAttachments',
+      'pdfs',
+      'notes',
+      'studyNotes',
+      'studyDocuments',
+      'studyMaterials',
+      'attachments',
+      'assignmentFiles',
+      'assignments',
+      'worksheets',
+      'taskWorksheets',
+      'tasks',
+      'materials',
+      'resources',
+      'files',
+      'resourceFiles',
+      'documents',
+    ];
+    for (final key in documentKeys) {
+      if (normalized[key] is List) {
+        normalized[key] = normalizedList(normalized[key]);
+      }
+    }
+
+    final contentItems = normalizedList(normalized['contentItems']);
+    if (contentItems.isNotEmpty) {
+      final videos = normalizedList(normalized['videoParts']);
+      final documents = normalizedList(normalized['studyMaterials']);
+      final attachments = normalizedList(normalized['attachments']);
+      for (final item in contentItems) {
+        final type = (item['mediaType'] ??
+          item['resourceType'] ??
+          item['resource_type'] ??
+          item['type'] ??
+                item['fileType'] ??
+                item['mimeType'] ??
+                '')
+            .toString()
+            .toLowerCase();
+        final url = (item['url'] ?? '').toString().toLowerCase();
+        if (type.contains('video') ||
+          type.contains('lecture') ||
+            url.endsWith('.mp4') ||
+            url.endsWith('.webm') ||
+            url.endsWith('.mov')) {
+          videos.add(item);
+        } else if (type.contains('pdf') ||
+            type.contains('document') ||
+            type.contains('study') ||
+            url.endsWith('.pdf')) {
+          documents.add(item);
+        } else {
+          attachments.add(item);
+        }
+      }
+      if (videos.isNotEmpty) normalized['videoParts'] = videos;
+      if (documents.isNotEmpty) normalized['studyMaterials'] = documents;
+      if (attachments.isNotEmpty) normalized['attachments'] = attachments;
+    }
+
+    for (final key in ['videoMedia', 'documentMedia']) {
+      final source = normalized[key];
+      if (source == null) continue;
+      final items = source is List ? normalizedList(source) : [_normalizeMediaItem(source)];
+      if (key == 'videoMedia' && normalized['videoParts'] == null) {
+        normalized['videoParts'] = items;
+      } else if (key == 'documentMedia' && normalized['studyMaterials'] == null) {
+        normalized['studyMaterials'] = items;
+      }
+    }
+
+    if (normalized['videoParts'] == null && normalized['video'] != null) {
+      final source = normalized['video'];
+      normalized['videoParts'] = source is List
+          ? normalizedList(source)
+          : [_normalizeMediaItem(source)];
+    }
+    if (normalized['pdfNotes'] == null && normalized['pdfs'] is List) {
+      normalized['pdfNotes'] = normalizedList(normalized['pdfs']);
+    }
+
+    final directMedia = normalized['mediaUrlOrPath'] ??
+        normalized['mediaUrl'] ??
+        normalized['videoUrl'] ??
+        normalized['fileUrl'] ??
+        normalized['pdfUrl'] ??
+        normalized['media'];
+    if (directMedia is Map) {
+      final item = _normalizeMediaItem(directMedia);
+      for (final key in ['mediaUrlOrPath', 'mediaUrl', 'videoUrl', 'fileUrl', 'pdfUrl']) {
+        if (normalized[key] == directMedia) normalized[key] = item['url'] ?? '';
+      }
+      if (item['s3Key'] != null) normalized['s3Key'] = item['s3Key'];
+      if (item['storageProvider'] != null) {
+        normalized['storageProvider'] = item['storageProvider'];
+      }
+      final mediaType = (normalized['mediaType'] ?? normalized['type'] ?? '')
+          .toString()
+          .toLowerCase();
+      if (mediaType.contains('video') || mediaType.contains('lecture')) {
+        normalized['videoParts'] ??= [item];
+      } else if (mediaType.contains('pdf') || mediaType.contains('document')) {
+        normalized['studyMaterials'] ??= [item];
+      }
+    } else if (normalized['s3Key'] != null &&
+        normalized['videoUrl'] == null &&
+        normalized['mediaUrlOrPath'] == null) {
+      final mediaType = (normalized['mediaType'] ?? normalized['type'] ?? '')
+          .toString()
+          .toLowerCase();
+      if (mediaType.contains('video') || mediaType.contains('lecture')) {
+        normalized['videoUrl'] = normalized['s3Key'];
+      } else if (mediaType.contains('pdf') || mediaType.contains('document')) {
+        normalized['pdfUrl'] = normalized['s3Key'];
+      }
+    }
+    return normalized;
+  }
 
   Future<List<CourseModel>> getActiveCourses({
     String? registeredCourseId,
@@ -231,7 +457,9 @@ class CourseService {
     for (final url in candidateUrls) {
       try {
         debugPrint('CourseService.getCourseById -> GET $url');
-        final response = await http.get(url, headers: headers).timeout(const Duration(seconds: 12));
+        final response = await _client
+          .get(url, headers: headers)
+          .timeout(const Duration(seconds: 12));
 
         debugPrint('[LEARNING API]');
         debugPrint('GET $url');
@@ -240,28 +468,37 @@ class CourseService {
         if (response.statusCode == 200 || response.statusCode == 201) {
           final decoded = json.decode(response.body);
           debugPrint('success: ${decoded is Map ? (decoded["success"] ?? true) : true}');
+          if (decoded is Map && decoded['success'] == false) {
+            throw Exception(
+              _responseMessage(response.body, 'Unable to load course curriculum.'),
+            );
+          }
 
-          Map<String, dynamic>? courseData;
+          Map<String, dynamic>? courseData = extractCoursePayload(decoded);
           Map<String, dynamic> progressMap = {};
 
           if (decoded is Map) {
-            if (decoded['data'] is Map) {
-              final dataMap = decoded['data'] as Map;
-              if (dataMap['course'] is Map) {
-                courseData = Map<String, dynamic>.from(dataMap['course']);
-              } else {
-                courseData = Map<String, dynamic>.from(dataMap);
-              }
-              if (dataMap['progress'] is Map) {
-                progressMap = Map<String, dynamic>.from(dataMap['progress']);
-              }
-            } else if (decoded['course'] is Map) {
-              courseData = Map<String, dynamic>.from(decoded['course']);
-            } else {
-              courseData = Map<String, dynamic>.from(decoded);
+            final dataMap = decoded['data'];
+            if (dataMap is Map && dataMap['progress'] is Map) {
+              progressMap = Map<String, dynamic>.from(dataMap['progress']);
             }
             if (decoded['progress'] is Map) {
               progressMap = Map<String, dynamic>.from(decoded['progress']);
+            }
+            if (courseData != null && courseData['curriculum'] is Map) {
+              final curriculum = Map<String, dynamic>.from(
+                courseData['curriculum'] as Map,
+              );
+              courseData = {...curriculum, ...courseData};
+            }
+            if (courseData != null && courseData['modules'] == null) {
+              courseData['modules'] = courseData['courseModules'];
+            }
+            if (courseData != null && courseData['modules'] == null) {
+              final curriculum = decoded['curriculum'];
+              if (curriculum is Map) {
+                courseData['modules'] = curriculum['modules'];
+              }
             }
           }
 
@@ -273,7 +510,7 @@ class CourseService {
             debugPrint('courseId: $courseIdVal');
             debugPrint('courseTitle: $courseTitleVal');
 
-            final rawModules = courseData['modules'] as List? ?? [];
+            final rawModules = _asList(courseData['modules']);
             final List<Map<String, dynamic>> normalizedModules = [];
 
             debugPrint('[MODULES]');
@@ -297,7 +534,7 @@ class CourseService {
               modMap['moduleTitle'] = modTitle;
               modMap['moduleName'] = modTitle;
 
-              final rawLessons = modMap['lessons'] as List? ?? [];
+              final rawLessons = _asList(modMap['lessons'] ?? modMap['courseLessons']);
               final List<Map<String, dynamic>> normalizedLessons = [];
 
               debugPrint('moduleId: $modId');
@@ -307,7 +544,9 @@ class CourseService {
               for (var j = 0; j < rawLessons.length; j++) {
                 final les = rawLessons[j];
                 if (les is! Map) continue;
-                final lesMap = Map<String, dynamic>.from(les);
+                final lesMap = _normalizeLessonMedia(
+                  Map<String, dynamic>.from(les),
+                );
 
                 final lesId = (lesMap['_id'] ?? lesMap['id'] ?? 'les_${i}_$j').toString();
                 final lesTitle = (lesMap['title'] ??
@@ -322,12 +561,16 @@ class CourseService {
                 lesMap['lessonTitle'] = lesTitle;
 
                 final videoUrlVal = (lesMap['videoUrl'] ?? '').toString();
-                final pdfNotes = lesMap['pdfNotes'] as List? ?? [];
 
                 debugPrint('lessonId: $lesId');
                 debugPrint('lessonTitle: $lesTitle');
                 debugPrint('videoUrl: $videoUrlVal');
-                debugPrint('pdfCount: ${pdfNotes.length}');
+                final videoItems = _asList(lesMap['videoParts'] ?? lesMap['videos']);
+                final pdfItems = _asList(
+                  lesMap['pdfNotes'] ?? lesMap['studyMaterials'],
+                );
+                debugPrint('videoCount: ${videoItems.length}');
+                debugPrint('pdfCount: ${pdfItems.length}');
 
                 // Attach progress from progressMap if available
                 if (progressMap.containsKey(lesId)) {
@@ -355,21 +598,34 @@ class CourseService {
             courseData['title'] = courseTitleVal.isNotEmpty ? courseTitleVal : (courseData['title'] ?? '');
             courseData['id'] = courseIdVal;
             courseData['isEnrolled'] = true;
+            debugPrint(
+              'curriculum summary: courseId=$courseIdVal, '
+              'modules=${normalizedModules.length}, '
+              'lessons=${normalizedModules.fold<int>(0, (count, module) => count + _asList(module["lessons"]).length)}',
+            );
 
             return CourseModel.fromJson(courseData);
           }
         } else if (response.statusCode == 404) {
           // Fall through to next candidate URL
           continue;
-        } else if (response.statusCode == 401 || response.statusCode == 403) {
-          throw Exception('Access denied: You are not authorized to access this course content.');
+        } else if (response.statusCode == 401) {
+          throw Exception('Authentication required. Please log in again.');
+        } else if (response.statusCode == 403) {
+          throw Exception('You do not have access to this course content.');
+        } else if (response.statusCode != 404) {
+          final message = _responseMessage(
+            response.body,
+            'Unable to load course curriculum (HTTP ${response.statusCode}).',
+          );
+          throw Exception(message);
         }
       } catch (e) {
         debugPrint('CourseService.getCourseById request error for $url: $e');
-        if (url == candidateUrls.last) rethrow;
+        rethrow;
       }
     }
-    return null;
+    throw Exception('Course curriculum was not found (HTTP 404).');
   }
 
   Future<Map<String, dynamic>?> getCourseProgress(String courseId) async {

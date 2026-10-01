@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:student_frontend/core/theme/app_colors.dart';
 import 'package:student_frontend/core/utils/download_helper.dart';
 import 'package:student_frontend/services/course_service.dart';
+import 'package:student_frontend/services/media_access_service.dart';
 import 'package:student_frontend/utils/document_viewer_utils.dart';
 import 'models/course_model.dart';
 import 'models/course_progress_model.dart';
@@ -42,6 +43,7 @@ class CourseDetailScreen extends StatefulWidget {
 
 class _CourseDetailScreenState extends State<CourseDetailScreen> {
   final CourseService _courseService = CourseService();
+  final MediaAccessService _mediaAccessService = MediaAccessService();
   late CourseModel _course;
   bool _isLoadingCourse = false;
   String? _courseLoadError;
@@ -719,11 +721,11 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                             ? course.duration
                             : 'Self-Paced',
                       ),
-                      // Modules Count
-                      _buildHeaderMetaChip(
-                        icon: Icons.folder_copy_rounded,
-                        label: '${course.moduleCount} Modules',
-                      ),
+                      if (!_isLoadingCourse && _courseLoadError == null)
+                        _buildHeaderMetaChip(
+                          icon: Icons.folder_copy_rounded,
+                          label: '${course.modules.length} Modules',
+                        ),
                       // Lifetime Access
                       _buildHeaderMetaChip(
                         icon: Icons.verified_user_rounded,
@@ -788,9 +790,29 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         final videoParts = lMap['videoParts'] ??
             lMap['videos'] ??
             lMap['subVideos'] ??
-            lMap['videoList'];
+            lMap['videoList'] ??
+            lMap['videoMedia'] ??
+            lMap['contentItems'];
         if (videoParts is List && videoParts.isNotEmpty) {
-          totalVideosCount += videoParts.length;
+          totalVideosCount += videoParts.where((item) {
+            if (item is! Map) return true;
+            final type = (item['mediaType'] ??
+                    item['resourceType'] ??
+                    item['resource_type'] ??
+                    item['type'] ??
+                    item['fileType'] ??
+                    '')
+                .toString()
+                .toLowerCase();
+            final key = (item['s3Key'] ?? item['key'] ?? '').toString();
+            final url = (item['url'] ?? item['videoUrl'] ?? '').toString();
+            return type.contains('video') ||
+                type.contains('lecture') ||
+                key.startsWith('videos/') ||
+                url.toLowerCase().endsWith('.mp4') ||
+                url.toLowerCase().endsWith('.webm') ||
+                url.toLowerCase().endsWith('.mov');
+          }).length;
         } else {
           final videoUrl = (lMap['videoUrl'] ?? lMap['mediaUrlOrPath'] ?? '')
               .toString()
@@ -811,13 +833,16 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         if (_isLoadingCourse)
           Container(
             margin: const EdgeInsets.only(bottom: 12),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: const LinearProgressIndicator(
-                backgroundColor: Color(0xFFE2E8F0),
-                valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
-                minHeight: 4,
-              ),
+            child: const Row(
+              children: [
+                SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                SizedBox(width: 10),
+                Text('Loading curriculum...'),
+              ],
             ),
           ),
 
@@ -978,40 +1003,44 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               const SizedBox(height: 14),
 
               // Statistics Row
-              Wrap(
-                spacing: 12,
-                runSpacing: 8,
-                children: [
-                  _buildStatTag(
-                    icon: Icons.layers_rounded,
-                    label:
-                        '${modules.isNotEmpty ? modules.length : course.moduleCount} Modules',
-                    color: AppColors.primary,
-                  ),
-                  _buildStatTag(
-                    icon: Icons.menu_book_rounded,
-                    label: '$totalLessonsCount Lessons',
-                    color: const Color(0xFF0D9488),
-                  ),
-                  _buildStatTag(
-                    icon: Icons.play_circle_outline_rounded,
-                    label: '$totalVideosCount Video Lectures',
-                    color: const Color(0xFF2563EB),
-                  ),
-                  _buildStatTag(
-                    icon: Icons.description_outlined,
-                    label: '$totalDocsCount Study Notes / PDFs',
-                    color: const Color(0xFFDC2626),
-                  ),
-                ],
-              ),
+              if (!_isLoadingCourse && _courseLoadError == null)
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: [
+                    _buildStatTag(
+                      icon: Icons.layers_rounded,
+                      label: '${modules.length} Modules',
+                      color: AppColors.primary,
+                    ),
+                    _buildStatTag(
+                      icon: Icons.menu_book_rounded,
+                      label: '$totalLessonsCount Lessons',
+                      color: const Color(0xFF0D9488),
+                    ),
+                    _buildStatTag(
+                      icon: Icons.play_circle_outline_rounded,
+                      label: '$totalVideosCount Video Lectures',
+                      color: const Color(0xFF2563EB),
+                    ),
+                    _buildStatTag(
+                      icon: Icons.description_outlined,
+                      label: '$totalDocsCount Study Notes / PDFs',
+                      color: const Color(0xFFDC2626),
+                    ),
+                  ],
+                ),
             ],
           ),
         ),
         const SizedBox(height: 18),
 
         // Modules List
-        if (modules.isNotEmpty) ...[
+        if (_isLoadingCourse) ...[
+          const SizedBox.shrink(),
+        ] else if (_courseLoadError != null) ...[
+          _buildErrorCard(_courseLoadError!),
+        ] else if (modules.isNotEmpty) ...[
           ...modules.asMap().entries.map((entry) {
             final modIndex = entry.key;
             final mod = entry.value;
@@ -1031,8 +1060,6 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               },
             );
           }),
-        ] else if (_courseLoadError != null) ...[
-          _buildErrorCard(_courseLoadError!),
         ] else ...[
           _buildEmptyCurriculumCard(),
         ],
@@ -1260,13 +1287,21 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   itemMap['secureUrl'] ??
                   itemMap['fileUrl'] ??
                   itemMap['pdfUrl'] ??
+              itemMap['mediaUrl'] ??
                   itemMap['path'] ??
+              itemMap['s3Key'] ??
                   '')
               .toString()
               .trim();
       final type = itemMap == null
           ? ''
-          : (itemMap['type'] ?? itemMap['fileType'] ?? '')
+              : (itemMap['mediaType'] ??
+                itemMap['resourceType'] ??
+                itemMap['resource_type'] ??
+                itemMap['type'] ??
+              itemMap['fileType'] ??
+              itemMap['mimeType'] ??
+              '')
               .toString()
               .toLowerCase();
       if (url.isEmpty || isVideo(type, url)) return;
@@ -1290,6 +1325,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       lesson['studyNotes'],
       lesson['studyDocuments'],
       lesson['studyMaterials'],
+      lesson['contentItems'],
+      lesson['documentMedia'],
       lesson['attachments'],
       lesson['assignmentFiles'],
       lesson['assignments'],
@@ -1554,12 +1591,14 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         for (var vp in key) {
           if (vp is Map) {
             final normalized = Map<String, dynamic>.from(vp);
+            final s3Key = (vp['s3Key'] ?? '').toString().trim();
             final url = (vp['url'] ??
                     vp['secure_url'] ??
                     vp['secureUrl'] ??
                     vp['videoUrl'] ??
                     vp['fileUrl'] ??
                     vp['path'] ??
+                    s3Key ??
                     '')
                 .toString()
                 .trim();
@@ -1573,6 +1612,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
 
             if (url.isNotEmpty && !videoParts.any((v) => v['url'] == url)) {
               normalized['url'] = url;
+              normalized['s3Key'] = s3Key;
+              normalized['storageProvider'] = vp['storageProvider'];
               normalized['title'] = title;
               normalized['subtitle'] = subtitle;
               videoParts.add(normalized);
@@ -1625,12 +1666,19 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     doc['secureUrl'] ??
                     doc['fileUrl'] ??
                     doc['pdfUrl'] ??
+                  doc['mediaUrl'] ??
                     doc['path'] ??
+                  doc['s3Key'] ??
                     '')
                 .toString()
                 .trim();
-            final docType =
-                (doc['type'] ?? doc['fileType'] ?? '').toString().toLowerCase();
+            final docType = (doc['mediaType'] ??
+                doc['type'] ??
+                doc['fileType'] ??
+                doc['mimeType'] ??
+                '')
+              .toString()
+              .toLowerCase();
             final docTitle = (doc['name'] ??
                     doc['title'] ??
                     'Study Notes ${pdfNotes.length + 1}')
@@ -1652,6 +1700,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   'title': docTitle,
                   'subtitle': 'HD Video Lecture',
                   'url': docUrl,
+                  's3Key': doc['s3Key'],
+                  'storageProvider': doc['storageProvider'],
                 });
               }
             } else if (docUrl.isNotEmpty &&
@@ -1724,12 +1774,19 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     att['secure_url'] ??
                     att['secureUrl'] ??
                     att['fileUrl'] ??
+                  att['mediaUrl'] ??
                     att['path'] ??
+                  att['s3Key'] ??
                     '')
                 .toString()
                 .trim();
-            final attType =
-                (att['type'] ?? att['fileType'] ?? '').toString().toLowerCase();
+            final attType = (att['mediaType'] ??
+                att['type'] ??
+                att['fileType'] ??
+                att['mimeType'] ??
+                '')
+              .toString()
+              .toLowerCase();
             final attTitle = (att['name'] ??
                     att['title'] ??
                     'Attachment ${attachments.length + 1}')
@@ -1752,6 +1809,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   'title': attTitle,
                   'subtitle': 'HD Video Lecture',
                   'url': attUrl,
+                  's3Key': att['s3Key'],
+                  'storageProvider': att['storageProvider'],
                 });
               }
             } else if (!_containsStudyMaterial(pdfNotes, att, attUrl) &&
@@ -1921,6 +1980,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   title: vpTitle,
                   subtitle: vpSubtitle,
                   videoUrl: vpUrl,
+                  s3Key: (vp['s3Key'] ?? '').toString(),
+                  storageProvider: vp['storageProvider']?.toString(),
                   isEnrolled: isEnrolled,
                   moduleId: moduleId,
                   lessonId: lessonId,
@@ -1967,6 +2028,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   title: pdfTitle,
                   subtitle: pdfSubtitle,
                   pdfUrl: pdfUrl,
+                  s3Key: (pdf['s3Key'] ?? '').toString(),
+                  storageProvider: pdf['storageProvider']?.toString(),
                   isEnrolled: isEnrolled,
                   moduleId: moduleId,
                   lessonId: lessonId,
@@ -2019,6 +2082,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   subtitle: attSubtitle,
                   fileUrl: attUrl,
                   fileType: attType,
+                  s3Key: (att['s3Key'] ?? '').toString(),
+                  storageProvider: att['storageProvider']?.toString(),
                   isEnrolled: isEnrolled,
                   moduleId: moduleId,
                   lessonId: lessonId,
@@ -2039,6 +2104,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     : 'HD Video Stream',
                 videoUrl:
                     mediaUrlOrPath.isNotEmpty ? mediaUrlOrPath : fileOrLink,
+                s3Key: (lesson['s3Key'] ?? '').toString(),
+                storageProvider: lesson['storageProvider']?.toString(),
                 isEnrolled: isEnrolled,
                 moduleId: moduleId,
                 lessonId: lessonId,
@@ -2097,6 +2164,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     required String title,
     required String subtitle,
     required String videoUrl,
+    String? s3Key,
+    String? storageProvider,
     required bool isEnrolled,
     required String moduleId,
     required String lessonId,
@@ -2217,7 +2286,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 _promptEnrollment('stream "$title"');
                 return;
               }
-              if (videoUrl.trim().isEmpty) {
+              if (videoUrl.trim().isEmpty && (s3Key ?? '').trim().isEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                     content: Text('Video link is currently being processed.'),
@@ -2226,8 +2295,38 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 );
                 return;
               }
-              final resolvedUrl = DocumentViewerUtils.resolveUrl(videoUrl);
+              final mediaReference = videoUrl.trim().isNotEmpty
+                  ? videoUrl
+                  : s3Key!.trim();
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Loading video...'),
+                  duration: Duration(seconds: 15),
+                ),
+              );
+              late final String resolvedUrl;
+              try {
+                resolvedUrl = await _mediaAccessService.resolveMediaUrl(
+                  mediaReference,
+                  s3Key: s3Key,
+                  storageProvider: storageProvider,
+                );
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                }
+              } catch (error) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Unable to load video: $error'),
+                      backgroundColor: Colors.redAccent,
+                    ),
+                  );
+                }
+                return;
+              }
 
+              if (!context.mounted) return;
               debugPrint('[VIDEO START] Playing "$title" (itemId: $itemId, lessonId: $lessonId)');
 
               double sessionWatchedSeconds = 0.0;
@@ -2238,6 +2337,11 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 context,
                 videoUrl: resolvedUrl,
                 title: title,
+                refreshVideoUrl: () => _mediaAccessService.resolveMediaUrl(
+                  mediaReference,
+                  s3Key: s3Key,
+                  storageProvider: storageProvider,
+                ),
                 onProgress: (pos, dur) {
                   final double delta = pos - lastReportedPos;
                   if (delta > 0 && delta < 60) {
@@ -2338,6 +2442,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     required String title,
     required String subtitle,
     required String pdfUrl,
+    String? s3Key,
+    String? storageProvider,
     required bool isEnrolled,
     required String moduleId,
     required String lessonId,
@@ -2398,7 +2504,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 _promptEnrollment('preview "$title"');
                 return;
               }
-              if (pdfUrl.trim().isEmpty) {
+              if (pdfUrl.trim().isEmpty && (s3Key ?? '').trim().isEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                     content: Text('Document preview is currently unavailable.'),
@@ -2407,7 +2513,25 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 );
                 return;
               }
-              final resolvedUrl = DocumentViewerUtils.resolveUrl(pdfUrl);
+              late final String resolvedUrl;
+              try {
+                resolvedUrl = await _mediaAccessService.resolveMediaUrl(
+                  pdfUrl,
+                  s3Key: s3Key,
+                  storageProvider: storageProvider,
+                );
+              } catch (error) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Unable to load document: $error'),
+                      backgroundColor: Colors.redAccent,
+                    ),
+                  );
+                }
+                return;
+              }
+              if (!context.mounted) return;
               _recordActivity(
                 type: 'preview',
                 title: 'Previewed Study Notes',
@@ -2468,6 +2592,49 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               ),
             ),
           ),
+          IconButton(
+            tooltip: 'Download PDF',
+            onPressed: () async {
+              if (!isEnrolled) {
+                _promptEnrollment('download "$title"');
+                return;
+              }
+              if (pdfUrl.trim().isEmpty && (s3Key ?? '').trim().isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Document is unavailable.')),
+                );
+                return;
+              }
+              try {
+                final resolvedUrl = await _mediaAccessService.resolveMediaUrl(
+                  pdfUrl,
+                  s3Key: s3Key,
+                  storageProvider: storageProvider,
+                );
+                if (!context.mounted) return;
+                await FileDownloadHelper.downloadFromUrl(
+                  context,
+                  resolvedUrl,
+                  fileName: title.toLowerCase().endsWith('.pdf')
+                      ? title
+                      : '$title.pdf',
+                );
+              } catch (error) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Unable to download document: $error'),
+                      backgroundColor: Colors.redAccent,
+                    ),
+                  );
+                }
+              }
+            },
+            icon: Icon(
+              Icons.download_rounded,
+              color: isEnrolled ? AppColors.primary : AppColors.textMuted,
+            ),
+          ),
         ],
       ),
     );
@@ -2479,6 +2646,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     required String subtitle,
     required String fileUrl,
     required String fileType,
+    String? s3Key,
+    String? storageProvider,
     required bool isEnrolled,
     required String moduleId,
     required String lessonId,
@@ -2540,7 +2709,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 _promptEnrollment('preview "$title"');
                 return;
               }
-              if (fileUrl.trim().isEmpty) {
+              if (fileUrl.trim().isEmpty && (s3Key ?? '').trim().isEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                     content: Text('Document preview is currently unavailable.'),
@@ -2549,7 +2718,25 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 );
                 return;
               }
-              final resolvedUrl = DocumentViewerUtils.resolveUrl(fileUrl);
+              late final String resolvedUrl;
+              try {
+                resolvedUrl = await _mediaAccessService.resolveMediaUrl(
+                  fileUrl,
+                  s3Key: s3Key,
+                  storageProvider: storageProvider,
+                );
+              } catch (error) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Unable to load material: $error'),
+                      backgroundColor: Colors.redAccent,
+                    ),
+                  );
+                }
+                return;
+              }
+              if (!context.mounted) return;
               _recordActivity(
                 type: 'preview',
                 title: itemType == 'assignment'
@@ -2610,6 +2797,47 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(8),
               ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Download material',
+            onPressed: () async {
+              if (!isEnrolled) {
+                _promptEnrollment('download "$title"');
+                return;
+              }
+              if (fileUrl.trim().isEmpty && (s3Key ?? '').trim().isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Material is unavailable.')),
+                );
+                return;
+              }
+              try {
+                final resolvedUrl = await _mediaAccessService.resolveMediaUrl(
+                  fileUrl,
+                  s3Key: s3Key,
+                  storageProvider: storageProvider,
+                );
+                if (!context.mounted) return;
+                await FileDownloadHelper.downloadFromUrl(
+                  context,
+                  resolvedUrl,
+                  fileName: title,
+                );
+              } catch (error) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Unable to download material: $error'),
+                      backgroundColor: Colors.redAccent,
+                    ),
+                  );
+                }
+              }
+            },
+            icon: Icon(
+              Icons.download_rounded,
+              color: isEnrolled ? AppColors.primary : AppColors.textMuted,
             ),
           ),
         ],
@@ -2820,7 +3048,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             ),
             const SizedBox(height: 12),
             Text(
-              'Curriculum modules are being updated',
+              'Curriculum is not available yet.',
               style: GoogleFonts.inter(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,

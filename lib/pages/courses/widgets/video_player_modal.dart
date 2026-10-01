@@ -8,12 +8,14 @@ import 'package:student_frontend/utils/document_viewer_utils.dart';
 class VideoPlayerModal extends StatefulWidget {
   final String videoUrl;
   final String title;
+  final Future<String> Function()? refreshVideoUrl;
   final void Function(double progressSeconds, double durationSeconds)? onProgress;
 
   const VideoPlayerModal({
     super.key,
     required this.videoUrl,
     required this.title,
+    this.refreshVideoUrl,
     this.onProgress,
   });
 
@@ -21,6 +23,7 @@ class VideoPlayerModal extends StatefulWidget {
     BuildContext context, {
     required String videoUrl,
     required String title,
+    Future<String> Function()? refreshVideoUrl,
     void Function(double progressSeconds, double durationSeconds)? onProgress,
   }) {
     final resolved = DocumentViewerUtils.resolveUrl(videoUrl);
@@ -30,6 +33,7 @@ class VideoPlayerModal extends StatefulWidget {
       builder: (context) => VideoPlayerModal(
         videoUrl: resolved,
         title: title,
+        refreshVideoUrl: refreshVideoUrl,
         onProgress: onProgress,
       ),
     );
@@ -45,6 +49,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
   bool _hasError = false;
   String _errorMessage = '';
   bool _showControls = true;
+  bool _isRetrying = false;
+  bool _didRetryRuntimeError = false;
 
   @override
   void initState() {
@@ -52,9 +58,16 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
     _initPlayer();
   }
 
-  Future<void> _initPlayer() async {
+  Future<void> _initPlayer({bool refresh = false}) async {
     try {
-      final resolved = DocumentViewerUtils.resolveUrl(widget.videoUrl);
+      if (refresh) {
+        _controller?.removeListener(_playerListener);
+        await _controller?.dispose();
+        _controller = null;
+      }
+      final resolved = refresh && widget.refreshVideoUrl != null
+          ? await widget.refreshVideoUrl!()
+          : DocumentViewerUtils.resolveUrl(widget.videoUrl);
       if (resolved.isEmpty) {
         throw Exception('Video link is missing or empty.');
       }
@@ -68,15 +81,29 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
       if (mounted) {
         setState(() {
           _isInitialized = true;
+          _isRetrying = false;
+          _hasError = false;
+          _errorMessage = '';
         });
         _controller!.play();
         _controller!.addListener(_playerListener);
       }
     } catch (e) {
       debugPrint("VideoPlayer error: $e");
+      await _controller?.dispose();
+      _controller = null;
+      if (!refresh && widget.refreshVideoUrl != null && mounted) {
+        setState(() {
+          _isRetrying = true;
+          _isInitialized = false;
+        });
+        await _initPlayer(refresh: true);
+        return;
+      }
       if (mounted) {
         setState(() {
           _hasError = true;
+          _isRetrying = false;
           _errorMessage = e.toString().replaceAll('Exception: ', '').trim();
         });
       }
@@ -87,6 +114,22 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
 
   void _playerListener() {
     if (mounted) {
+      if (_controller?.value.hasError == true && !_hasError) {
+        if (widget.refreshVideoUrl != null && !_didRetryRuntimeError) {
+          _didRetryRuntimeError = true;
+          setState(() {
+            _isRetrying = true;
+          });
+          _initPlayer(refresh: true);
+          return;
+        }
+        setState(() {
+          _hasError = true;
+          _errorMessage = _controller?.value.errorDescription ??
+              'Video access expired or the stream is unavailable.';
+        });
+        return;
+      }
       setState(() {});
       final pos = _controller?.value.position.inSeconds.toDouble() ?? 0.0;
       final dur = _controller?.value.duration.inSeconds.toDouble() ?? 0.0;
@@ -238,7 +281,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
         ),
         const SizedBox(height: 16),
         Text(
-          'Buffering video stream...',
+          _isRetrying ? 'Video access expired. Retrying...' : 'Loading video...',
           style: GoogleFonts.inter(
             color: Colors.white70,
             fontSize: 13,
@@ -285,6 +328,20 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
             runSpacing: 12,
             alignment: WrapAlignment.center,
             children: [
+                if (widget.refreshVideoUrl != null)
+                  ElevatedButton.icon(
+                    onPressed: () {
+                      setState(() {
+                        _hasError = false;
+                        _isInitialized = false;
+                        _isRetrying = true;
+                        _didRetryRuntimeError = false;
+                      });
+                      _initPlayer(refresh: true);
+                    },
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: const Text('Retry'),
+                  ),
               ElevatedButton.icon(
                 onPressed: () {
                   if (resolved.isNotEmpty) {
