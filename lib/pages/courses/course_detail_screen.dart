@@ -9,6 +9,7 @@ import 'package:student_frontend/utils/document_viewer_utils.dart';
 import 'models/course_model.dart';
 import 'models/course_progress_model.dart';
 import 'provider/course_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'widgets/course_enroll_dialog.dart';
 import 'widgets/video_player_modal.dart';
 
@@ -1247,20 +1248,39 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     return id.isNotEmpty ? 'id:$id' : 'url:$url';
   }
 
+  String _normalizeUrl(String url) {
+    return url.trim().toLowerCase();
+  }
+
   bool _containsStudyMaterial(
     List<Map<String, dynamic>> materials,
     Map? candidate,
     String url,
   ) {
-    final key = _studyMaterialKey(candidate, url);
-    return materials.any(
-      (material) =>
-          _studyMaterialKey(
-            material,
-            (material['url'] ?? '').toString().trim(),
-          ) ==
-          key,
-    );
+    final normalizedUrl = _normalizeUrl(url);
+    final id = candidate == null
+        ? ''
+        : (candidate['_id'] ??
+                candidate['id'] ??
+                candidate['documentId'] ??
+                candidate['materialId'] ??
+                candidate['attachmentId'] ??
+                candidate['fileId'] ??
+                '')
+            .toString()
+            .trim();
+    final s3Key = candidate == null ? '' : (candidate['s3Key'] ?? '').toString().trim();
+
+    for (final m in materials) {
+      final mId = (m['_id'] ?? m['id'] ?? m['documentId'] ?? m['materialId'] ?? m['attachmentId'] ?? m['fileId'] ?? '').toString().trim();
+      final mS3Key = (m['s3Key'] ?? '').toString().trim();
+      final mUrl = _normalizeUrl((m['url'] ?? '').toString());
+
+      if (id.isNotEmpty && mId.isNotEmpty && id == mId) return true;
+      if (s3Key.isNotEmpty && mS3Key.isNotEmpty && s3Key == mS3Key) return true;
+      if (normalizedUrl.isNotEmpty && mUrl.isNotEmpty && normalizedUrl == mUrl) return true;
+    }
+    return false;
   }
 
   /// Counts the same non-video study-material cards the lesson renderer shows.
@@ -1536,6 +1556,48 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     );
   }
 
+  // ─────────────────────────────────────────────────────────────────────────────
+  // URL Classification Helpers
+  // ─────────────────────────────────────────────────────────────────────────────
+
+  /// Returns true ONLY when [url] belongs to a recognised video-conferencing
+  /// platform.  S3, Cloudinary, Google Drive, and other media/storage URLs
+  /// return false even if stored in a "meetingUrl" field.
+  bool _isValidMeetingUrl(String url) {
+    if (url.isEmpty) return false;
+    final lower = url.toLowerCase();
+    // Must be an http(s) URL pointing to a known conferencing platform.
+    if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
+      return false;
+    }
+    const meetingDomains = [
+      'meet.google.com',
+      'zoom.us',
+      'teams.microsoft.com',
+      'meet.jit.si',
+      'whereby.com',
+      'webex.com',
+      'gotomeeting.com',
+      'bluejeans.com',
+      'skype.com',
+      'meet.google', // catches meet.google.com subpaths
+    ];
+    return meetingDomains.any((d) => lower.contains(d));
+  }
+
+  /// Returns true when [url] points to a video media file.
+  bool _isVideoUrl(String url) {
+    if (url.isEmpty) return false;
+    final lower = url.toLowerCase().split('?').first; // strip query params
+    const videoExtensions = ['.mp4', '.webm', '.mov', '.avi', '.mkv', '.m3u8'];
+    if (videoExtensions.any((ext) => lower.endsWith(ext))) return true;
+    // Cloudinary video URLs (contain /video/upload/)
+    if (lower.contains('/video/upload/')) return true;
+    // AWS/S3 video keys stored without extension \u2013 treat as video if the lesson
+    // type already determined it is a video; caller guards this independently.
+    return false;
+  }
+
   Widget _buildLessonItem({
     required BuildContext context,
     required int lessonIndex,
@@ -1563,7 +1625,10 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         .toString();
     final durationOrPages =
         (lesson['durationOrPages'] ?? lesson['duration'] ?? '').toString();
-    final meetingUrl = (lesson['meetingUrl'] ??
+    // Extract meeting URL — ONLY accept genuine video-conference URLs.
+    // Never treat an uploaded video file, S3 key, Cloudinary URL, or PDF URL
+    // as a meeting link even if it happens to sit in a meeting-url field.
+    final rawMeetingUrl = (lesson['meetingUrl'] ??
             lesson['liveLink'] ??
             lesson['meetingLink'] ??
             lesson['zoomLink'] ??
@@ -1572,6 +1637,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             '')
         .toString()
         .trim();
+    final meetingUrl =
+        _isValidMeetingUrl(rawMeetingUrl) ? rawMeetingUrl : '';
 
     final lessonId = (lesson['_id'] ?? lesson['id'] ?? '').toString();
 
@@ -1632,9 +1699,14 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       }
     }
 
-    // Direct lesson video URL property if not already added
+    // Direct lesson video URL property if not already added.
+    // Skip if this URL is the meeting link or if it looks like a non-video
+    // resource (PDF, image, document) being misused here.
     final directVideoUrl = (lesson['videoUrl'] ?? '').toString().trim();
     if (directVideoUrl.isNotEmpty &&
+        directVideoUrl != meetingUrl &&
+        !_isValidMeetingUrl(directVideoUrl) &&
+        _isVideoUrl(directVideoUrl) &&
         !videoParts.any((v) => v['url'] == directVideoUrl)) {
       videoParts.add({
         'title': lessonTitle,
@@ -1866,30 +1938,41 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       }
     }
 
-    // Fallback for single video or single document from mediaUrlOrPath / fileOrLink
+    // Fallback for single video from mediaUrlOrPath / fileOrLink.
+    // Only use if the URL actually looks like a video file (not a meeting or
+    // document link). This prevents S3/Cloudinary media URLs from showing as
+    // video tiles when they are not actual video files.
     if (videoParts.isEmpty &&
-        (isVideoType || isLiveType) &&
+        isVideoType &&
+        !isLiveType &&
         meetingUrl.isEmpty) {
       final fallbackUrl =
           mediaUrlOrPath.isNotEmpty ? mediaUrlOrPath : fileOrLink;
-      if (fallbackUrl.trim().isNotEmpty) {
+      final trimmed = fallbackUrl.trim();
+      if (trimmed.isNotEmpty &&
+          !_isValidMeetingUrl(trimmed) &&
+          _isVideoUrl(trimmed)) {
         videoParts.add({
           'title': lessonTitle,
           'subtitle':
               durationOrPages.isNotEmpty ? durationOrPages : 'HD Video Lecture',
-          'url': fallbackUrl.trim(),
+          'url': trimmed,
         });
       }
     }
 
+    // Fallback for single PDF/document from mediaUrlOrPath / fileOrLink.
+    // Only add when no other content exists and the URL is a real document.
     if (pdfNotes.isEmpty &&
         attachments.isEmpty &&
+        videoParts.isEmpty &&
         !isVideoType &&
         !isLiveType &&
         meetingUrl.isEmpty) {
       final fallbackUrl =
           mediaUrlOrPath.isNotEmpty ? mediaUrlOrPath : fileOrLink;
-      if (fallbackUrl.trim().isNotEmpty) {
+      final trimmed = fallbackUrl.trim();
+      if (trimmed.isNotEmpty && !_isValidMeetingUrl(trimmed)) {
         final fileName = fileOrLink.isNotEmpty
             ? fileOrLink
             : (mediaUrlOrPath.isNotEmpty
@@ -1901,7 +1984,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               : fileName,
           'subtitle':
               durationOrPages.isNotEmpty ? durationOrPages : 'PDF Document',
-          'url': fallbackUrl.trim(),
+          'url': trimmed,
         });
       }
     }
@@ -2093,9 +2176,15 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               }),
             ],
           ] else ...[
-            // Fallback action tile if lesson has no explicit subparts
+            // Fallback action tile if lesson has no explicit subparts.
+            // Only show if there is an actual content URL to display —
+            // never render an empty tile.
             const SizedBox(height: 10),
-            if (isVideoType || isLiveType)
+            if (isVideoType &&
+                !isLiveType &&
+                (mediaUrlOrPath.isNotEmpty || fileOrLink.isNotEmpty) &&
+                _isVideoUrl(
+                    mediaUrlOrPath.isNotEmpty ? mediaUrlOrPath : fileOrLink))
               _buildVideoPartActionTile(
                 context: context,
                 title: lessonTitle,
@@ -2111,7 +2200,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 lessonId: lessonId,
                 itemId: lessonId,
               )
-            else
+            else if (!isVideoType &&
+                !isLiveType &&
+                (mediaUrlOrPath.isNotEmpty || fileOrLink.isNotEmpty))
               _buildPdfActionTile(
                 context: context,
                 title: lessonTitle,
@@ -2592,49 +2683,6 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               ),
             ),
           ),
-          IconButton(
-            tooltip: 'Download PDF',
-            onPressed: () async {
-              if (!isEnrolled) {
-                _promptEnrollment('download "$title"');
-                return;
-              }
-              if (pdfUrl.trim().isEmpty && (s3Key ?? '').trim().isEmpty) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Document is unavailable.')),
-                );
-                return;
-              }
-              try {
-                final resolvedUrl = await _mediaAccessService.resolveMediaUrl(
-                  pdfUrl,
-                  s3Key: s3Key,
-                  storageProvider: storageProvider,
-                );
-                if (!context.mounted) return;
-                await FileDownloadHelper.downloadFromUrl(
-                  context,
-                  resolvedUrl,
-                  fileName: title.toLowerCase().endsWith('.pdf')
-                      ? title
-                      : '$title.pdf',
-                );
-              } catch (error) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Unable to download document: $error'),
-                      backgroundColor: Colors.redAccent,
-                    ),
-                  );
-                }
-              }
-            },
-            icon: Icon(
-              Icons.download_rounded,
-              color: isEnrolled ? AppColors.primary : AppColors.textMuted,
-            ),
-          ),
         ],
       ),
     );
@@ -2944,10 +2992,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 title: 'Joined Live Class',
                 subtitle: 'Live Interactive Session',
               );
-              FileDownloadHelper.previewDocument(
-                context,
-                cleanUrl,
-                title: 'Live Class Session',
+              launchUrl(
+                Uri.parse(cleanUrl),
+                mode: LaunchMode.externalApplication,
               );
             },
             icon: Icon(
