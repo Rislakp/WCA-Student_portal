@@ -4,10 +4,12 @@ import 'package:provider/provider.dart';
 import 'package:student_frontend/core/theme/app_colors.dart';
 import 'package:student_frontend/core/utils/download_helper.dart';
 import 'package:student_frontend/services/course_service.dart';
+import 'package:student_frontend/services/media_access_service.dart';
 import 'package:student_frontend/utils/document_viewer_utils.dart';
 import 'models/course_model.dart';
 import 'models/course_progress_model.dart';
 import 'provider/course_provider.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'widgets/course_enroll_dialog.dart';
 import 'widgets/video_player_modal.dart';
 
@@ -42,6 +44,7 @@ class CourseDetailScreen extends StatefulWidget {
 
 class _CourseDetailScreenState extends State<CourseDetailScreen> {
   final CourseService _courseService = CourseService();
+  final MediaAccessService _mediaAccessService = MediaAccessService();
   late CourseModel _course;
   bool _isLoadingCourse = false;
   String? _courseLoadError;
@@ -719,11 +722,11 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                             ? course.duration
                             : 'Self-Paced',
                       ),
-                      // Modules Count
-                      _buildHeaderMetaChip(
-                        icon: Icons.folder_copy_rounded,
-                        label: '${course.moduleCount} Modules',
-                      ),
+                      if (!_isLoadingCourse && _courseLoadError == null)
+                        _buildHeaderMetaChip(
+                          icon: Icons.folder_copy_rounded,
+                          label: '${course.modules.length} Modules',
+                        ),
                       // Lifetime Access
                       _buildHeaderMetaChip(
                         icon: Icons.verified_user_rounded,
@@ -788,9 +791,29 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         final videoParts = lMap['videoParts'] ??
             lMap['videos'] ??
             lMap['subVideos'] ??
-            lMap['videoList'];
+            lMap['videoList'] ??
+            lMap['videoMedia'] ??
+            lMap['contentItems'];
         if (videoParts is List && videoParts.isNotEmpty) {
-          totalVideosCount += videoParts.length;
+          totalVideosCount += videoParts.where((item) {
+            if (item is! Map) return true;
+            final type = (item['mediaType'] ??
+                    item['resourceType'] ??
+                    item['resource_type'] ??
+                    item['type'] ??
+                    item['fileType'] ??
+                    '')
+                .toString()
+                .toLowerCase();
+            final key = (item['s3Key'] ?? item['key'] ?? '').toString();
+            final url = (item['url'] ?? item['videoUrl'] ?? '').toString();
+            return type.contains('video') ||
+                type.contains('lecture') ||
+                key.startsWith('videos/') ||
+                url.toLowerCase().endsWith('.mp4') ||
+                url.toLowerCase().endsWith('.webm') ||
+                url.toLowerCase().endsWith('.mov');
+          }).length;
         } else {
           final videoUrl = (lMap['videoUrl'] ?? lMap['mediaUrlOrPath'] ?? '')
               .toString()
@@ -811,13 +834,16 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         if (_isLoadingCourse)
           Container(
             margin: const EdgeInsets.only(bottom: 12),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: const LinearProgressIndicator(
-                backgroundColor: Color(0xFFE2E8F0),
-                valueColor: AlwaysStoppedAnimation<Color>(AppColors.primary),
-                minHeight: 4,
-              ),
+            child: const Row(
+              children: [
+                SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                SizedBox(width: 10),
+                Text('Loading curriculum...'),
+              ],
             ),
           ),
 
@@ -978,40 +1004,44 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               const SizedBox(height: 14),
 
               // Statistics Row
-              Wrap(
-                spacing: 12,
-                runSpacing: 8,
-                children: [
-                  _buildStatTag(
-                    icon: Icons.layers_rounded,
-                    label:
-                        '${modules.isNotEmpty ? modules.length : course.moduleCount} Modules',
-                    color: AppColors.primary,
-                  ),
-                  _buildStatTag(
-                    icon: Icons.menu_book_rounded,
-                    label: '$totalLessonsCount Lessons',
-                    color: const Color(0xFF0D9488),
-                  ),
-                  _buildStatTag(
-                    icon: Icons.play_circle_outline_rounded,
-                    label: '$totalVideosCount Video Lectures',
-                    color: const Color(0xFF2563EB),
-                  ),
-                  _buildStatTag(
-                    icon: Icons.description_outlined,
-                    label: '$totalDocsCount Study Notes / PDFs',
-                    color: const Color(0xFFDC2626),
-                  ),
-                ],
-              ),
+              if (!_isLoadingCourse && _courseLoadError == null)
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  children: [
+                    _buildStatTag(
+                      icon: Icons.layers_rounded,
+                      label: '${modules.length} Modules',
+                      color: AppColors.primary,
+                    ),
+                    _buildStatTag(
+                      icon: Icons.menu_book_rounded,
+                      label: '$totalLessonsCount Lessons',
+                      color: const Color(0xFF0D9488),
+                    ),
+                    _buildStatTag(
+                      icon: Icons.play_circle_outline_rounded,
+                      label: '$totalVideosCount Video Lectures',
+                      color: const Color(0xFF2563EB),
+                    ),
+                    _buildStatTag(
+                      icon: Icons.description_outlined,
+                      label: '$totalDocsCount Study Notes / PDFs',
+                      color: const Color(0xFFDC2626),
+                    ),
+                  ],
+                ),
             ],
           ),
         ),
         const SizedBox(height: 18),
 
         // Modules List
-        if (modules.isNotEmpty) ...[
+        if (_isLoadingCourse) ...[
+          const SizedBox.shrink(),
+        ] else if (_courseLoadError != null) ...[
+          _buildErrorCard(_courseLoadError!),
+        ] else if (modules.isNotEmpty) ...[
           ...modules.asMap().entries.map((entry) {
             final modIndex = entry.key;
             final mod = entry.value;
@@ -1031,8 +1061,6 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               },
             );
           }),
-        ] else if (_courseLoadError != null) ...[
-          _buildErrorCard(_courseLoadError!),
         ] else ...[
           _buildEmptyCurriculumCard(),
         ],
@@ -1220,20 +1248,39 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     return id.isNotEmpty ? 'id:$id' : 'url:$url';
   }
 
+  String _normalizeUrl(String url) {
+    return url.trim().toLowerCase();
+  }
+
   bool _containsStudyMaterial(
     List<Map<String, dynamic>> materials,
     Map? candidate,
     String url,
   ) {
-    final key = _studyMaterialKey(candidate, url);
-    return materials.any(
-      (material) =>
-          _studyMaterialKey(
-            material,
-            (material['url'] ?? '').toString().trim(),
-          ) ==
-          key,
-    );
+    final normalizedUrl = _normalizeUrl(url);
+    final id = candidate == null
+        ? ''
+        : (candidate['_id'] ??
+                candidate['id'] ??
+                candidate['documentId'] ??
+                candidate['materialId'] ??
+                candidate['attachmentId'] ??
+                candidate['fileId'] ??
+                '')
+            .toString()
+            .trim();
+    final s3Key = candidate == null ? '' : (candidate['s3Key'] ?? '').toString().trim();
+
+    for (final m in materials) {
+      final mId = (m['_id'] ?? m['id'] ?? m['documentId'] ?? m['materialId'] ?? m['attachmentId'] ?? m['fileId'] ?? '').toString().trim();
+      final mS3Key = (m['s3Key'] ?? '').toString().trim();
+      final mUrl = _normalizeUrl((m['url'] ?? '').toString());
+
+      if (id.isNotEmpty && mId.isNotEmpty && id == mId) return true;
+      if (s3Key.isNotEmpty && mS3Key.isNotEmpty && s3Key == mS3Key) return true;
+      if (normalizedUrl.isNotEmpty && mUrl.isNotEmpty && normalizedUrl == mUrl) return true;
+    }
+    return false;
   }
 
   /// Counts the same non-video study-material cards the lesson renderer shows.
@@ -1260,13 +1307,21 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   itemMap['secureUrl'] ??
                   itemMap['fileUrl'] ??
                   itemMap['pdfUrl'] ??
+              itemMap['mediaUrl'] ??
                   itemMap['path'] ??
+              itemMap['s3Key'] ??
                   '')
               .toString()
               .trim();
       final type = itemMap == null
           ? ''
-          : (itemMap['type'] ?? itemMap['fileType'] ?? '')
+              : (itemMap['mediaType'] ??
+                itemMap['resourceType'] ??
+                itemMap['resource_type'] ??
+                itemMap['type'] ??
+              itemMap['fileType'] ??
+              itemMap['mimeType'] ??
+              '')
               .toString()
               .toLowerCase();
       if (url.isEmpty || isVideo(type, url)) return;
@@ -1290,6 +1345,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       lesson['studyNotes'],
       lesson['studyDocuments'],
       lesson['studyMaterials'],
+      lesson['contentItems'],
+      lesson['documentMedia'],
       lesson['attachments'],
       lesson['assignmentFiles'],
       lesson['assignments'],
@@ -1499,6 +1556,48 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     );
   }
 
+  // ─────────────────────────────────────────────────────────────────────────────
+  // URL Classification Helpers
+  // ─────────────────────────────────────────────────────────────────────────────
+
+  /// Returns true ONLY when [url] belongs to a recognised video-conferencing
+  /// platform.  S3, Cloudinary, Google Drive, and other media/storage URLs
+  /// return false even if stored in a "meetingUrl" field.
+  bool _isValidMeetingUrl(String url) {
+    if (url.isEmpty) return false;
+    final lower = url.toLowerCase();
+    // Must be an http(s) URL pointing to a known conferencing platform.
+    if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
+      return false;
+    }
+    const meetingDomains = [
+      'meet.google.com',
+      'zoom.us',
+      'teams.microsoft.com',
+      'meet.jit.si',
+      'whereby.com',
+      'webex.com',
+      'gotomeeting.com',
+      'bluejeans.com',
+      'skype.com',
+      'meet.google', // catches meet.google.com subpaths
+    ];
+    return meetingDomains.any((d) => lower.contains(d));
+  }
+
+  /// Returns true when [url] points to a video media file.
+  bool _isVideoUrl(String url) {
+    if (url.isEmpty) return false;
+    final lower = url.toLowerCase().split('?').first; // strip query params
+    const videoExtensions = ['.mp4', '.webm', '.mov', '.avi', '.mkv', '.m3u8'];
+    if (videoExtensions.any((ext) => lower.endsWith(ext))) return true;
+    // Cloudinary video URLs (contain /video/upload/)
+    if (lower.contains('/video/upload/')) return true;
+    // AWS/S3 video keys stored without extension \u2013 treat as video if the lesson
+    // type already determined it is a video; caller guards this independently.
+    return false;
+  }
+
   Widget _buildLessonItem({
     required BuildContext context,
     required int lessonIndex,
@@ -1526,7 +1625,10 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         .toString();
     final durationOrPages =
         (lesson['durationOrPages'] ?? lesson['duration'] ?? '').toString();
-    final meetingUrl = (lesson['meetingUrl'] ??
+    // Extract meeting URL — ONLY accept genuine video-conference URLs.
+    // Never treat an uploaded video file, S3 key, Cloudinary URL, or PDF URL
+    // as a meeting link even if it happens to sit in a meeting-url field.
+    final rawMeetingUrl = (lesson['meetingUrl'] ??
             lesson['liveLink'] ??
             lesson['meetingLink'] ??
             lesson['zoomLink'] ??
@@ -1535,6 +1637,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             '')
         .toString()
         .trim();
+    final meetingUrl =
+        _isValidMeetingUrl(rawMeetingUrl) ? rawMeetingUrl : '';
 
     final lessonId = (lesson['_id'] ?? lesson['id'] ?? '').toString();
 
@@ -1554,12 +1658,14 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         for (var vp in key) {
           if (vp is Map) {
             final normalized = Map<String, dynamic>.from(vp);
+            final s3Key = (vp['s3Key'] ?? '').toString().trim();
             final url = (vp['url'] ??
                     vp['secure_url'] ??
                     vp['secureUrl'] ??
                     vp['videoUrl'] ??
                     vp['fileUrl'] ??
                     vp['path'] ??
+                    s3Key ??
                     '')
                 .toString()
                 .trim();
@@ -1573,6 +1679,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
 
             if (url.isNotEmpty && !videoParts.any((v) => v['url'] == url)) {
               normalized['url'] = url;
+              normalized['s3Key'] = s3Key;
+              normalized['storageProvider'] = vp['storageProvider'];
               normalized['title'] = title;
               normalized['subtitle'] = subtitle;
               videoParts.add(normalized);
@@ -1591,9 +1699,14 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       }
     }
 
-    // Direct lesson video URL property if not already added
+    // Direct lesson video URL property if not already added.
+    // Skip if this URL is the meeting link or if it looks like a non-video
+    // resource (PDF, image, document) being misused here.
     final directVideoUrl = (lesson['videoUrl'] ?? '').toString().trim();
     if (directVideoUrl.isNotEmpty &&
+        directVideoUrl != meetingUrl &&
+        !_isValidMeetingUrl(directVideoUrl) &&
+        _isVideoUrl(directVideoUrl) &&
         !videoParts.any((v) => v['url'] == directVideoUrl)) {
       videoParts.add({
         'title': lessonTitle,
@@ -1625,12 +1738,19 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     doc['secureUrl'] ??
                     doc['fileUrl'] ??
                     doc['pdfUrl'] ??
+                  doc['mediaUrl'] ??
                     doc['path'] ??
+                  doc['s3Key'] ??
                     '')
                 .toString()
                 .trim();
-            final docType =
-                (doc['type'] ?? doc['fileType'] ?? '').toString().toLowerCase();
+            final docType = (doc['mediaType'] ??
+                doc['type'] ??
+                doc['fileType'] ??
+                doc['mimeType'] ??
+                '')
+              .toString()
+              .toLowerCase();
             final docTitle = (doc['name'] ??
                     doc['title'] ??
                     'Study Notes ${pdfNotes.length + 1}')
@@ -1652,6 +1772,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   'title': docTitle,
                   'subtitle': 'HD Video Lecture',
                   'url': docUrl,
+                  's3Key': doc['s3Key'],
+                  'storageProvider': doc['storageProvider'],
                 });
               }
             } else if (docUrl.isNotEmpty &&
@@ -1724,12 +1846,19 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     att['secure_url'] ??
                     att['secureUrl'] ??
                     att['fileUrl'] ??
+                  att['mediaUrl'] ??
                     att['path'] ??
+                  att['s3Key'] ??
                     '')
                 .toString()
                 .trim();
-            final attType =
-                (att['type'] ?? att['fileType'] ?? '').toString().toLowerCase();
+            final attType = (att['mediaType'] ??
+                att['type'] ??
+                att['fileType'] ??
+                att['mimeType'] ??
+                '')
+              .toString()
+              .toLowerCase();
             final attTitle = (att['name'] ??
                     att['title'] ??
                     'Attachment ${attachments.length + 1}')
@@ -1752,6 +1881,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   'title': attTitle,
                   'subtitle': 'HD Video Lecture',
                   'url': attUrl,
+                  's3Key': att['s3Key'],
+                  'storageProvider': att['storageProvider'],
                 });
               }
             } else if (!_containsStudyMaterial(pdfNotes, att, attUrl) &&
@@ -1807,30 +1938,41 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       }
     }
 
-    // Fallback for single video or single document from mediaUrlOrPath / fileOrLink
+    // Fallback for single video from mediaUrlOrPath / fileOrLink.
+    // Only use if the URL actually looks like a video file (not a meeting or
+    // document link). This prevents S3/Cloudinary media URLs from showing as
+    // video tiles when they are not actual video files.
     if (videoParts.isEmpty &&
-        (isVideoType || isLiveType) &&
+        isVideoType &&
+        !isLiveType &&
         meetingUrl.isEmpty) {
       final fallbackUrl =
           mediaUrlOrPath.isNotEmpty ? mediaUrlOrPath : fileOrLink;
-      if (fallbackUrl.trim().isNotEmpty) {
+      final trimmed = fallbackUrl.trim();
+      if (trimmed.isNotEmpty &&
+          !_isValidMeetingUrl(trimmed) &&
+          _isVideoUrl(trimmed)) {
         videoParts.add({
           'title': lessonTitle,
           'subtitle':
               durationOrPages.isNotEmpty ? durationOrPages : 'HD Video Lecture',
-          'url': fallbackUrl.trim(),
+          'url': trimmed,
         });
       }
     }
 
+    // Fallback for single PDF/document from mediaUrlOrPath / fileOrLink.
+    // Only add when no other content exists and the URL is a real document.
     if (pdfNotes.isEmpty &&
         attachments.isEmpty &&
+        videoParts.isEmpty &&
         !isVideoType &&
         !isLiveType &&
         meetingUrl.isEmpty) {
       final fallbackUrl =
           mediaUrlOrPath.isNotEmpty ? mediaUrlOrPath : fileOrLink;
-      if (fallbackUrl.trim().isNotEmpty) {
+      final trimmed = fallbackUrl.trim();
+      if (trimmed.isNotEmpty && !_isValidMeetingUrl(trimmed)) {
         final fileName = fileOrLink.isNotEmpty
             ? fileOrLink
             : (mediaUrlOrPath.isNotEmpty
@@ -1842,7 +1984,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               : fileName,
           'subtitle':
               durationOrPages.isNotEmpty ? durationOrPages : 'PDF Document',
-          'url': fallbackUrl.trim(),
+          'url': trimmed,
         });
       }
     }
@@ -1921,6 +2063,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   title: vpTitle,
                   subtitle: vpSubtitle,
                   videoUrl: vpUrl,
+                  s3Key: (vp['s3Key'] ?? '').toString(),
+                  storageProvider: vp['storageProvider']?.toString(),
                   isEnrolled: isEnrolled,
                   moduleId: moduleId,
                   lessonId: lessonId,
@@ -1967,6 +2111,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   title: pdfTitle,
                   subtitle: pdfSubtitle,
                   pdfUrl: pdfUrl,
+                  s3Key: (pdf['s3Key'] ?? '').toString(),
+                  storageProvider: pdf['storageProvider']?.toString(),
                   isEnrolled: isEnrolled,
                   moduleId: moduleId,
                   lessonId: lessonId,
@@ -2019,6 +2165,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   subtitle: attSubtitle,
                   fileUrl: attUrl,
                   fileType: attType,
+                  s3Key: (att['s3Key'] ?? '').toString(),
+                  storageProvider: att['storageProvider']?.toString(),
                   isEnrolled: isEnrolled,
                   moduleId: moduleId,
                   lessonId: lessonId,
@@ -2028,9 +2176,15 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               }),
             ],
           ] else ...[
-            // Fallback action tile if lesson has no explicit subparts
+            // Fallback action tile if lesson has no explicit subparts.
+            // Only show if there is an actual content URL to display —
+            // never render an empty tile.
             const SizedBox(height: 10),
-            if (isVideoType || isLiveType)
+            if (isVideoType &&
+                !isLiveType &&
+                (mediaUrlOrPath.isNotEmpty || fileOrLink.isNotEmpty) &&
+                _isVideoUrl(
+                    mediaUrlOrPath.isNotEmpty ? mediaUrlOrPath : fileOrLink))
               _buildVideoPartActionTile(
                 context: context,
                 title: lessonTitle,
@@ -2039,12 +2193,16 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     : 'HD Video Stream',
                 videoUrl:
                     mediaUrlOrPath.isNotEmpty ? mediaUrlOrPath : fileOrLink,
+                s3Key: (lesson['s3Key'] ?? '').toString(),
+                storageProvider: lesson['storageProvider']?.toString(),
                 isEnrolled: isEnrolled,
                 moduleId: moduleId,
                 lessonId: lessonId,
                 itemId: lessonId,
               )
-            else
+            else if (!isVideoType &&
+                !isLiveType &&
+                (mediaUrlOrPath.isNotEmpty || fileOrLink.isNotEmpty))
               _buildPdfActionTile(
                 context: context,
                 title: lessonTitle,
@@ -2097,6 +2255,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     required String title,
     required String subtitle,
     required String videoUrl,
+    String? s3Key,
+    String? storageProvider,
     required bool isEnrolled,
     required String moduleId,
     required String lessonId,
@@ -2217,7 +2377,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 _promptEnrollment('stream "$title"');
                 return;
               }
-              if (videoUrl.trim().isEmpty) {
+              if (videoUrl.trim().isEmpty && (s3Key ?? '').trim().isEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                     content: Text('Video link is currently being processed.'),
@@ -2226,8 +2386,38 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 );
                 return;
               }
-              final resolvedUrl = DocumentViewerUtils.resolveUrl(videoUrl);
+              final mediaReference = videoUrl.trim().isNotEmpty
+                  ? videoUrl
+                  : s3Key!.trim();
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Loading video...'),
+                  duration: Duration(seconds: 15),
+                ),
+              );
+              late final String resolvedUrl;
+              try {
+                resolvedUrl = await _mediaAccessService.resolveMediaUrl(
+                  mediaReference,
+                  s3Key: s3Key,
+                  storageProvider: storageProvider,
+                );
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                }
+              } catch (error) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Unable to load video: $error'),
+                      backgroundColor: Colors.redAccent,
+                    ),
+                  );
+                }
+                return;
+              }
 
+              if (!context.mounted) return;
               debugPrint('[VIDEO START] Playing "$title" (itemId: $itemId, lessonId: $lessonId)');
 
               double sessionWatchedSeconds = 0.0;
@@ -2238,6 +2428,11 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 context,
                 videoUrl: resolvedUrl,
                 title: title,
+                refreshVideoUrl: () => _mediaAccessService.resolveMediaUrl(
+                  mediaReference,
+                  s3Key: s3Key,
+                  storageProvider: storageProvider,
+                ),
                 onProgress: (pos, dur) {
                   final double delta = pos - lastReportedPos;
                   if (delta > 0 && delta < 60) {
@@ -2338,6 +2533,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     required String title,
     required String subtitle,
     required String pdfUrl,
+    String? s3Key,
+    String? storageProvider,
     required bool isEnrolled,
     required String moduleId,
     required String lessonId,
@@ -2398,7 +2595,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 _promptEnrollment('preview "$title"');
                 return;
               }
-              if (pdfUrl.trim().isEmpty) {
+              if (pdfUrl.trim().isEmpty && (s3Key ?? '').trim().isEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                     content: Text('Document preview is currently unavailable.'),
@@ -2407,7 +2604,25 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 );
                 return;
               }
-              final resolvedUrl = DocumentViewerUtils.resolveUrl(pdfUrl);
+              late final String resolvedUrl;
+              try {
+                resolvedUrl = await _mediaAccessService.resolveMediaUrl(
+                  pdfUrl,
+                  s3Key: s3Key,
+                  storageProvider: storageProvider,
+                );
+              } catch (error) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Unable to load document: $error'),
+                      backgroundColor: Colors.redAccent,
+                    ),
+                  );
+                }
+                return;
+              }
+              if (!context.mounted) return;
               _recordActivity(
                 type: 'preview',
                 title: 'Previewed Study Notes',
@@ -2479,6 +2694,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     required String subtitle,
     required String fileUrl,
     required String fileType,
+    String? s3Key,
+    String? storageProvider,
     required bool isEnrolled,
     required String moduleId,
     required String lessonId,
@@ -2540,7 +2757,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 _promptEnrollment('preview "$title"');
                 return;
               }
-              if (fileUrl.trim().isEmpty) {
+              if (fileUrl.trim().isEmpty && (s3Key ?? '').trim().isEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(
                     content: Text('Document preview is currently unavailable.'),
@@ -2549,7 +2766,25 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 );
                 return;
               }
-              final resolvedUrl = DocumentViewerUtils.resolveUrl(fileUrl);
+              late final String resolvedUrl;
+              try {
+                resolvedUrl = await _mediaAccessService.resolveMediaUrl(
+                  fileUrl,
+                  s3Key: s3Key,
+                  storageProvider: storageProvider,
+                );
+              } catch (error) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Unable to load material: $error'),
+                      backgroundColor: Colors.redAccent,
+                    ),
+                  );
+                }
+                return;
+              }
+              if (!context.mounted) return;
               _recordActivity(
                 type: 'preview',
                 title: itemType == 'assignment'
@@ -2610,6 +2845,47 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(8),
               ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Download material',
+            onPressed: () async {
+              if (!isEnrolled) {
+                _promptEnrollment('download "$title"');
+                return;
+              }
+              if (fileUrl.trim().isEmpty && (s3Key ?? '').trim().isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Material is unavailable.')),
+                );
+                return;
+              }
+              try {
+                final resolvedUrl = await _mediaAccessService.resolveMediaUrl(
+                  fileUrl,
+                  s3Key: s3Key,
+                  storageProvider: storageProvider,
+                );
+                if (!context.mounted) return;
+                await FileDownloadHelper.downloadFromUrl(
+                  context,
+                  resolvedUrl,
+                  fileName: title,
+                );
+              } catch (error) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text('Unable to download material: $error'),
+                      backgroundColor: Colors.redAccent,
+                    ),
+                  );
+                }
+              }
+            },
+            icon: Icon(
+              Icons.download_rounded,
+              color: isEnrolled ? AppColors.primary : AppColors.textMuted,
             ),
           ),
         ],
@@ -2716,10 +2992,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 title: 'Joined Live Class',
                 subtitle: 'Live Interactive Session',
               );
-              FileDownloadHelper.previewDocument(
-                context,
-                cleanUrl,
-                title: 'Live Class Session',
+              launchUrl(
+                Uri.parse(cleanUrl),
+                mode: LaunchMode.externalApplication,
               );
             },
             icon: Icon(
@@ -2820,7 +3095,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             ),
             const SizedBox(height: 12),
             Text(
-              'Curriculum modules are being updated',
+              'Curriculum is not available yet.',
               style: GoogleFonts.inter(
                 fontSize: 16,
                 fontWeight: FontWeight.w700,

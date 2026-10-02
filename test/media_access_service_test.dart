@@ -1,0 +1,141 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:student_frontend/models/auth_model.dart';
+import 'package:student_frontend/services/course_service.dart';
+import 'package:student_frontend/services/auth_service.dart';
+import 'package:student_frontend/services/media_access_service.dart';
+
+class _FakeAuthService extends AuthService {
+  @override
+  Future<String?> getToken() async => 'test-jwt';
+}
+
+class _CourseAuthService extends _FakeAuthService {
+  @override
+  Future<UserModel?> getCurrentUser() async => const UserModel(
+        id: 'student-1',
+        name: 'Student',
+        email: 'student@example.test',
+        role: 'student',
+        courseId: '6abe7e5be80fc5c83f81749b',
+      );
+}
+
+void main() {
+  const videoKey =
+      'videos/1790869459766-e523705a-Recording-2026-08-20-135459.mp4';
+  const signedUrl =
+      'https://whitecoat-media-prod.s3.us-east-1.amazonaws.com/$videoKey'
+      '?X-Amz-Signature=test-signature&X-Amz-Expires=900';
+
+  test('requests an uncached signed URL for an S3 key', () async {
+    late http.Request receivedRequest;
+    final service = MediaAccessService(
+      authService: _FakeAuthService(),
+      client: MockClient((request) async {
+        receivedRequest = request;
+        return http.Response(
+          '{"success":true,"url":"$signedUrl"}',
+          200,
+        );
+      }),
+    );
+
+    final result = await service.resolveVideoUrl(
+      videoKey,
+      storageProvider: 's3',
+    );
+
+    expect(result, signedUrl);
+    expect(receivedRequest.url.path, endsWith('/s3-upload/media/access-url'));
+    expect(receivedRequest.url.queryParameters['s3Key'], videoKey);
+    expect(receivedRequest.headers['Authorization'], 'Bearer test-jwt');
+  });
+
+  test('refreshes URLs supplied as raw private S3 URLs', () async {
+    var requestCount = 0;
+    final service = MediaAccessService(
+      authService: _FakeAuthService(),
+      client: MockClient((request) async {
+        requestCount++;
+        expect(request.url.queryParameters['s3Key'], videoKey);
+        return http.Response(
+          '{"success":true,"url":"$signedUrl"}',
+          200,
+        );
+      }),
+    );
+
+    final rawUrl =
+        'https://whitecoat-media-prod.s3.us-east-1.amazonaws.com/$videoKey';
+    expect(await service.resolveVideoUrl(rawUrl), signedUrl);
+    expect(requestCount, 1);
+  });
+
+  test('leaves Cloudinary and legacy backend URLs unchanged', () async {
+    final service = MediaAccessService(
+      client: MockClient((_) async => throw StateError('Unexpected request')),
+    );
+
+    expect(
+      await service.resolveVideoUrl('https://res.cloudinary.com/demo/video.mp4'),
+      'https://res.cloudinary.com/demo/video.mp4',
+    );
+    expect(
+      await service.resolveVideoUrl(
+        'https://homeopathybackend-1.onrender.com/uploads/video.mp4',
+      ),
+      'https://homeopathybackend-1.onrender.com/uploads/video.mp4',
+    );
+  });
+
+  test('does not fall back to a raw S3 URL when signing fails', () async {
+    final service = MediaAccessService(
+      authService: _FakeAuthService(),
+      client: MockClient((_) async => http.Response('forbidden', 403)),
+    );
+
+    await expectLater(
+      service.resolveVideoUrl(videoKey, storageProvider: 's3'),
+      throwsA(isA<Exception>()),
+    );
+  });
+
+  test('parses backend modules, lessons, and key-only video/PDF items', () async {
+    const mongoCourseId = '6abe7e5be80fc5c83f81749b';
+    final service = CourseService(
+      authService: _CourseAuthService(),
+      client: MockClient((request) async {
+        expect(
+          request.url.path,
+          endsWith('/api/student/courses/$mongoCourseId/learn'),
+        );
+        return http.Response(
+          '{"success":true,"data":{"course":{"_id":"$mongoCourseId","courseId":"CRS-000040","courseTitle":"Course","modules":[{"_id":"module-1","moduleName":"Module 1","lessons":[{"_id":"lesson-1","lessonTitle":"Lesson 1","videoParts":[{"storageProvider":"s3","s3Key":"videos/lesson.mp4","resourceType":"video","title":"lesson.mp4"}],"pdfNotes":[{"storageProvider":"s3","s3Key":"pdfs/notes.pdf","resourceType":"pdf","contentType":"application/pdf","title":"notes.pdf"}]}]}]},"progress":{}}}',
+          200,
+        );
+      }),
+    );
+
+    final course = await service.getCourseById(mongoCourseId);
+
+    expect(course, isNotNull);
+    expect(course!.id, mongoCourseId);
+    expect(course.moduleCount, 1);
+    final modules = course.modules;
+    expect(modules, hasLength(1));
+    final lessons = modules.single['lessons'] as List;
+    expect(lessons, hasLength(1));
+    final lesson = lessons.single as Map;
+    final videos = lesson['videoParts'] as List;
+    final pdfs = lesson['pdfNotes'] as List;
+    expect(videos, hasLength(1));
+    expect((videos.single as Map)['s3Key'], 'videos/lesson.mp4');
+    expect((videos.single as Map)['storageProvider'], 's3');
+    expect(pdfs, hasLength(1));
+    expect((pdfs.single as Map)['s3Key'], 'pdfs/notes.pdf');
+    expect((pdfs.single as Map)['storageProvider'], 's3');
+  });
+
+}

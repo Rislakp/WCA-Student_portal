@@ -62,7 +62,7 @@ class _StudentPortalLoginScreenState extends State<StudentPortalLoginScreen>
   Future<void> _handleLogin() async {
     if (!_formKey.currentState!.validate()) return;
     final String email = _emailController.text.trim();
-    final String password = _passwordController.text.trim();
+    final String password = _passwordController.text; // Do not trim password
     FocusScope.of(context).unfocus();
     setState(() {
       _isLoading = true;
@@ -271,18 +271,15 @@ class _StudentPortalLoginScreenState extends State<StudentPortalLoginScreen>
               ),
               const SizedBox(height: 32),
               CustomTextField(
-                label: 'Email Address',
+                label: 'Email / Username',
                 controller: _emailController,
-                hintText: 'Enter your email address',
+                hintText: 'Enter your email or username',
                 prefixIcon: Icons.email_outlined,
                 keyboardType: TextInputType.emailAddress,
                 isSmallScreen: isMobile,
                 validator: (v) {
                   if (v == null || v.trim().isEmpty) {
-                    return 'Please enter your email address';
-                  }
-                  if (!RegExp(r'^[^@]+@[^@]+\.[^@]+').hasMatch(v.trim())) {
-                    return 'Please enter a valid email address';
+                    return 'Please enter your email or username';
                   }
                   return null;
                 },
