@@ -174,9 +174,19 @@ class StudentExamService {
         normalizedType == 'course_test' || normalizedType == 'coursetest';
 
     Uri url = Uri.parse(ApiConstants.studentExams);
+    final Map<String, String> queryParams = {};
     if (testType != null && testType.trim().isNotEmpty) {
-      url = url.replace(queryParameters: {'testType': testType.trim()});
+      queryParams['testType'] = testType.trim();
     }
+    // OPTION A: Cache-busting query parameter dynamically generated for Course Test
+    // requests to prevent browsers/proxies from returning unusable 304 on fresh page loads.
+    if (isCourseTest) {
+      queryParams['_t'] = DateTime.now().millisecondsSinceEpoch.toString();
+    }
+    if (queryParams.isNotEmpty) {
+      url = url.replace(queryParameters: queryParams);
+    }
+
     debugPrint('StudentExamService.getAvailableExams → GET $url');
     debugPrint('  isGrandMock=$isGrandMock  isCourseTest=$isCourseTest');
 
@@ -189,12 +199,17 @@ class StudentExamService {
       'Content-Type': 'application/json',
       'Accept': 'application/json',
       'Authorization': 'Bearer $authToken',
+      if (isCourseTest) ...{
+        'Cache-Control': 'no-cache, no-store, must-revalidate',
+        'Pragma': 'no-cache',
+        'Expires': '0',
+      },
     };
 
     try {
       final response = await http.get(url, headers: headers);
       debugPrint('getAvailableExams status: ${response.statusCode}');
-      debugPrint('getAvailableExams body: ${response.body}');
+      debugPrint('getAvailableExams body length: ${response.body.length}');
 
       List<StudentExamModel> exams = [];
 
@@ -227,8 +242,9 @@ class StudentExamService {
         // Update cached data
         _cachedExamData[cacheKey] = exams;
       } else if (response.statusCode == 304) {
-        debugPrint('[getAvailableExams] HTTP 304 Not Modified — reading cached exam list');
-        if (_cachedExamData.containsKey(cacheKey)) {
+        debugPrint('[getAvailableExams] HTTP 304 Not Modified received');
+        if (_cachedExamData.containsKey(cacheKey) && _cachedExamData[cacheKey]!.isNotEmpty) {
+          debugPrint('[getAvailableExams] Using existing in-memory cached exams: ${_cachedExamData[cacheKey]!.length} items');
           exams = List<StudentExamModel>.from(_cachedExamData[cacheKey]!);
         } else if (response.body.isNotEmpty) {
           try {
@@ -242,6 +258,41 @@ class StudentExamService {
               _cachedExamData[cacheKey] = exams;
             }
           } catch (_) {}
+        }
+
+        // 304 + no in-memory cached data: DO NOT return [].
+        // Retry the request once with dynamic cache-busting to fetch fresh 200 data.
+        if (exams.isEmpty) {
+          debugPrint('[getAvailableExams] 304 received with empty cache — retrying with fresh cache-buster...');
+          try {
+            final retryUrl = url.replace(queryParameters: {
+              if (testType != null && testType.trim().isNotEmpty) 'testType': testType.trim(),
+              '_t': DateTime.now().millisecondsSinceEpoch.toString(),
+              '_retry': '1',
+            });
+            final retryHeaders = {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              'Authorization': 'Bearer $authToken',
+              'Cache-Control': 'no-cache, no-store, must-revalidate',
+              'Pragma': 'no-cache',
+            };
+            final retryResponse = await http.get(retryUrl, headers: retryHeaders);
+            debugPrint('[getAvailableExams] Retry response status: ${retryResponse.statusCode}');
+            if (retryResponse.statusCode == 200 && retryResponse.body.isNotEmpty) {
+              final decoded = json.decode(retryResponse.body);
+              if (decoded is Map && decoded['data'] is List) {
+                final List<dynamic> dataList = decoded['data'] as List<dynamic>;
+                exams = dataList
+                    .map((item) =>
+                        StudentExamModel.fromJson(item as Map<String, dynamic>))
+                    .toList();
+                _cachedExamData[cacheKey] = exams;
+              }
+            }
+          } catch (retryError) {
+            debugPrint('[getAvailableExams] Retry failed: $retryError');
+          }
         }
       } else {
         Map<String, dynamic> responseData = {};
@@ -341,30 +392,24 @@ class StudentExamService {
           return isExamMatchingStudentCourse(exam, currentUser);
         }).toList();
 
-        // Course Test Debug Logs per Step 10
+        // Course Test Debug Logs per Step 10 and prompt requirements
         debugPrint('[COURSE TEST DEBUG]');
+        debugPrint('requestUrl: $url');
+        debugPrint('statusCode: ${response.statusCode}');
+        debugPrint('responseBodyLength: ${response.body.length}');
+        debugPrint('responseCount: ${exams.length}');
         debugPrint('studentId: ${currentUser?.id ?? "(unknown)"}');
         debugPrint('studentCourseId: ${currentUser?.courseId ?? currentUser?.registeredCourseId ?? "(none)"}');
         debugPrint('studentCourseName: ${currentUser?.registeredCourseName ?? currentUser?.course ?? "(none)"}');
-        debugPrint('[COURSE TEST DEBUG]');
-        debugPrint('API:');
-        debugPrint('GET /exams?testType=course_test');
-        debugPrint('[COURSE TEST DEBUG]');
-        debugPrint('statusCode: ${response.statusCode}');
-        debugPrint('responseCount: ${exams.length}');
         for (final exam in exams) {
-          debugPrint('[COURSE TEST DEBUG]');
-          debugPrint('exam:');
           debugPrint('title: ${exam.title}');
-          debugPrint('examCourseId: ${exam.courseId}');
-          debugPrint('examCourseName: ${exam.courseName}');
+          debugPrint('courseId: ${exam.courseId}');
+          debugPrint('courseName: ${exam.courseName}');
           debugPrint('testType: ${exam.testType}');
           debugPrint('status: ${exam.status}');
           debugPrint('published: true');
         }
-        debugPrint('[COURSE TEST DEBUG]');
         debugPrint('filteredCount: ${filtered.length}');
-        debugPrint('[COURSE TEST DEBUG]');
         debugPrint('resultsStatus: $resultsStatusLog');
 
         return filtered;

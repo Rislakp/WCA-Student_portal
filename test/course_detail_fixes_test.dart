@@ -1,5 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:student_frontend/pages/courses/course_detail_screen.dart';
 
 void main() {
   // Since we modified _containsStudyMaterial which is a private method inside the State,

@@ -188,5 +188,47 @@ void main() {
       expect(examC.courseId, equals('66fa123'));
       expect(examC.courseName, equals('demo'));
     });
+
+    // 8. Result cross-check failure or 403 does not hide Course Tests
+    test('Case 8: Result failure/403 keeps Course Tests as Not Started without hiding them', () {
+      final user = UserModel(
+        id: 'student-1',
+        name: 'testing',
+        email: 'testing@example.com',
+        role: 'student',
+        course: 'demo',
+        courseId: '66fa1234567890abcdef1234',
+      );
+
+      final exam1 = StudentExamModel.fromJson({
+        '_id': 'exam-ct-1',
+        'title': 'testing course based',
+        'testType': 'course_test',
+        'course': 'demo',
+        'totalQuestions': 15,
+        'durationMinutes': 30,
+        'marksPerQuestion': 1.0,
+      });
+
+      final exam2 = StudentExamModel.fromJson({
+        '_id': 'exam-ct-2',
+        'title': 'question demo',
+        'testType': 'course_test',
+        'course': 'demo',
+        'totalQuestions': 15,
+        'durationMinutes': 30,
+        'marksPerQuestion': 1.0,
+      });
+
+      // Simulating empty resultMap (e.g. from 403 results endpoint)
+      final List<StudentExamModel> exams = [exam1, exam2];
+      final filtered = exams.where((e) => StudentExamService.isExamMatchingStudentCourse(e, user)).toList();
+
+      expect(filtered.length, equals(2));
+      expect(filtered[0].title, equals('testing course based'));
+      expect(filtered[0].displayAttemptStatus, equals('Not Started'));
+      expect(filtered[1].title, equals('question demo'));
+      expect(filtered[1].displayAttemptStatus, equals('Not Started'));
+    });
   });
 }
