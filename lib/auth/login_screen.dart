@@ -129,7 +129,7 @@ class _LoginModalCardState extends State<LoginModalCard> {
     }
 
     final String email = _emailController.text.trim();
-    final String password = _passwordController.text.trim();
+    final String password = _passwordController.text; // Do not trim password
 
     if (email.isEmpty || password.isEmpty) {
       _showSnackBar(
@@ -610,9 +610,9 @@ class _LoginModalCardState extends State<LoginModalCard> {
       children: [
         // 1. Email ID Field
         CustomTextField(
-          label: 'Email ID',
+          label: 'Email / Username',
           controller: _emailController,
-          hintText: 'Enter your email',
+          hintText: 'Enter your email or username',
           prefixIcon: Icons.mail_outline,
           keyboardType: TextInputType.emailAddress,
           isSmallScreen: isSmallScreen,
@@ -622,13 +622,7 @@ class _LoginModalCardState extends State<LoginModalCard> {
           focusedBorderColor: const Color(0xFF711322),
           validator: (value) {
             if (value == null || value.trim().isEmpty) {
-              return 'Please enter your email';
-            }
-            final emailRegex = RegExp(
-              r'^[\w\.-]+@([\w-]+\.)+[\w-]{2,4}$',
-            );
-            if (!emailRegex.hasMatch(value.trim())) {
-              return 'Please enter a valid email address';
+              return 'Please enter your email or username';
             }
             return null;
           },
