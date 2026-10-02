@@ -2702,6 +2702,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     required String itemId,
     String itemType = 'attachment',
   }) {
+    final bool isMobile = MediaQuery.of(context).size.width < 700;
+
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -2847,47 +2849,48 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               ),
             ),
           ),
-          IconButton(
-            tooltip: 'Download material',
-            onPressed: () async {
-              if (!isEnrolled) {
-                _promptEnrollment('download "$title"');
-                return;
-              }
-              if (fileUrl.trim().isEmpty && (s3Key ?? '').trim().isEmpty) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Material is unavailable.')),
-                );
-                return;
-              }
-              try {
-                final resolvedUrl = await _mediaAccessService.resolveMediaUrl(
-                  fileUrl,
-                  s3Key: s3Key,
-                  storageProvider: storageProvider,
-                );
-                if (!context.mounted) return;
-                await FileDownloadHelper.downloadFromUrl(
-                  context,
-                  resolvedUrl,
-                  fileName: title,
-                );
-              } catch (error) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Unable to download material: $error'),
-                      backgroundColor: Colors.redAccent,
-                    ),
-                  );
+          if (!isMobile)
+            IconButton(
+              tooltip: 'Download material',
+              onPressed: () async {
+                if (!isEnrolled) {
+                  _promptEnrollment('download "$title"');
+                  return;
                 }
-              }
-            },
-            icon: Icon(
-              Icons.download_rounded,
-              color: isEnrolled ? AppColors.primary : AppColors.textMuted,
+                if (fileUrl.trim().isEmpty && (s3Key ?? '').trim().isEmpty) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text('Material is unavailable.')),
+                  );
+                  return;
+                }
+                try {
+                  final resolvedUrl = await _mediaAccessService.resolveMediaUrl(
+                    fileUrl,
+                    s3Key: s3Key,
+                    storageProvider: storageProvider,
+                  );
+                  if (!context.mounted) return;
+                  await FileDownloadHelper.downloadFromUrl(
+                    context,
+                    resolvedUrl,
+                    fileName: title,
+                  );
+                } catch (error) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Unable to download material: $error'),
+                        backgroundColor: Colors.redAccent,
+                      ),
+                    );
+                  }
+                }
+              },
+              icon: Icon(
+                Icons.download_rounded,
+                color: isEnrolled ? AppColors.primary : AppColors.textMuted,
+              ),
             ),
-          ),
         ],
       ),
     );
