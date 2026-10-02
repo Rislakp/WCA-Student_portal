@@ -90,6 +90,9 @@ class StudentResultService {
 
     try {
       final response = await http.get(url, headers: headers);
+      debugPrint('[STUDENT RESULTS DEBUG] URL: $url');
+      debugPrint('[STUDENT RESULTS DEBUG] Status: ${response.statusCode}');
+      debugPrint('[STUDENT RESULTS DEBUG] Body: ${response.body}');
 
       Map<String, dynamic> responseData = {};
       if (response.body.isNotEmpty) {
