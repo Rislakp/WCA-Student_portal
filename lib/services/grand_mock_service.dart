@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:student_frontend/core/constants/api_constants.dart';
 import 'package:student_frontend/models/student_exam_model.dart';
 import 'package:student_frontend/models/student_result_model.dart';
+import 'package:student_frontend/services/auth_service.dart';
 import 'package:student_frontend/services/student_result_service.dart';
 
 /// Service dedicated to fetching and managing Grand Mock tests.
@@ -96,8 +97,18 @@ class GrandMockService {
           return exam;
         }).toList();
 
-        debugPrint('Fetched ${enrichedExams.length} grand mock tests from global endpoint.');
-        return enrichedExams;
+        // Academic student: Exclude Unani exams from Academic Grand Mock list
+        final currentUser = await AuthService().fetchUserProfile() ??
+            await AuthService().getCurrentUser();
+        final bool isUnani = currentUser?.isUnaniStudent ?? false;
+
+        List<StudentExamModel> filteredExams = enrichedExams;
+        if (!isUnani) {
+          filteredExams = filteredExams.where((exam) => !exam.isUnaniExam).toList();
+        }
+
+        debugPrint('Fetched ${filteredExams.length} grand mock tests from global endpoint.');
+        return filteredExams;
       }
 
       if (response.statusCode == 401 || response.statusCode == 403) {

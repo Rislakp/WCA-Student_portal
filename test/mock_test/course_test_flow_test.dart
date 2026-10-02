@@ -230,5 +230,114 @@ void main() {
       expect(filtered[1].title, equals('question demo'));
       expect(filtered[1].displayAttemptStatus, equals('Not Started'));
     });
+
+    // 9. Unani Exam Identification across metadata fields
+    test('Case 9: StudentExamModel.isUnaniExam detects Unani exams via category, stream, type, slug, isUnani flag, or course/title', () {
+      final unaniByCategory = StudentExamModel.fromJson({
+        '_id': 'unani-1',
+        'title': 'National Mock Series',
+        'category': 'unani',
+        'testType': 'grand_mock',
+      });
+      expect(unaniByCategory.isUnaniExam, isTrue);
+
+      final unaniByStream = StudentExamModel.fromJson({
+        '_id': 'unani-2',
+        'title': 'Grand Exam Drill',
+        'stream': 'Unani',
+        'testType': 'grand_mock',
+      });
+      expect(unaniByStream.isUnaniExam, isTrue);
+
+      final unaniByExamType = StudentExamModel.fromJson({
+        '_id': 'unani-3',
+        'title': 'State Mock',
+        'examType': 'unani_grand_mock',
+        'testType': 'grand_mock',
+      });
+      expect(unaniByExamType.isUnaniExam, isTrue);
+
+      final unaniByFlag = StudentExamModel.fromJson({
+        '_id': 'unani-4',
+        'title': 'Entrance Simulation',
+        'isUnani': true,
+        'testType': 'grand_mock',
+      });
+      expect(unaniByFlag.isUnaniExam, isTrue);
+
+      final unaniByTitle = StudentExamModel.fromJson({
+        '_id': 'unani-5',
+        'title': 'Unani Grand Mock Test 1',
+        'testType': 'grand_mock',
+      });
+      expect(unaniByTitle.isUnaniExam, isTrue);
+
+      final academicExam = StudentExamModel.fromJson({
+        '_id': 'acad-1',
+        'title': 'AIAPGET 2026 Retry',
+        'category': 'academic',
+        'testType': 'grand_mock',
+      });
+      expect(academicExam.isUnaniExam, isFalse);
+    });
+
+    // 10. Academic Student Grand Mock Filtering (Unani Excluded)
+    test('Case 10: Academic / demo student receives only Academic Grand Mocks (Unani Grand Mock excluded)', () {
+      final academicUser = UserModel(
+        id: 'student-testing',
+        name: 'testing',
+        email: 'testing@example.com',
+        role: 'student',
+        course: 'demo',
+        courseId: '66fa1234567890abcdef1234',
+      );
+      expect(academicUser.isUnaniStudent, isFalse);
+
+      final grandMocksFromBackend = [
+        StudentExamModel.fromJson({
+          '_id': 'gm-unani-01',
+          'title': 'Unani Grand Mock 2026',
+          'category': 'unani',
+          'testType': 'grand_mock',
+        }),
+        StudentExamModel.fromJson({
+          '_id': 'gm-acad-01',
+          'title': 'AIAPGET 2026 Retry',
+          'category': 'academic',
+          'testType': 'grand_mock',
+        }),
+      ];
+
+      // Filtering rule for Academic student
+      final academicGrandMocks = grandMocksFromBackend.where((e) {
+        if (!academicUser.isUnaniStudent && e.isUnaniExam) return false;
+        return true;
+      }).toList();
+
+      expect(academicGrandMocks.length, equals(1));
+      expect(academicGrandMocks.first.id, equals('gm-acad-01'));
+      expect(academicGrandMocks.first.title, equals('AIAPGET 2026 Retry'));
+    });
+
+    // 11. Unani Student Identification
+    test('Case 11: UserModel.isUnaniStudent correctly differentiates Unani vs Academic students', () {
+      final unaniStudent = UserModel(
+        id: 'student-unani',
+        name: 'unani student',
+        email: 'unani@example.com',
+        role: 'student',
+        course: 'Unani Medicine',
+      );
+      expect(unaniStudent.isUnaniStudent, isTrue);
+
+      final demoStudent = UserModel(
+        id: 'student-demo',
+        name: 'testing',
+        email: 'demo@example.com',
+        role: 'student',
+        course: 'demo',
+      );
+      expect(demoStudent.isUnaniStudent, isFalse);
+    });
   });
 }

@@ -12,6 +12,11 @@ class StudentExamModel {
   final DateTime? lastAttemptedAt;
   final String? resultId;
   final String? testType;
+  final String? examType;
+  final String? category;
+  final String? stream;
+  final String? slug;
+  final bool isUnani;
   final String? courseId;
   final String? courseName;
   final String? moduleId;
@@ -32,6 +37,11 @@ class StudentExamModel {
     this.lastAttemptedAt,
     this.resultId,
     this.testType,
+    this.examType,
+    this.category,
+    this.stream,
+    this.slug,
+    this.isUnani = false,
     this.courseId,
     this.courseName,
     this.moduleId,
@@ -81,6 +91,36 @@ class StudentExamModel {
 
   /// User-friendly display label for the test type.
   String get displayTestType => isCourseTest ? 'Course Test' : 'Grand Mock';
+
+  /// Differentiates whether this exam is a Unani-specific exam based on
+  /// backend metadata fields: [isUnani], [category], [examType], [stream],
+  /// [slug], [courseName], [courseId], or [title].
+  bool get isUnaniExam {
+    if (isUnani) return true;
+
+    final cat = (category ?? '').toLowerCase().trim();
+    if (cat == 'unani' || cat.contains('unani')) return true;
+
+    final str = (stream ?? '').toLowerCase().trim();
+    if (str == 'unani' || str.contains('unani')) return true;
+
+    final ext = (examType ?? '').toLowerCase().trim();
+    if (ext.contains('unani')) return true;
+
+    final slg = (slug ?? '').toLowerCase().trim();
+    if (slg.contains('unani')) return true;
+
+    final cName = (courseName ?? '').toLowerCase().trim();
+    if (cName.contains('unani')) return true;
+
+    final cId = (courseId ?? '').toLowerCase().trim();
+    if (cId.contains('unani')) return true;
+
+    final ttl = title.toLowerCase().trim();
+    if (ttl.contains('unani')) return true;
+
+    return false;
+  }
 
   /// Factory constructor to parse a [StudentExamModel] from JSON map.
   factory StudentExamModel.fromJson(Map<String, dynamic> json) {
@@ -132,6 +172,11 @@ class StudentExamModel {
     final bool submittedFlag = json['submitted'] == true ||
         json['isSubmitted'] == true ||
         json['is_submitted'] == true;
+
+    final bool isUnaniFlag = json['isUnani'] == true ||
+        json['is_unani'] == true ||
+        json['isUnaniExam'] == true ||
+        json['is_unani_exam'] == true;
 
     // 2. Nested attempt / result objects
     final dynamic rawAttempt = json['attempt'] ??
@@ -250,6 +295,11 @@ class StudentExamModel {
       lastAttemptedAt: parsedLastAttemptedAt,
       resultId: parsedResultId,
       testType: _asNullableString(json['testType'] ?? json['type']),
+      examType: _asNullableString(json['examType'] ?? json['exam_type']),
+      category: _asNullableString(json['category'] ?? json['examCategory'] ?? json['exam_category']),
+      stream: _asNullableString(json['stream'] ?? json['department'] ?? json['streamName']),
+      slug: _asNullableString(json['slug']),
+      isUnani: isUnaniFlag,
       courseId: parsedCourseId?.toString(),
       courseName: parsedCourseName?.toString(),
       moduleId: (json['moduleId'] ?? json['module_id'])?.toString(),
@@ -277,6 +327,11 @@ class StudentExamModel {
     DateTime? lastAttemptedAt,
     String? resultId,
     String? testType,
+    String? examType,
+    String? category,
+    String? stream,
+    String? slug,
+    bool? isUnani,
     String? courseId,
     String? courseName,
     String? moduleId,
@@ -297,6 +352,11 @@ class StudentExamModel {
       lastAttemptedAt: lastAttemptedAt ?? this.lastAttemptedAt,
       resultId: resultId ?? this.resultId,
       testType: testType ?? this.testType,
+      examType: examType ?? this.examType,
+      category: category ?? this.category,
+      stream: stream ?? this.stream,
+      slug: slug ?? this.slug,
+      isUnani: isUnani ?? this.isUnani,
       courseId: courseId ?? this.courseId,
       courseName: courseName ?? this.courseName,
       moduleId: moduleId ?? this.moduleId,
@@ -346,6 +406,11 @@ class StudentExamModel {
       'previousScore': previousScore,
       'totalMarks': totalMarks,
       if (testType != null) 'testType': testType,
+      if (examType != null) 'examType': examType,
+      if (category != null) 'category': category,
+      if (stream != null) 'stream': stream,
+      if (slug != null) 'slug': slug,
+      if (isUnani) 'isUnani': isUnani,
       if (courseId != null) 'courseId': courseId,
       if (courseName != null) 'courseName': courseName,
       if (moduleId != null) 'moduleId': moduleId,
@@ -360,6 +425,6 @@ class StudentExamModel {
 
   @override
   String toString() {
-    return 'StudentExamModel(id: $id, title: $title, testType: $testType, status: $status, previousScore: $previousScore, totalMarks: $totalMarks, negativeMark: $negativeMark)';
+    return 'StudentExamModel(id: $id, title: $title, testType: $testType, examType: $examType, category: $category, stream: $stream, isUnani: $isUnani, status: $status, previousScore: $previousScore, totalMarks: $totalMarks, negativeMark: $negativeMark)';
   }
 }

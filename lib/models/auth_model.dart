@@ -104,6 +104,22 @@ class UserModel {
     return name?.trim().isNotEmpty == true ? name!.trim() : null;
   }
 
+  /// Helper to determine if the student is registered/enrolled in a Unani course or stream
+  bool get isUnaniStudent {
+    final cName = (registeredCourseName ?? course ?? enrolledCourse ?? '').toLowerCase().trim();
+    if (cName.contains('unani')) return true;
+
+    final cId = (registeredCourseId ?? courseId ?? courseRef ?? '').toLowerCase().trim();
+    if (cId.contains('unani')) return true;
+
+    for (final sub in subscriptions) {
+      final s = sub.toString().toLowerCase();
+      if (s.contains('unani')) return true;
+    }
+
+    return false;
+  }
+
   factory UserModel.fromJson(Map<String, dynamic> json) {
     Map<String, dynamic> targetJson;
     if (json['user'] is Map) {

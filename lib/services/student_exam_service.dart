@@ -357,19 +357,29 @@ class StudentExamService {
       }
 
       // -----------------------------------------------------------------------
-      // GRAND MOCK PATH — no courseId filter
-      // Grand Mock Tests are global curriculum-wide tests accessible to all
-      // students. They do NOT have a courseId and must never be filtered by one.
+      // GRAND MOCK PATH — Academic Grand Mock Tests ONLY
+      // Grand Mock Tests in the Academic student portal are global for academic
+      // curricula. Unani exams must NEVER be merged into the Academic exam list.
       // -----------------------------------------------------------------------
       if (isGrandMock) {
-        debugPrint('[getAvailableExams] Grand Mock path — skipping courseId filter.');
+        debugPrint('[getAvailableExams] Grand Mock path — filtering for Academic Grand Mocks.');
+        final currentUser = await AuthService().fetchUserProfile() ??
+            await AuthService().getCurrentUser();
+        final bool isUnani = currentUser?.isUnaniStudent ?? false;
+
+        List<StudentExamModel> filteredGrandMocks = enrichedExams;
+        if (!isUnani) {
+          // Academic student: Exclude all Unani exams
+          filteredGrandMocks = filteredGrandMocks.where((exam) => !exam.isUnaniExam).toList();
+        }
+
         if (testType != null && testType.trim().isNotEmpty) {
-          return enrichedExams.where((exam) {
+          return filteredGrandMocks.where((exam) {
             final t = (exam.testType ?? '').trim().toLowerCase();
             return t == normalizedType || t.isEmpty;
           }).toList();
         }
-        return enrichedExams;
+        return filteredGrandMocks;
       }
 
       // -----------------------------------------------------------------------
@@ -417,13 +427,65 @@ class StudentExamService {
 
       // -----------------------------------------------------------------------
       // NO testType specified — mixed/dashboard call:
-      // Return all exams. The caller is responsible for any further filtering.
-      // We do NOT throw here so the dashboard section can display a preview.
+      // Return all academic exams.
       // -----------------------------------------------------------------------
-      debugPrint('[getAvailableExams] No testType — returning all exams unfiltered.');
+      debugPrint('[getAvailableExams] No testType — returning academic exams.');
+      final currentUser = await AuthService().fetchUserProfile() ??
+          await AuthService().getCurrentUser();
+      final bool isUnani = currentUser?.isUnaniStudent ?? false;
+
+      if (!isUnani) {
+        return enrichedExams.where((exam) => !exam.isUnaniExam).toList();
+      }
       return enrichedExams;
     } catch (e) {
       debugPrint('Error in StudentExamService.getAvailableExams: $e');
+      rethrow;
+    }
+  }
+
+  /// Dedicated API endpoint for Unani students.
+  /// Calls GET `/api/unani-exams/student` directly without mixing into Academic lists.
+  Future<List<StudentExamModel>> getUnaniStudentExams({String? token}) async {
+    final String? authToken = token ?? await _getAuthToken();
+    if (authToken == null || authToken.trim().isEmpty) {
+      throw Exception('Session expired. Please log in again.');
+    }
+
+    final Uri url = Uri.parse(ApiConstants.unaniStudentExams);
+    debugPrint('StudentExamService.getUnaniStudentExams → GET $url');
+
+    final Map<String, String> headers = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'Authorization': 'Bearer $authToken',
+    };
+
+    try {
+      final response = await http.get(url, headers: headers);
+      debugPrint('getUnaniStudentExams status: ${response.statusCode}');
+
+      if (response.statusCode == 200) {
+        final decoded = json.decode(response.body);
+        List<dynamic> rawList = [];
+        if (decoded is List) {
+          rawList = decoded;
+        } else if (decoded is Map<String, dynamic>) {
+          final dynamic rawData = decoded['data'] ?? decoded['exams'];
+          if (rawData is List) {
+            rawList = rawData;
+          }
+        }
+
+        return rawList
+            .whereType<Map<String, dynamic>>()
+            .map((item) => StudentExamModel.fromJson(item))
+            .toList();
+      } else {
+        throw Exception('Failed to fetch Unani exams (Status: ${response.statusCode}).');
+      }
+    } catch (e) {
+      debugPrint('Error in StudentExamService.getUnaniStudentExams: $e');
       rethrow;
     }
   }

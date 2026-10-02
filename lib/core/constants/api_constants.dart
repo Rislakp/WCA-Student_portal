@@ -54,6 +54,7 @@ class ApiConstants {
   static String studentResultsByTestType(String testType) =>
       '$baseUrl/student/results?testType=${Uri.encodeComponent(testType)}';
   static String get studentExams => '$baseUrl/student/exams';
+  static String get unaniStudentExams => '$baseUrl/unani-exams/student';
   static String get studentCourses => '$baseUrl/student/courses';
   static String studentCourseLearn(String courseId) =>
       '$studentCourses/$courseId/learn';
