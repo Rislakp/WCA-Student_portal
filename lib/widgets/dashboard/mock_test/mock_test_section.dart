@@ -113,12 +113,12 @@ class _MockTestSectionState extends State<MockTestSection> {
     if (exam.isCourseTest) {
       try {
         final user = await _authService.getCurrentUser();
-        final registeredCourseId = user?.registeredCourseId?.trim().toLowerCase() ?? '';
-        final examCourseId = exam.courseId?.trim().toLowerCase() ?? '';
+        final studentIds = StudentExamService.getStudentCourseIdentifiers(user);
+        final isMatch = StudentExamService.isExamMatchingStudentCourse(exam, user);
 
-        debugPrint('[SECURITY] dashboard startExam -- registeredCourseId: $registeredCourseId, examCourseId: $examCourseId');
+        debugPrint('[SECURITY] dashboard startExam -- studentCourseIds: $studentIds, examCourseId: ${exam.courseId}, examCourseName: ${exam.courseName}');
 
-        if (registeredCourseId.isEmpty) {
+        if (studentIds.isEmpty) {
           if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -129,8 +129,8 @@ class _MockTestSectionState extends State<MockTestSection> {
           return;
         }
 
-        if (examCourseId.isNotEmpty && examCourseId != registeredCourseId) {
-          debugPrint('[SECURITY] ACCESS DENIED: exam ($examCourseId) != student ($registeredCourseId)');
+        if (!isMatch) {
+          debugPrint('[SECURITY] ACCESS DENIED: exam (${exam.courseId} / ${exam.courseName}) != student ($studentIds)');
           if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(

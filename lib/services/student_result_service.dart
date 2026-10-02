@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:student_frontend/core/constants/api_constants.dart';
 import 'package:student_frontend/models/student_result_model.dart';
 import 'package:student_frontend/services/auth_service.dart';
+import 'package:student_frontend/services/student_exam_service.dart';
 
 /// Service responsible for fetching student exam results from backend API.
 class StudentResultService {
@@ -68,7 +69,8 @@ class StudentResultService {
       throw Exception('Session expired. Please login again.');
     }
 
-    final studentCourseId = currentUser.registeredCourseId;
+    final studentCourseIds =
+        StudentExamService.getStudentCourseIdentifiers(currentUser);
     final String? token = await _getToken();
 
     if (token == null || token.isEmpty) {
@@ -101,7 +103,7 @@ class StudentResultService {
         }
       }
 
-      if (response.statusCode == 200) {
+      if (response.statusCode == 200 || response.statusCode == 304) {
         final dynamic rawData = responseData['data'] ?? responseData['results'];
         if (rawData is List) {
           final List<StudentResult> results = rawData
@@ -109,19 +111,24 @@ class StudentResultService {
               .map((item) => StudentResult.fromJson(item))
               .toList();
 
-          final String normalizedCourseId = studentCourseId?.trim().toLowerCase() ?? '';
           final filteredResults = results.where((r) {
             // Grand Mock tests are global and must not be filtered out by courseId
             if (r.isGrandMock ||
-                r.exam.courseId == null ||
-                r.exam.courseId!.trim().isEmpty) {
+                r.exam.isGrandMock ||
+                ((r.exam.courseId == null || r.exam.courseId!.trim().isEmpty) &&
+                    (r.exam.courseName == null ||
+                        r.exam.courseName!.trim().isEmpty))) {
               return true;
             }
-            if (normalizedCourseId.isEmpty) {
+            if (studentCourseIds.isEmpty) {
               return true;
             }
-            final examCourseId = r.exam.courseId?.trim().toLowerCase() ?? '';
-            return examCourseId == normalizedCourseId;
+            final examCourseId = r.exam.courseId?.trim().toLowerCase();
+            final examCourseName = r.exam.courseName?.trim().toLowerCase();
+            return (examCourseId != null &&
+                    studentCourseIds.contains(examCourseId)) ||
+                (examCourseName != null &&
+                    studentCourseIds.contains(examCourseName));
           }).toList();
 
           // Sort by createdAt descending (most recent first)
@@ -138,7 +145,11 @@ class StudentResultService {
         } else {
           return [];
         }
-      } else if (response.statusCode == 401 || response.statusCode == 403) {
+      } else if (response.statusCode == 403) {
+        debugPrint(
+            'StudentResultService: /results returned HTTP 403 Forbidden. Results unavailable, returning empty list.');
+        return [];
+      } else if (response.statusCode == 401) {
         throw Exception('Session expired. Please login again.');
       } else if (response.statusCode >= 500) {
         throw Exception('Unable to load exam results. Please try again.');

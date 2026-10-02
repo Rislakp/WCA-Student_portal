@@ -87,7 +87,15 @@ class UserModel {
     // It is only a fallback: courseId is the identifier used by the student
     // course endpoints and must not be replaced by a business course code.
     final ref = courseRef?.trim();
-    return ref?.isNotEmpty == true ? ref!.toLowerCase() : null;
+    if (ref?.isNotEmpty == true) return ref!.toLowerCase();
+
+    final c = course?.trim();
+    if (c?.isNotEmpty == true) return c!.toLowerCase();
+
+    final ec = enrolledCourse?.trim();
+    if (ec?.isNotEmpty == true) return ec!.toLowerCase();
+
+    return null;
   }
 
   /// Single source of truth for the student's registered course Name

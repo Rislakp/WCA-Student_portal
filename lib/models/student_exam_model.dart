@@ -98,9 +98,15 @@ class StudentExamModel {
                     courseObject['courseId'])
                 : (courseObject is String ? courseObject : null)));
     final dynamic parsedCourseName = json['courseName'] ??
+        json['course_name'] ??
         json['courseTitle'] ??
+        json['course_title'] ??
+        json['subject'] ??
         (courseObject is Map
-            ? (courseObject['name'] ?? courseObject['title'])
+            ? (courseObject['name'] ??
+                courseObject['title'] ??
+                courseObject['courseTitle'] ??
+                courseObject['courseName'])
             : (courseObject is String &&
                     !RegExp(r'^[a-fA-F0-9]{24}$').hasMatch(courseObject.trim())
                 ? courseObject

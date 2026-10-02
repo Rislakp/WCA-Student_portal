@@ -472,6 +472,34 @@ class ExamResultInfo {
         (json['negative'] as num?)?.toDouble() ??
         0.0;
 
+    final dynamic rawCourseId = json['courseId'] ??
+        json['course_id'] ??
+        json['courseRef'] ??
+        json['course_ref'];
+    final dynamic courseObject = json['course'];
+    final dynamic parsedCourseId = rawCourseId is Map
+        ? (rawCourseId['_id'] ?? rawCourseId['id'] ?? rawCourseId['courseId'])
+        : (rawCourseId ??
+            (courseObject is Map
+                ? (courseObject['_id'] ??
+                    courseObject['id'] ??
+                    courseObject['courseId'])
+                : (courseObject is String ? courseObject : null)));
+    final dynamic parsedCourseName = json['courseName'] ??
+        json['course_name'] ??
+        json['courseTitle'] ??
+        json['course_title'] ??
+        json['subject'] ??
+        (courseObject is Map
+            ? (courseObject['name'] ??
+                courseObject['title'] ??
+                courseObject['courseTitle'] ??
+                courseObject['courseName'])
+            : (courseObject is String &&
+                    !RegExp(r'^[a-fA-F0-9]{24}$').hasMatch(courseObject.trim())
+                ? courseObject
+                : null));
+
     return ExamResultInfo(
       id: json['_id']?.toString() ?? json['id']?.toString() ?? '',
       title: json['title']?.toString() ??
@@ -482,8 +510,8 @@ class ExamResultInfo {
       negativeMark: negMark,
       durationMinutes: (json['durationMinutes'] as num?)?.toInt() ?? 0,
       totalQuestions: (json['totalQuestions'] as num?)?.toInt() ?? 0,
-      courseId: (json['courseId'] ?? json['course_id'])?.toString(),
-      courseName: (json['courseName'] ?? json['courseTitle'])?.toString(),
+      courseId: parsedCourseId?.toString(),
+      courseName: parsedCourseName?.toString(),
       moduleId: (json['moduleId'] ?? json['module_id'])?.toString(),
       moduleName: (json['moduleName'] ?? json['module_name'])?.toString(),
       rawQuestions: questionsList,

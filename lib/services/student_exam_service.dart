@@ -8,6 +8,7 @@ import 'package:student_frontend/models/active_exam_model.dart';
 import 'package:student_frontend/models/student_exam_model.dart';
 import 'package:student_frontend/models/test_result_model.dart';
 import 'package:student_frontend/services/auth_service.dart';
+import 'package:student_frontend/models/auth_model.dart';
 import 'package:student_frontend/models/student_result_model.dart';
 import 'package:student_frontend/services/student_result_service.dart';
 
@@ -57,6 +58,88 @@ class StudentExamService {
   /// Throws an [Exception] if the auth token is missing/empty or the HTTP
   /// response indicates an error.
   static final Map<String, Future<List<StudentExamModel>>> _inFlightExams = {};
+  static final Map<String, List<StudentExamModel>> _cachedExamData = {};
+
+  /// Extracts all normalized (trimmed, lowercase) identifiers associated with
+  /// the student's registered course (IDs, references, titles, names, subscriptions).
+  static Set<String> getStudentCourseIdentifiers(UserModel? user) {
+    if (user == null) return const {};
+    final Set<String> identifiers = {};
+
+    void addVal(dynamic val) {
+      if (val == null) return;
+      if (val is String) {
+        final s = val.trim().toLowerCase();
+        if (s.isNotEmpty && s != 'null' && s != '[object object]') {
+          identifiers.add(s);
+        }
+      } else if (val is Map) {
+        for (final key in [
+          '_id',
+          'id',
+          'courseId',
+          'course_id',
+          'courseRef',
+          'course_ref',
+          'course',
+          'title',
+          'name',
+          'courseTitle',
+          'course_title',
+          'courseName',
+          'course_name',
+          'code',
+        ]) {
+          addVal(val[key]);
+        }
+      }
+    }
+
+    addVal(user.courseId);
+    addVal(user.courseRef);
+    addVal(user.registeredCourseId);
+    addVal(user.course);
+    addVal(user.enrolledCourse);
+    addVal(user.registeredCourseName);
+
+    for (final sub in user.subscriptions) {
+      addVal(sub);
+    }
+
+    return identifiers;
+  }
+
+  /// Extracts all normalized (trimmed, lowercase) course identifiers associated
+  /// with an exam.
+  static Set<String> getExamCourseIdentifiers(StudentExamModel exam) {
+    final Set<String> identifiers = {};
+    void addVal(String? val) {
+      if (val == null) return;
+      final s = val.trim().toLowerCase();
+      if (s.isNotEmpty && s != 'null' && s != '[object object]') {
+        identifiers.add(s);
+      }
+    }
+
+    addVal(exam.courseId);
+    addVal(exam.courseName);
+    return identifiers;
+  }
+
+  /// Evaluates whether an exam belongs to the authenticated student's course.
+  /// Grand mock tests are global and always return true.
+  static bool isExamMatchingStudentCourse(StudentExamModel exam, UserModel? user) {
+    if (!exam.isCourseTest) return true; // Grand Mock is global
+    if (user == null) return false;
+
+    final studentIds = getStudentCourseIdentifiers(user);
+    if (studentIds.isEmpty) return false;
+
+    final examIds = getExamCourseIdentifiers(exam);
+    if (examIds.isEmpty) return false;
+
+    return studentIds.any((sId) => examIds.contains(sId));
+  }
 
   Future<List<StudentExamModel>> getAvailableExams({
     String? token,
@@ -82,6 +165,7 @@ class StudentExamService {
     String? token,
     String? testType,
   }) async {
+    final cacheKey = '${token ?? ''}|${testType ?? ''}';
     // Canonicalize the type key so comparisons are case-insensitive.
     final String normalizedType = (testType ?? '').trim().toLowerCase();
     final bool isGrandMock =
@@ -103,6 +187,7 @@ class StudentExamService {
 
     final Map<String, String> headers = {
       'Content-Type': 'application/json',
+      'Accept': 'application/json',
       'Authorization': 'Bearer $authToken',
     };
 
@@ -111,44 +196,80 @@ class StudentExamService {
       debugPrint('getAvailableExams status: ${response.statusCode}');
       debugPrint('getAvailableExams body: ${response.body}');
 
-      Map<String, dynamic> responseData = {};
-      if (response.body.isNotEmpty) {
-        try {
-          final decoded = json.decode(response.body);
-          if (decoded is Map<String, dynamic>) {
-            responseData = decoded;
-          }
-        } catch (e) {
-          debugPrint('JSON decode error in getAvailableExams: $e');
-        }
-      }
+      List<StudentExamModel> exams = [];
 
-      if (response.statusCode != 200) {
+      if (response.statusCode == 200) {
+        Map<String, dynamic> responseData = {};
+        if (response.body.isNotEmpty) {
+          try {
+            final decoded = json.decode(response.body);
+            if (decoded is Map<String, dynamic>) {
+              responseData = decoded;
+            }
+          } catch (e) {
+            debugPrint('JSON decode error in getAvailableExams: $e');
+          }
+        }
+
+        final bool isSuccess = responseData['success'] == true;
+        if (!isSuccess || responseData['data'] is! List) {
+          final String errorMessage = responseData['message'] as String? ??
+              'Failed to fetch available exams.';
+          throw Exception(errorMessage);
+        }
+
+        final List<dynamic> dataList = responseData['data'] as List<dynamic>;
+        exams = dataList
+            .map((item) =>
+                StudentExamModel.fromJson(item as Map<String, dynamic>))
+            .toList();
+
+        // Update cached data
+        _cachedExamData[cacheKey] = exams;
+      } else if (response.statusCode == 304) {
+        debugPrint('[getAvailableExams] HTTP 304 Not Modified — reading cached exam list');
+        if (_cachedExamData.containsKey(cacheKey)) {
+          exams = List<StudentExamModel>.from(_cachedExamData[cacheKey]!);
+        } else if (response.body.isNotEmpty) {
+          try {
+            final decoded = json.decode(response.body);
+            if (decoded is Map && decoded['data'] is List) {
+              final List<dynamic> dataList = decoded['data'] as List<dynamic>;
+              exams = dataList
+                  .map((item) =>
+                      StudentExamModel.fromJson(item as Map<String, dynamic>))
+                  .toList();
+              _cachedExamData[cacheKey] = exams;
+            }
+          } catch (_) {}
+        }
+      } else {
+        Map<String, dynamic> responseData = {};
+        if (response.body.isNotEmpty) {
+          try {
+            final decoded = json.decode(response.body);
+            if (decoded is Map<String, dynamic>) {
+              responseData = decoded;
+            }
+          } catch (e) {
+            debugPrint('JSON decode error in getAvailableExams: $e');
+          }
+        }
         final String errorMessage = responseData['message'] as String? ??
             responseData['error'] as String? ??
             'Failed to fetch exams (Status: ${response.statusCode}).';
         throw Exception(errorMessage);
       }
 
-      final bool isSuccess = responseData['success'] == true;
-      if (!isSuccess || responseData['data'] is! List) {
-        final String errorMessage = responseData['message'] as String? ??
-            'Failed to fetch available exams.';
-        throw Exception(errorMessage);
-      }
-
-      final List<dynamic> dataList = responseData['data'] as List<dynamic>;
-      final List<StudentExamModel> exams = dataList
-          .map((item) =>
-              StudentExamModel.fromJson(item as Map<String, dynamic>))
-          .toList();
-
       // Cross-check with student's result history to ensure all attempted exams reflect Completed status
       List<StudentResult> studentResults = [];
+      String? resultsStatusLog;
       try {
         studentResults = await StudentResultService().getStudentResults();
+        resultsStatusLog = '${studentResults.length} records';
       } catch (e) {
         debugPrint('[getAvailableExams] Student results cross-check notice: $e');
+        resultsStatusLog = 'Unavailable / Error: $e';
       }
 
       final Map<String, StudentResult> resultMap = {};
@@ -180,6 +301,7 @@ class StudentExamService {
         debugPrint('  title: ${exam.title}');
         debugPrint('  testType: ${exam.testType}');
         debugPrint('  courseId: ${exam.courseId}');
+        debugPrint('  courseName: ${exam.courseName}');
         debugPrint('  status: ${exam.status}');
       }
 
@@ -190,8 +312,6 @@ class StudentExamService {
       // -----------------------------------------------------------------------
       if (isGrandMock) {
         debugPrint('[getAvailableExams] Grand Mock path — skipping courseId filter.');
-        // Optionally further filter by testType field in the model if the backend
-        // returns a mixed list even when the query param is sent.
         if (testType != null && testType.trim().isNotEmpty) {
           return enrichedExams.where((exam) {
             final t = (exam.testType ?? '').trim().toLowerCase();
@@ -202,26 +322,52 @@ class StudentExamService {
       }
 
       // -----------------------------------------------------------------------
-      // COURSE TEST PATH — requires and filters by registeredCourseId
+      // COURSE TEST PATH — requires and filters by registeredCourseId / course
       // -----------------------------------------------------------------------
       if (isCourseTest) {
         debugPrint('[getAvailableExams] Course Test path — applying courseId filter.');
         final currentUser = await AuthService().fetchUserProfile() ??
             await AuthService().getCurrentUser();
-        final String? registeredCourseId = currentUser?.registeredCourseId;
+        final studentCourseIds = getStudentCourseIdentifiers(currentUser);
 
-        if (registeredCourseId == null || registeredCourseId.isEmpty) {
+        if (studentCourseIds.isEmpty) {
           throw Exception(
             'Course information is not available. Please refresh your profile.',
           );
         }
-        debugPrint('[getAvailableExams] Filtering by registeredCourseId: $registeredCourseId');
+        debugPrint('[getAvailableExams] Filtering by studentCourseIds: $studentCourseIds');
 
-        return enrichedExams.where((exam) {
-          final courseMatches =
-              exam.courseId?.trim().toLowerCase() == registeredCourseId;
-          return courseMatches;
+        final filtered = enrichedExams.where((exam) {
+          return isExamMatchingStudentCourse(exam, currentUser);
         }).toList();
+
+        // Course Test Debug Logs per Step 10
+        debugPrint('[COURSE TEST DEBUG]');
+        debugPrint('studentId: ${currentUser?.id ?? "(unknown)"}');
+        debugPrint('studentCourseId: ${currentUser?.courseId ?? currentUser?.registeredCourseId ?? "(none)"}');
+        debugPrint('studentCourseName: ${currentUser?.registeredCourseName ?? currentUser?.course ?? "(none)"}');
+        debugPrint('[COURSE TEST DEBUG]');
+        debugPrint('API:');
+        debugPrint('GET /exams?testType=course_test');
+        debugPrint('[COURSE TEST DEBUG]');
+        debugPrint('statusCode: ${response.statusCode}');
+        debugPrint('responseCount: ${exams.length}');
+        for (final exam in exams) {
+          debugPrint('[COURSE TEST DEBUG]');
+          debugPrint('exam:');
+          debugPrint('title: ${exam.title}');
+          debugPrint('examCourseId: ${exam.courseId}');
+          debugPrint('examCourseName: ${exam.courseName}');
+          debugPrint('testType: ${exam.testType}');
+          debugPrint('status: ${exam.status}');
+          debugPrint('published: true');
+        }
+        debugPrint('[COURSE TEST DEBUG]');
+        debugPrint('filteredCount: ${filtered.length}');
+        debugPrint('[COURSE TEST DEBUG]');
+        debugPrint('resultsStatus: $resultsStatusLog');
+
+        return filtered;
       }
 
       // -----------------------------------------------------------------------
@@ -274,9 +420,9 @@ class StudentExamService {
     if (isCourseTest) {
       debugPrint('[startExam] Course Test — verifying course membership...');
       final currentUser = await AuthService().getCurrentUser();
-      final String? registeredCourseId = currentUser?.registeredCourseId;
+      final studentIds = getStudentCourseIdentifiers(currentUser);
 
-      if (registeredCourseId == null || registeredCourseId.isEmpty) {
+      if (studentIds.isEmpty) {
         throw Exception(
           'Your registered course could not be loaded. Please refresh your profile.',
         );
@@ -291,7 +437,7 @@ class StudentExamService {
       );
       if (!belongsToStudentCourse) {
         debugPrint(
-          '[startExam] ACCESS DENIED: examId=$examId not in course exams for $registeredCourseId',
+          '[startExam] ACCESS DENIED: examId=$examId not in course exams for $studentIds',
         );
         throw Exception(
           'This test is not available for your registered course.',
