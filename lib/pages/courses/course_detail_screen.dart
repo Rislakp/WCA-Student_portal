@@ -1287,6 +1287,19 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   /// An API item may occur in multiple source arrays, so its stable ID is used
   /// when supplied; otherwise its resolved URL is the rendering identity.
   int _countDisplayedStudyMaterials(Map lesson) {
+    final lessonTitle = (lesson['lessonTitle'] ??
+            lesson['title'] ??
+            lesson['name'] ??
+            '')
+        .toString();
+    final bool isTimeLesson = lessonTitle.trim().toLowerCase() == 'time' ||
+        (lesson['title']?.toString().trim().toLowerCase() == 'time') ||
+        (lesson['lessonTitle']?.toString().trim().toLowerCase() == 'time') ||
+        (lesson['name']?.toString().trim().toLowerCase() == 'time');
+    if (isTimeLesson) {
+      return 0;
+    }
+
     final materialKeys = <String>{};
 
     bool isVideo(String type, String url) {
@@ -1623,6 +1636,10 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             lesson['name'] ??
             'Lesson $lessonIndex')
         .toString();
+    final bool isTimeLesson = lessonTitle.trim().toLowerCase() == 'time' ||
+        (lesson['title']?.toString().trim().toLowerCase() == 'time') ||
+        (lesson['lessonTitle']?.toString().trim().toLowerCase() == 'time') ||
+        (lesson['name']?.toString().trim().toLowerCase() == 'time');
     final durationOrPages =
         (lesson['durationOrPages'] ?? lesson['duration'] ?? '').toString();
     // Extract meeting URL — ONLY accept genuine video-conference URLs.
@@ -1989,6 +2006,10 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       }
     }
 
+    if (isTimeLesson) {
+      pdfNotes.clear();
+    }
+
     final bool hasSubResources = videoParts.isNotEmpty ||
         pdfNotes.isNotEmpty ||
         attachments.isNotEmpty ||
@@ -2021,7 +2042,10 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             // 1. Live Class Meeting Link Card
             if (meetingUrl.isNotEmpty) ...[
               _buildMeetingLinkTile(context, meetingUrl, isEnrolled),
-              const SizedBox(height: 8),
+              if (videoParts.isNotEmpty ||
+                  (!isTimeLesson && pdfNotes.isNotEmpty) ||
+                  attachments.isNotEmpty)
+                const SizedBox(height: 8),
             ],
 
             // 2. Recorded Video Parts Section
@@ -2076,7 +2100,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             ],
 
             // 3. PDF Notes & Study Documents Section
-            if (pdfNotes.isNotEmpty) ...[
+            if (!isTimeLesson && pdfNotes.isNotEmpty) ...[
               _buildSectionHeader(
                 icon: Icons.picture_as_pdf_rounded,
                 title: 'PDF NOTES & STUDY DOCUMENTS',
@@ -2200,7 +2224,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 lessonId: lessonId,
                 itemId: lessonId,
               )
-            else if (!isVideoType &&
+            else if (!isTimeLesson &&
+                !isVideoType &&
                 !isLiveType &&
                 (mediaUrlOrPath.isNotEmpty || fileOrLink.isNotEmpty))
               _buildPdfActionTile(
@@ -2702,8 +2727,6 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     required String itemId,
     String itemType = 'attachment',
   }) {
-    final bool isMobile = MediaQuery.of(context).size.width < 700;
-
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -2849,48 +2872,6 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               ),
             ),
           ),
-          if (!isMobile)
-            IconButton(
-              tooltip: 'Download material',
-              onPressed: () async {
-                if (!isEnrolled) {
-                  _promptEnrollment('download "$title"');
-                  return;
-                }
-                if (fileUrl.trim().isEmpty && (s3Key ?? '').trim().isEmpty) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Material is unavailable.')),
-                  );
-                  return;
-                }
-                try {
-                  final resolvedUrl = await _mediaAccessService.resolveMediaUrl(
-                    fileUrl,
-                    s3Key: s3Key,
-                    storageProvider: storageProvider,
-                  );
-                  if (!context.mounted) return;
-                  await FileDownloadHelper.downloadFromUrl(
-                    context,
-                    resolvedUrl,
-                    fileName: title,
-                  );
-                } catch (error) {
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('Unable to download material: $error'),
-                        backgroundColor: Colors.redAccent,
-                      ),
-                    );
-                  }
-                }
-              },
-              icon: Icon(
-                Icons.download_rounded,
-                color: isEnrolled ? AppColors.primary : AppColors.textMuted,
-              ),
-            ),
         ],
       ),
     );

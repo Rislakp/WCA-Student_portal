@@ -1,10 +1,9 @@
-﻿// ignore_for_file: undefined_prefixed_name, avoid_web_libraries_in_flutter
+// ignore_for_file: undefined_prefixed_name, avoid_web_libraries_in_flutter
 import 'dart:ui_web' as ui_web;
 
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:universal_html/html.dart' as html;
-import 'package:url_launcher/url_launcher.dart';
 import 'package:student_frontend/core/theme/app_colors.dart';
 
 /// In-app PDF viewer that renders a PDF document inside a Flutter [Dialog]
@@ -119,21 +118,6 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                  ),
-                  // Open-in-new-tab (no download button intentionally)
-                  IconButton(
-                    icon: const Icon(Icons.open_in_new_rounded,
-                        color: Colors.white70, size: 20),
-                    tooltip: 'Open in Browser',
-                    onPressed: () {
-                      if (widget.pdfUrl.isNotEmpty) {
-                        launchUrl(
-                          Uri.parse(widget.pdfUrl),
-                          mode: LaunchMode.externalApplication,
-                          webOnlyWindowName: '_blank',
-                        );
-                      }
-                    },
                   ),
                   IconButton(
                     icon: const Icon(Icons.close_rounded,

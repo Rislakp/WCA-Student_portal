@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:video_player/video_player.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:flutter/foundation.dart';
+import 'package:universal_html/html.dart' as html;
 import 'package:student_frontend/core/theme/app_colors.dart';
 import 'package:student_frontend/utils/document_viewer_utils.dart';
 
@@ -87,6 +88,13 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
         });
         _controller!.play();
         _controller!.addListener(_playerListener);
+        if (kIsWeb) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _applyNoDownloadRestrictions();
+          });
+          Future.delayed(
+              const Duration(milliseconds: 300), _applyNoDownloadRestrictions);
+        }
       }
     } catch (e) {
       debugPrint("VideoPlayer error: $e");
@@ -165,6 +173,20 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
     return '$minutes:$seconds';
   }
 
+  void _applyNoDownloadRestrictions() {
+    if (!kIsWeb) return;
+    try {
+      final videoElements = html.document.getElementsByTagName('video');
+      for (final node in videoElements) {
+        if (node is html.Element) {
+          node.setAttribute('controlsList', 'nodownload');
+          node.setAttribute('disablePictureInPicture', 'true');
+          node.onContextMenu.listen((e) => e.preventDefault());
+        }
+      }
+    } catch (_) {}
+  }
+
   @override
   Widget build(BuildContext context) {
     return Dialog(
@@ -205,22 +227,6 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.open_in_new_rounded,
-                        color: Colors.white70, size: 20),
-                    tooltip: 'Open in Browser',
-                    onPressed: () {
-                      final resolved = DocumentViewerUtils.resolveUrl(widget.videoUrl);
-                      if (resolved.isNotEmpty) {
-                        launchUrl(
-                          Uri.parse(resolved),
-                          mode: LaunchMode.externalApplication,
-                          webOnlyWindowName: '_blank',
-                        );
-                      }
-                    },
-                  ),
-
                   IconButton(
                     icon: const Icon(Icons.close_rounded,
                         color: Colors.white70, size: 22),
@@ -279,8 +285,6 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
   }
 
   Widget _buildErrorView() {
-    final resolved = DocumentViewerUtils.resolveUrl(widget.videoUrl);
-
     return Padding(
       padding: const EdgeInsets.all(24.0),
       child: Column(
@@ -314,32 +318,18 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
             runSpacing: 12,
             alignment: WrapAlignment.center,
             children: [
-                if (widget.refreshVideoUrl != null)
-                  ElevatedButton.icon(
-                    onPressed: () {
-                      setState(() {
-                        _hasError = false;
-                        _isInitialized = false;
-                        _isRetrying = true;
-                        _didRetryRuntimeError = false;
-                      });
-                      _initPlayer(refresh: true);
-                    },
-                    icon: const Icon(Icons.refresh_rounded, size: 18),
-                    label: const Text('Retry'),
-                  ),
               ElevatedButton.icon(
                 onPressed: () {
-                  if (resolved.isNotEmpty) {
-                    launchUrl(
-                      Uri.parse(resolved),
-                      mode: LaunchMode.externalApplication,
-                      webOnlyWindowName: '_blank',
-                    );
-                  }
+                  setState(() {
+                    _hasError = false;
+                    _isInitialized = false;
+                    _isRetrying = true;
+                    _didRetryRuntimeError = false;
+                  });
+                  _initPlayer(refresh: true);
                 },
-                icon: const Icon(Icons.open_in_browser_rounded, size: 18),
-                label: const Text('Open in Browser'),
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: const Text('Retry'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: AppColors.primary,
                   foregroundColor: AppColors.textOnPrimary,
@@ -349,7 +339,6 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
                   ),
                 ),
               ),
-
             ],
           ),
         ],
@@ -362,10 +351,14 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
     final isPlaying = controller.value.isPlaying;
 
     return MouseRegion(
-      onEnter: (_) => setState(() => _showControls = true),
+      onEnter: (_) {
+        _applyNoDownloadRestrictions();
+        setState(() => _showControls = true);
+      },
       onExit: (_) => setState(() => _showControls = false),
       child: GestureDetector(
         onTap: () {
+          _applyNoDownloadRestrictions();
           setState(() {
             if (controller.value.isPlaying) {
               controller.pause();
