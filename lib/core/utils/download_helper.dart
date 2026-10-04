@@ -4,6 +4,7 @@ import 'package:universal_html/html.dart' as html;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:http/http.dart' as http;
 import '../../utils/document_viewer_utils.dart';
+import '../../pages/courses/widgets/pdf_viewer_modal.dart';
 
 /// Utility helper for cross-platform and web-compatible binary file downloading.
 class FileDownloadHelper {
@@ -114,7 +115,14 @@ class FileDownloadHelper {
     }
   }
 
-  /// Opens a preview of a document / PDF securely in a new browser tab or external viewer.
+  /// Opens a PDF document in an in-app viewer dialog so the student sees the
+  /// PDF inside the Student Portal rather than in Chrome's native PDF tab
+  /// (which would expose a browser-level Download button).
+  ///
+  /// The viewer uses [PdfViewerModal] which embeds the document via an iframe
+  /// pointing at Google Docs Viewer (`embedded=true`). Page navigation, zoom,
+  /// and scrolling all work normally. The Download toolbar action is not
+  /// present in this embedded viewer.
   static Future<void> previewDocument(
     BuildContext context,
     String rawUrl, {
@@ -131,23 +139,10 @@ class FileDownloadHelper {
       return;
     }
 
-    final uri = Uri.parse(resolvedUrl);
-    try {
-      await launchUrl(
-        uri,
-        mode: LaunchMode.externalApplication,
-        webOnlyWindowName: '_blank',
-      );
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Could not open preview: $e'),
-            backgroundColor: Colors.redAccent,
-          ),
-        );
-      }
-    }
+    await PdfViewerModal.show(
+      context,
+      pdfUrl: resolvedUrl,
+      title: title ?? 'Document',
+    );
   }
 }
-

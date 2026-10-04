@@ -220,21 +220,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
                       }
                     },
                   ),
-                  IconButton(
-                    icon: const Icon(Icons.download_rounded,
-                        color: Colors.white70, size: 20),
-                    tooltip: 'Download Video',
-                    onPressed: () {
-                      final resolved = DocumentViewerUtils.resolveUrl(widget.videoUrl);
-                      if (resolved.isNotEmpty) {
-                        launchUrl(
-                          Uri.parse(resolved),
-                          mode: LaunchMode.externalApplication,
-                          webOnlyWindowName: '_blank',
-                        );
-                      }
-                    },
-                  ),
+
                   IconButton(
                     icon: const Icon(Icons.close_rounded,
                         color: Colors.white70, size: 22),
@@ -363,27 +349,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
                   ),
                 ),
               ),
-              OutlinedButton.icon(
-                onPressed: () {
-                  if (resolved.isNotEmpty) {
-                    launchUrl(
-                      Uri.parse(resolved),
-                      mode: LaunchMode.externalApplication,
-                      webOnlyWindowName: '_blank',
-                    );
-                  }
-                },
-                icon: const Icon(Icons.download_rounded, size: 18),
-                label: const Text('Download Video'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: Colors.white,
-                  side: const BorderSide(color: Colors.white38),
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-              ),
+
             ],
           ),
         ],
