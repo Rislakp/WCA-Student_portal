@@ -1,19 +1,17 @@
-// ignore_for_file: undefined_prefixed_name, avoid_web_libraries_in_flutter
-import 'dart:ui_web' as ui_web;
-
+import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:universal_html/html.dart' as html;
 import 'package:student_frontend/core/theme/app_colors.dart';
+import 'pdf_view_factory_stub.dart'
+    if (dart.library.html) 'pdf_view_factory_web.dart';
 
 /// In-app PDF viewer that renders a PDF document inside a Flutter [Dialog]
 /// using an HTML `<iframe>` pointed at the Google Docs Viewer embed endpoint.
 ///
-/// This approach avoids opening the S3 URL directly in a new browser tab
-/// (which would trigger Chrome's native PDF viewer with its Download toolbar).
-///
-/// Google Docs Viewer (`https://docs.google.com/viewer?url=...&embedded=true`)
-/// renders the PDF in an iframe without exposing a browser-level download button.
+/// Only PDF viewing, Zoom In, Zoom Out, and Full Screen are kept.
+/// The Pop-out/open-in-new-tab action is completely removed.
 class PdfViewerModal extends StatefulWidget {
   final String pdfUrl;
   final String title;
@@ -45,6 +43,8 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
   late final String _viewerUrl;
   late final String _iframeId;
   bool _frameRegistered = false;
+  bool _isFullScreen = false;
+  StreamSubscription<html.Event>? _fullscreenSubscription;
 
   @override
   void initState() {
@@ -62,114 +62,186 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
         'pdf-viewer-${widget.pdfUrl.hashCode}-${DateTime.now().microsecondsSinceEpoch}';
 
     // Register the iframe factory once per unique ID.
-    ui_web.platformViewRegistry.registerViewFactory(
-      _iframeId,
-      (int viewId) {
-        final iframe = html.IFrameElement()
-          ..src = _viewerUrl
-          ..style.border = 'none'
-          ..style.width = '100%'
-          ..style.height = '100%'
-          ..setAttribute('allowfullscreen', 'true');
-        return iframe;
-      },
-    );
+    registerPdfIframe(iframeId: _iframeId, viewerUrl: _viewerUrl);
     _frameRegistered = true;
+
+    if (kIsWeb) {
+      _fullscreenSubscription = html.document.onFullscreenChange.listen((_) {
+        if (!mounted) return;
+        final isBrowserFullscreen = html.document.fullscreenElement != null;
+        if (_isFullScreen != isBrowserFullscreen) {
+          setState(() {
+            _isFullScreen = isBrowserFullscreen;
+          });
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _fullscreenSubscription?.cancel();
+    if (kIsWeb && _isFullScreen) {
+      try {
+        if (html.document.fullscreenElement != null) {
+          html.document.exitFullscreen();
+        }
+      } catch (_) {}
+    }
+    super.dispose();
+  }
+
+  void _toggleFullScreen() {
+    setState(() {
+      _isFullScreen = !_isFullScreen;
+    });
+    try {
+      if (kIsWeb) {
+        if (_isFullScreen) {
+          if (html.document.fullscreenElement == null) {
+            html.document.documentElement?.requestFullscreen();
+          }
+        } else {
+          if (html.document.fullscreenElement != null) {
+            html.document.exitFullscreen();
+          }
+        }
+      }
+    } catch (_) {}
   }
 
   @override
   Widget build(BuildContext context) {
     return Dialog(
       backgroundColor: const Color(0xFF0F172A),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(_isFullScreen ? 0 : 16),
+      ),
       clipBehavior: Clip.antiAlias,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      insetPadding: _isFullScreen
+          ? EdgeInsets.zero
+          : const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 960, maxHeight: 780),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Top bar
-            Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-              decoration: const BoxDecoration(
-                color: Color(0xFF1E293B),
-                border:
-                    Border(bottom: BorderSide(color: Color(0xFF334155))),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.picture_as_pdf_rounded,
-                    color: Color(0xFFDC2626),
-                    size: 22,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      widget.title,
-                      style: GoogleFonts.inter(
-                        color: Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+        constraints: _isFullScreen
+            ? const BoxConstraints(
+                maxWidth: double.infinity,
+                maxHeight: double.infinity,
+              )
+            : const BoxConstraints(maxWidth: 960, maxHeight: 780),
+        child: SizedBox(
+          width: _isFullScreen ? MediaQuery.of(context).size.width : null,
+          height: _isFullScreen ? MediaQuery.of(context).size.height : null,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Top bar
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                decoration: const BoxDecoration(
+                  color: Color(0xFF1E293B),
+                  border:
+                      Border(bottom: BorderSide(color: Color(0xFF334155))),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.picture_as_pdf_rounded,
+                      color: Color(0xFFDC2626),
+                      size: 22,
                     ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded,
-                        color: Colors.white70, size: 22),
-                    tooltip: 'Close',
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ],
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        widget.title,
+                        style: GoogleFonts.inter(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    IconButton(
+                      icon: Icon(
+                        _isFullScreen
+                            ? Icons.fullscreen_exit_rounded
+                            : Icons.fullscreen_rounded,
+                        color: Colors.white70,
+                        size: 22,
+                      ),
+                      tooltip:
+                          _isFullScreen ? 'Exit Full Screen' : 'Full Screen',
+                      onPressed: _toggleFullScreen,
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded,
+                          color: Colors.white70, size: 22),
+                      tooltip: 'Close',
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ],
+                ),
               ),
-            ),
 
-            // PDF iframe body
-            Expanded(
-              child: Container(
-                color: Colors.black,
-                child: _frameRegistered
-                    ? Stack(
-                        children: [
-                          // Loading indicator shown behind the iframe while
-                          // Google Docs Viewer fetches and renders the PDF.
-                          Center(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const SizedBox(
-                                  width: 44,
-                                  height: 44,
-                                  child: CircularProgressIndicator(
-                                    color: AppColors.primary,
-                                    strokeWidth: 3.5,
+              // PDF iframe body
+              Expanded(
+                child: Container(
+                  color: Colors.black,
+                  child: _frameRegistered
+                      ? Stack(
+                          children: [
+                            // Loading indicator shown behind the iframe while
+                            // Google Docs Viewer fetches and renders the PDF.
+                            Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const SizedBox(
+                                    width: 44,
+                                    height: 44,
+                                    child: CircularProgressIndicator(
+                                      color: AppColors.primary,
+                                      strokeWidth: 3.5,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 16),
-                                Text(
-                                  'Loading document...',
-                                  style: GoogleFonts.inter(
-                                    color: Colors.white70,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w500,
+                                  const SizedBox(height: 16),
+                                  Text(
+                                    'Loading document...',
+                                    style: GoogleFonts.inter(
+                                      color: Colors.white70,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w500,
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
-                          ),
-                          // The iframe sits on top and covers the shimmer.
-                          HtmlElementView(viewType: _iframeId),
-                        ],
-                      )
-                    : const SizedBox.shrink(),
+                            // The iframe sits on top and covers the shimmer.
+                            HtmlElementView(viewType: _iframeId),
+                            // Overlay to block and hide the Google Docs Viewer popout button
+                            Positioned(
+                              top: 0,
+                              right: 0,
+                              width: 56,
+                              height: 48,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () {},
+                                child: Container(
+                                  color: const Color(0xFF323639),
+                                ),
+                              ),
+                            ),
+                          ],
+                        )
+                      : const SizedBox.shrink(),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

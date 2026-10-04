@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:video_player/video_player.dart';
@@ -52,11 +53,24 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
   bool _showControls = true;
   bool _isRetrying = false;
   bool _didRetryRuntimeError = false;
+  bool _isFullScreen = false;
+  StreamSubscription<html.Event>? _fullscreenSubscription;
 
   @override
   void initState() {
     super.initState();
     _initPlayer();
+    if (kIsWeb) {
+      _fullscreenSubscription = html.document.onFullscreenChange.listen((_) {
+        if (!mounted) return;
+        final isBrowserFullscreen = html.document.fullscreenElement != null;
+        if (_isFullScreen != isBrowserFullscreen) {
+          setState(() {
+            _isFullScreen = isBrowserFullscreen;
+          });
+        }
+      });
+    }
   }
 
   Future<void> _initPlayer({bool refresh = false}) async {
@@ -154,6 +168,14 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
 
   @override
   void dispose() {
+    _fullscreenSubscription?.cancel();
+    if (kIsWeb && _isFullScreen) {
+      try {
+        if (html.document.fullscreenElement != null) {
+          html.document.exitFullscreen();
+        }
+      } catch (_) {}
+    }
     final pos = _controller?.value.position.inSeconds.toDouble() ?? 0.0;
     final dur = _controller?.value.duration.inSeconds.toDouble() ?? 0.0;
     if (dur > 0) {
@@ -162,6 +184,25 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
     _controller?.removeListener(_playerListener);
     _controller?.dispose();
     super.dispose();
+  }
+
+  void _toggleFullScreen() {
+    setState(() {
+      _isFullScreen = !_isFullScreen;
+    });
+    try {
+      if (kIsWeb) {
+        if (_isFullScreen) {
+          if (html.document.fullscreenElement == null) {
+            html.document.documentElement?.requestFullscreen();
+          }
+        } else {
+          if (html.document.fullscreenElement != null) {
+            html.document.exitFullscreen();
+          }
+        }
+      }
+    } catch (_) {}
   }
 
   String _formatDuration(Duration d) {
@@ -191,51 +232,75 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
   Widget build(BuildContext context) {
     return Dialog(
       backgroundColor: const Color(0xFF0F172A),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(_isFullScreen ? 0 : 16),
+      ),
       clipBehavior: Clip.antiAlias,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+      insetPadding: _isFullScreen
+          ? EdgeInsets.zero
+          : const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 880, maxHeight: 620),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Top Bar
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-              decoration: const BoxDecoration(
-                color: Color(0xFF1E293B),
-                border: Border(bottom: BorderSide(color: Color(0xFF334155))),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.play_circle_fill_rounded,
-                    color: AppColors.primary,
-                    size: 22,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      widget.title,
-                      style: GoogleFonts.inter(
-                        color: Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+        constraints: _isFullScreen
+            ? const BoxConstraints(
+                maxWidth: double.infinity,
+                maxHeight: double.infinity,
+              )
+            : const BoxConstraints(maxWidth: 880, maxHeight: 620),
+        child: SizedBox(
+          width: _isFullScreen ? MediaQuery.of(context).size.width : null,
+          height: _isFullScreen ? MediaQuery.of(context).size.height : null,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Top Bar
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                decoration: const BoxDecoration(
+                  color: Color(0xFF1E293B),
+                  border: Border(bottom: BorderSide(color: Color(0xFF334155))),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.play_circle_fill_rounded,
+                      color: AppColors.primary,
+                      size: 22,
                     ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close_rounded,
-                        color: Colors.white70, size: 22),
-                    tooltip: 'Close',
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ],
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        widget.title,
+                        style: GoogleFonts.inter(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    IconButton(
+                      icon: Icon(
+                        _isFullScreen
+                            ? Icons.fullscreen_exit_rounded
+                            : Icons.fullscreen_rounded,
+                        color: Colors.white70,
+                        size: 22,
+                      ),
+                      tooltip:
+                          _isFullScreen ? 'Exit Full Screen' : 'Full Screen',
+                      onPressed: _toggleFullScreen,
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded,
+                          color: Colors.white70, size: 22),
+                      tooltip: 'Close',
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ],
+                ),
               ),
-            ),
 
             // Video Player Body
             Expanded(
@@ -251,9 +316,10 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
               ),
             ),
 
-            // Controls Bar (if initialized)
-            if (_isInitialized && _controller != null) _buildControlsBar(),
-          ],
+              // Controls Bar (if initialized)
+              if (_isInitialized && _controller != null) _buildControlsBar(),
+            ],
+          ),
         ),
       ),
     );
@@ -474,6 +540,20 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
                   });
                 },
                 tooltip: 'Mute/Unmute',
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                icon: Icon(
+                  _isFullScreen
+                      ? Icons.fullscreen_exit_rounded
+                      : Icons.fullscreen_rounded,
+                  color: Colors.white70,
+                  size: 20,
+                ),
+                onPressed: _toggleFullScreen,
+                tooltip: _isFullScreen ? 'Exit Full Screen' : 'Full Screen',
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
               ),
