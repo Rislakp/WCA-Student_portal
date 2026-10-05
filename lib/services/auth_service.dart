@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:student_frontend/core/constants/api_constants.dart';
 import 'package:student_frontend/models/auth_model.dart';
+import 'package:student_frontend/services/auth_storage.dart';
 
 /// Authentication Service managing student and admin login, registration,
 /// session persistence with Hive, and token storage in SharedPreferences.
@@ -16,15 +17,9 @@ class AuthService {
   static const String _userRoleKey = 'user_role';
   static const String _userDataKey = 'user_data';
   static const String _lastLoginTimestampKey = 'last_login_timestamp';
-  static const String _authBoxName = 'authBox';
-
   /// Helper to get or open the Hive [authBox].
   Future<Box> _getAuthBox() async {
-    if (Hive.isBoxOpen(_authBoxName)) {
-      return Hive.box(_authBoxName);
-    } else {
-      return await Hive.openBox(_authBoxName);
-    }
+    return AuthStorage.openAuthBox();
   }
 
   /// Internal core login implementation
@@ -206,18 +201,10 @@ class AuthService {
           );
         }
 
-        debugPrint('==================================================');
-        debugPrint('[AUTH] Student ID: $studentId');
-        debugPrint(
-            '[AUTH] Student Course: ${userModel?.course ?? responseData['course']}');
-        debugPrint(
-            '[AUTH] Student Course ID: ${userModel?.courseId ?? responseData['courseId']}');
-        debugPrint(
-            '[AUTH] Registered Course ID (Parsed): ${userModel?.registeredCourseId}');
-        debugPrint('==================================================');
+        debugPrint('[COURSE DEBUG] Login courseIds: ${userModel?.enrolledCourseIds ?? const <String>[]}');
 
         debugPrint(
-          'AuthService: Login successful for role "$role". Token: $token | Approved: $isApproved ($accountStatus)',
+          'AuthService: Login successful for role "$role". Approved: $isApproved ($accountStatus)',
         );
 
         return {
@@ -290,7 +277,7 @@ class AuthService {
     required String password,
   }) async {
     return await _performLogin(
-      endpointUrl: ApiConstants.login,
+      endpointUrl: ApiConstants.studentLogin,
       emailOrUsername: email,
       password: password,
       expectedRole: 'student',
@@ -928,10 +915,7 @@ class AuthService {
     try {
       final token = await getToken();
       if (token != null && token.trim().isNotEmpty) {
-        final maskedToken = token.length > 10
-            ? '${token.substring(0, 6)}...${token.substring(token.length - 4)}'
-            : '***';
-        debugPrint('[PROFILE AUTH] Token exists: true, Length: ${token.length}, Masked: $maskedToken');
+        debugPrint('[PROFILE AUTH] Token exists: true');
       } else {
         debugPrint('[PROFILE AUTH ERROR] No authentication token found in storage.');
         debugPrint('[PROFILE FETCH] fetchUserProfile RETURNING: null (unauthenticated)');
@@ -967,7 +951,7 @@ class AuthService {
       }
 
       debugPrint('[PROFILE RESPONSE] Endpoint: $profileEndpoint | HTTP status: ${response.statusCode}');
-      debugPrint('[PROFILE RESPONSE BODY] ${response.body}');
+      // Never print profile response bodies; they contain student PII.
 
       // Fallback endpoint if /api/auth/me returns 404 or 405
       if (response.statusCode == 404 || response.statusCode == 405) {
@@ -990,7 +974,7 @@ class AuthService {
           rethrow;
         }
         debugPrint('[PROFILE RESPONSE] Fallback endpoint: $profileEndpoint | HTTP status: ${response.statusCode}');
-        debugPrint('[PROFILE RESPONSE BODY] ${response.body}');
+        // Never print profile response bodies; they contain student PII.
       }
 
       if (response.statusCode == 401) {
@@ -1117,15 +1101,10 @@ class AuthService {
             user = UserModel.fromJson(userData);
             debugPrint('[PROFILE MODEL SUCCESS] Parsed UserModel:');
             debugPrint('  id: ${user.id}');
-            debugPrint('  name: ${user.name}');
-            debugPrint('  course: ${user.course}');
-            debugPrint('  courseId: ${user.courseId}');
-            debugPrint('  registeredCourseId: ${user.registeredCourseId}');
-            debugPrint('  isApproved: ${user.checkIsApproved} (${user.accountStatus})');
+            debugPrint('[COURSE DEBUG] Profile courseIds: ${user.enrolledCourseIds}');
           } catch (modelErr, modelStack) {
             debugPrint('[PROFILE MODEL PARSE ERROR] UserModel.fromJson failed: $modelErr');
             debugPrint('Stack: $modelStack');
-            debugPrint('Raw userData: $userData');
             throw FormatException('Error parsing student profile structure: $modelErr');
           }
 

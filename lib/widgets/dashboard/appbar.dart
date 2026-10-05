@@ -184,260 +184,403 @@ class _CustomAppBarState extends State<CustomAppBar> {
     );
   }
 
-  // Widget: Clean Logged-in User Profile Card
+  // Widget: Clean Logged-in User Profile Card (desktop / tablet)
   Widget _buildUserProfileCard(
     BuildContext context,
     UserModel user, {
     bool isCompact = false,
   }) {
-    final String programName = (user.course != null && user.course!.trim().isNotEmpty) 
-        ? user.course!.trim() 
-        : ((user.enrolledCourse != null && user.enrolledCourse!.trim().isNotEmpty) ? user.enrolledCourse!.trim() : "No program selected");
+    return Consumer<CourseProvider>(
+      builder: (context, courseProvider, _) {
+        final String programName = courseProvider.selectedCourse?.title ??
+            (user.course?.trim().isNotEmpty == true
+                ? user.course!.trim()
+                : (user.enrolledCourse?.trim().isNotEmpty == true
+                    ? user.enrolledCourse!.trim()
+                    : 'No program selected'));
 
-    return PopupMenuButton<String>(
-      tooltip: 'Student Account',
-      offset: const Offset(0, 50),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: AppColors.border),
-      ),
-      onSelected: (value) async {
-        if (value == 'logout') {
-          context.read<CourseProvider>().clearSession();
-          await _authService.logout(context);
-          CustomAppBar.authNotifier.value++;
-        }
-      },
-      itemBuilder: (context) => [
-        PopupMenuItem(
-          enabled: false,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                user.name,
-                style: GoogleFonts.inter(
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
-                  fontSize: 18,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                programName,
-                style: GoogleFonts.inter(
-                  color: AppColors.textSecondary,
-                  fontSize: 14,
-                ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
+        return PopupMenuButton<String>(
+          tooltip: 'Student Account',
+          offset: const Offset(0, 50),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: const BorderSide(color: AppColors.border),
           ),
-        ),
-        const PopupMenuDivider(),
-        PopupMenuItem(
-          value: 'logout',
-          child: Row(
-            children: [
-              const Icon(Icons.logout_rounded, size: 18, color: Colors.red),
-              const SizedBox(width: 10),
-              Text(
-                'Logout',
-                style: GoogleFonts.inter(
-                  color: Colors.red,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 17,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: Container(
-          padding: EdgeInsets.symmetric(
-            horizontal: isCompact ? 8 : 12,
-            vertical: 6,
-          ),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(30),
-            border: Border.all(color: AppColors.border),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.03),
-                blurRadius: 6,
-                offset: const Offset(0, 2),
-              ),
-            ],
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: const BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: LinearGradient(
-                    colors: [
-                      Color(0xFFF59E0B),
-                      Color(0xFFD97706),
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  user.initials,
-                  style: GoogleFonts.inter(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
-                  ),
-                ),
-              ),
-              if (!isCompact) ...[
-                const SizedBox(width: 10),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      user.name,
-                      style: GoogleFonts.inter(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                        color: AppColors.textPrimary,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+          onSelected: (value) async {
+            if (value == 'logout') {
+              courseProvider.clearSession();
+              await _authService.logout(context);
+              CustomAppBar.authNotifier.value++;
+            } else if (value.startsWith('switch_course:')) {
+              final courseId = value.substring('switch_course:'.length);
+              courseProvider.switchCourse(courseId);
+            }
+          },
+          itemBuilder: (context) {
+            final items = <PopupMenuEntry<String>>[];
+
+            // ── Header: student name + current program ────────────────────
+            items.add(PopupMenuItem(
+              enabled: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    user.name,
+                    style: GoogleFonts.inter(
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.textPrimary,
+                      fontSize: 18,
                     ),
-                    Text(
-                      programName,
-                      style: GoogleFonts.inter(
-                        fontWeight: FontWeight.w500,
-                        fontSize: 12,
-                        color: AppColors.textSecondary,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    programName,
+                    style: GoogleFonts.inter(
+                      color: AppColors.textSecondary,
+                      fontSize: 14,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ));
+
+            // ── Multi-course switcher section ─────────────────────────────
+            if (courseProvider.hasMultipleCourses) {
+              items.add(const PopupMenuDivider());
+              items.add(PopupMenuItem(
+                enabled: false,
+                height: 28,
+                child: Text(
+                  'Switch Course',
+                  style: GoogleFonts.inter(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textMuted,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+              ));
+              for (final course in courseProvider.enrolledCourseObjects) {
+                final isSelected =
+                    courseProvider.selectedCourseId?.toLowerCase() ==
+                        course.canonicalCourseId.toLowerCase();
+                items.add(PopupMenuItem<String>(
+                  value: 'switch_course:${course.canonicalCourseId}',
+                  child: Row(
+                    children: [
+                      Icon(
+                        isSelected
+                            ? Icons.radio_button_checked_rounded
+                            : Icons.radio_button_unchecked_rounded,
+                        size: 16,
+                        color: isSelected
+                            ? AppColors.primary
+                            : AppColors.textMuted,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          course.title,
+                          style: GoogleFonts.inter(
+                            fontSize: 14,
+                            fontWeight: isSelected
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                            color: isSelected
+                                ? AppColors.primary
+                                : AppColors.textPrimary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ));
+              }
+            }
+
+            // ── Logout ────────────────────────────────────────────────────
+            items.add(const PopupMenuDivider());
+            items.add(PopupMenuItem<String>(
+              value: 'logout',
+              child: Row(
+                children: [
+                  const Icon(Icons.logout_rounded, size: 18, color: Colors.red),
+                  const SizedBox(width: 10),
+                  Text(
+                    'Logout',
+                    style: GoogleFonts.inter(
+                      color: Colors.red,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 17,
+                    ),
+                  ),
+                ],
+              ),
+            ));
+
+            return items;
+          },
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: Container(
+              padding: EdgeInsets.symmetric(
+                horizontal: isCompact ? 8 : 12,
+                vertical: 6,
+              ),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(30),
+                border: Border.all(color: AppColors.border),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.03),
+                    blurRadius: 6,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: const BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        colors: [
+                          Color(0xFFF59E0B),
+                          Color(0xFFD97706),
+                        ],
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      user.initials,
+                      style: GoogleFonts.inter(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
+                    ),
+                  ),
+                  if (!isCompact) ...[
+                    const SizedBox(width: 10),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          user.name,
+                          style: GoogleFonts.inter(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 15,
+                            color: AppColors.textPrimary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          programName,
+                          style: GoogleFonts.inter(
+                            fontWeight: FontWeight.w500,
+                            fontSize: 12,
+                            color: AppColors.textSecondary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
                     ),
                   ],
-                ),
-              ],
-              const SizedBox(width: 6),
-              const Icon(
-                Icons.keyboard_arrow_down_rounded,
-                size: 18,
-                color: AppColors.textSecondary,
+                  const SizedBox(width: 6),
+                  const Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 18,
+                    color: AppColors.textSecondary,
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
   // Widget: Mobile compact Avatar button
   Widget _buildUserAvatarOnly(BuildContext context, UserModel user) {
-    final String programName = (user.course != null && user.course!.trim().isNotEmpty) 
-        ? user.course!.trim() 
-        : ((user.enrolledCourse != null && user.enrolledCourse!.trim().isNotEmpty) ? user.enrolledCourse!.trim() : "No program selected");
+    return Consumer<CourseProvider>(
+      builder: (context, courseProvider, _) {
+        final String programName = courseProvider.selectedCourse?.title ??
+            (user.course?.trim().isNotEmpty == true
+                ? user.course!.trim()
+                : (user.enrolledCourse?.trim().isNotEmpty == true
+                    ? user.enrolledCourse!.trim()
+                    : 'No program selected'));
 
-    return PopupMenuButton<String>(
-      tooltip: 'Student Account',
-      offset: const Offset(0, 44),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: AppColors.border),
-      ),
-      onSelected: (value) async {
-        if (value == 'logout') {
-          context.read<CourseProvider>().clearSession();
-          await _authService.logout(context);
-          CustomAppBar.authNotifier.value++;
-        }
-      },
-      itemBuilder: (context) => [
-        PopupMenuItem(
-          enabled: false,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                user.name,
-                style: GoogleFonts.inter(
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.textPrimary,
-                  fontSize: 18,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                programName,
-                style: GoogleFonts.inter(
-                  color: AppColors.textSecondary,
-                  fontSize: 14,
-                ),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
+        return PopupMenuButton<String>(
+          tooltip: 'Student Account',
+          offset: const Offset(0, 44),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: const BorderSide(color: AppColors.border),
           ),
-        ),
-        const PopupMenuDivider(),
-        PopupMenuItem(
-          value: 'logout',
-          child: Row(
-            children: [
-              const Icon(Icons.logout_rounded, size: 18, color: Colors.red),
-              const SizedBox(width: 10),
-              Text(
-                'Logout',
+          onSelected: (value) async {
+            if (value == 'logout') {
+              courseProvider.clearSession();
+              await _authService.logout(context);
+              CustomAppBar.authNotifier.value++;
+            } else if (value.startsWith('switch_course:')) {
+              final courseId = value.substring('switch_course:'.length);
+              courseProvider.switchCourse(courseId);
+            }
+          },
+          itemBuilder: (context) {
+            final items = <PopupMenuEntry<String>>[];
+
+            items.add(PopupMenuItem(
+              enabled: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    user.name,
+                    style: GoogleFonts.inter(
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.textPrimary,
+                      fontSize: 18,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    programName,
+                    style: GoogleFonts.inter(
+                      color: AppColors.textSecondary,
+                      fontSize: 14,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ));
+
+            if (courseProvider.hasMultipleCourses) {
+              items.add(const PopupMenuDivider());
+              items.add(PopupMenuItem(
+                enabled: false,
+                height: 28,
+                child: Text(
+                  'Switch Course',
+                  style: GoogleFonts.inter(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textMuted,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+              ));
+              for (final course in courseProvider.enrolledCourseObjects) {
+                final isSelected =
+                    courseProvider.selectedCourseId?.toLowerCase() ==
+                        course.canonicalCourseId.toLowerCase();
+                items.add(PopupMenuItem<String>(
+                  value: 'switch_course:${course.canonicalCourseId}',
+                  child: Row(
+                    children: [
+                      Icon(
+                        isSelected
+                            ? Icons.radio_button_checked_rounded
+                            : Icons.radio_button_unchecked_rounded,
+                        size: 16,
+                        color: isSelected
+                            ? AppColors.primary
+                            : AppColors.textMuted,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          course.title,
+                          style: GoogleFonts.inter(
+                            fontSize: 14,
+                            fontWeight: isSelected
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                            color: isSelected
+                                ? AppColors.primary
+                                : AppColors.textPrimary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ));
+              }
+            }
+
+            items.add(const PopupMenuDivider());
+            items.add(PopupMenuItem<String>(
+              value: 'logout',
+              child: Row(
+                children: [
+                  const Icon(Icons.logout_rounded, size: 18, color: Colors.red),
+                  const SizedBox(width: 10),
+                  Text(
+                    'Logout',
+                    style: GoogleFonts.inter(
+                      color: Colors.red,
+                      fontWeight: FontWeight.w600,
+                      fontSize: 17,
+                    ),
+                  ),
+                ],
+              ),
+            ));
+
+            return items;
+          },
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            child: Container(
+              width: 36,
+              height: 36,
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(
+                  colors: [
+                    Color(0xFFF59E0B),
+                    Color(0xFFD97706),
+                  ],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                user.initials,
                 style: GoogleFonts.inter(
-                  color: Colors.red,
-                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
                   fontSize: 17,
                 ),
               ),
-            ],
-          ),
-        ),
-      ],
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: Container(
-          width: 36,
-          height: 36,
-          decoration: const BoxDecoration(
-            shape: BoxShape.circle,
-            gradient: LinearGradient(
-              colors: [
-                Color(0xFFF59E0B),
-                Color(0xFFD97706),
-              ],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
             ),
           ),
-          alignment: Alignment.center,
-          child: Text(
-            user.initials,
-            style: GoogleFonts.inter(
-              color: Colors.white,
-              fontWeight: FontWeight.bold,
-              fontSize: 17,
-            ),
-          ),
-        ),
-      ),
+        );
+      },
     );
   }
 

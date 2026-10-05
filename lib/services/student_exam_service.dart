@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:hive_flutter/hive_flutter.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:student_frontend/core/constants/api_constants.dart';
@@ -8,6 +7,7 @@ import 'package:student_frontend/models/active_exam_model.dart';
 import 'package:student_frontend/models/student_exam_model.dart';
 import 'package:student_frontend/models/test_result_model.dart';
 import 'package:student_frontend/services/auth_service.dart';
+import 'package:student_frontend/services/auth_storage.dart';
 import 'package:student_frontend/models/auth_model.dart';
 import 'package:student_frontend/models/student_result_model.dart';
 import 'package:student_frontend/services/student_result_service.dart';
@@ -18,21 +18,13 @@ import 'package:student_frontend/services/student_result_service.dart';
 /// Uses [ApiConstants.studentExams] as the base URL so the [ApiConstants.isLocalDev]
 /// toggle is honoured automatically.
 class StudentExamService {
-  static const String _authBoxName = 'authBox';
-
   /// Retrieves the JWT token, checking Hive first then SharedPreferences.
   /// This mirrors [AuthService.getToken()] to avoid false "Session expired" errors.
   Future<String?> _getAuthToken() async {
     try {
-      if (Hive.isBoxOpen(_authBoxName)) {
-        final box = Hive.box(_authBoxName);
-        final String? hiveToken = box.get('token');
-        if (hiveToken != null && hiveToken.isNotEmpty) return hiveToken;
-      } else {
-        final box = await Hive.openBox(_authBoxName);
-        final String? hiveToken = box.get('token');
-        if (hiveToken != null && hiveToken.isNotEmpty) return hiveToken;
-      }
+      final box = await AuthStorage.openAuthBox();
+      final String? hiveToken = box.get('token');
+      if (hiveToken != null && hiveToken.isNotEmpty) return hiveToken;
     } catch (e) {
       debugPrint('StudentExamService: Hive token read failed: $e');
     }
@@ -61,7 +53,9 @@ class StudentExamService {
   static final Map<String, List<StudentExamModel>> _cachedExamData = {};
 
   /// Extracts all normalized (trimmed, lowercase) identifiers associated with
-  /// the student's registered course (IDs, references, titles, names, subscriptions).
+  /// the student's registered course(s).
+  /// For multi-course students, includes all enrolled course IDs from the
+  /// canonical enrolledCourseIds[] field.
   static Set<String> getStudentCourseIdentifiers(UserModel? user) {
     if (user == null) return const {};
     final Set<String> identifiers = {};
@@ -95,6 +89,14 @@ class StudentExamService {
       }
     }
 
+    // ── Multi-course canonical: include all enrolled course IDs ──────────────
+    for (final id in user.enrolledCourseIds) {
+      addVal(id);
+    }
+    // ────────────────────────────────────────────────────────────────────────
+
+    // Legacy single-course fallback (also handles cases where enrolledCourseIds
+    // isn't populated but the user has a courseId / courseRef / course field).
     addVal(user.courseId);
     addVal(user.courseRef);
     addVal(user.registeredCourseId);

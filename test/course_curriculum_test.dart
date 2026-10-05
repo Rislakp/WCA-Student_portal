@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:student_frontend/models/auth_model.dart';
+import 'package:student_frontend/pages/courses/models/course_model.dart';
 import 'package:student_frontend/services/auth_service.dart';
 import 'package:student_frontend/services/course_service.dart';
 
@@ -17,6 +18,23 @@ class _FakeAuthService extends AuthService {
 }
 
 void main() {
+  test('does not fall back to stale faculty after instructor is unassigned', () {
+    final removedInstructor = CourseModel.fromJson({
+      'id': 'course-a',
+      'title': 'Course A',
+      'instructor': null,
+      'faculty': 'Former Instructor',
+    });
+    final currentInstructor = CourseModel.fromJson({
+      'id': 'course-b',
+      'title': 'Course B',
+      'faculty': {'name': 'Current Instructor'},
+    });
+
+    expect(removedInstructor.instructor, isEmpty);
+    expect(currentInstructor.instructor, 'Current Instructor');
+  });
+
   test('parses modules and content items beside nested course data', () async {
     final service = CourseService(
       authService: _FakeAuthService(),

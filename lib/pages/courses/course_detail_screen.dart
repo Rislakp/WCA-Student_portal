@@ -71,8 +71,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       _courseLoadError = null;
     });
     try {
-      final detailedCourse = await _courseService.getCourseById(_course.id);
-      final progressData = await _courseService.getCourseProgress(_course.id);
+      final detailedCourse = await _courseService.getCourseById(_course.courseId);
+      final progressData = await _courseService.getCourseProgress(_course.courseId);
       if (detailedCourse != null && mounted) {
         CourseProgressModel? parsedProgress;
         if (progressData != null) {
@@ -182,7 +182,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     final total = totalVideos + totalPdfs + totalAssignments + totalAttachments;
     debugPrint(
       '[CONTENT ITEM COUNT]\n'
-      'Course: ${course.title} (${course.id})\n'
+      'Course: ${course.title} (${course.courseId})\n'
       'Modules: ${course.modules.length}\n'
       'Total Items: $total\n'
       '  - Video Parts: $totalVideos\n'
@@ -221,7 +221,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       });
     }
     _courseService.updateLessonProgress(
-      courseId: _course.id,
+      courseId: _course.courseId,
       moduleId: moduleId,
       lessonId: lessonId,
       videoProgress: videoProgress,
@@ -230,7 +230,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       pdfDownloaded: pdfDownloaded,
     ).then((success) {
       if (success) {
-        _courseService.getCourseProgress(_course.id).then((freshProgress) {
+        _courseService.getCourseProgress(_course.courseId).then((freshProgress) {
           if (freshProgress != null && mounted) {
             final parsed = CourseProgressModel.fromJson(freshProgress);
             debugPrint(
@@ -268,7 +268,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     if (moduleId.isEmpty || lessonId.isEmpty || itemId.isEmpty) return;
     try {
       final result = await _courseService.updateContentItemProgress(
-        courseId: _course.id,
+      courseId: _course.courseId,
         moduleId: moduleId,
         lessonId: lessonId,
         itemId: itemId,
@@ -279,7 +279,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
 
       Map<String, dynamic>? progressData = result;
       // Fetch authoritative progress from server to synchronize
-      final freshProgress = await _courseService.getCourseProgress(_course.id);
+      final freshProgress = await _courseService.getCourseProgress(_course.courseId);
       if (freshProgress != null) {
         progressData = freshProgress;
       }
@@ -320,7 +320,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     if (durationSeconds <= 0) return;
     try {
       final result = await _courseService.recordStudyTime(
-        courseId: _course.id,
+      courseId: _course.courseId,
         durationSeconds: durationSeconds,
         moduleId: moduleId,
         lessonId: lessonId,
@@ -328,7 +328,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         itemType: itemType,
       );
       if (result != null) {
-        final freshProgress = await _courseService.getCourseProgress(_course.id);
+        final freshProgress = await _courseService.getCourseProgress(_course.courseId);
         if (freshProgress != null && mounted) {
           final parsed = CourseProgressModel.fromJson(freshProgress);
           debugPrint(
@@ -549,9 +549,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             decoration: BoxDecoration(
-              color: const Color(0xFFDCFCE7),
+              color: AppColors.primaryLight,
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: const Color(0xFF86EFAC)),
+              border: Border.all(color: AppColors.primaryBorder),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -559,13 +559,13 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 const Icon(
                   Icons.check_circle_rounded,
                   size: 14,
-                  color: Color(0xFF15803D),
+                  color: AppColors.primary,
                 ),
                 const SizedBox(width: 6),
                 Text(
                   'Enrolled & Active',
                   style: GoogleFonts.inter(
-                    color: const Color(0xFF15803D),
+                    color: AppColors.primary,
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                   ),
@@ -691,30 +691,30 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     alignment: WrapAlignment.start,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      // Instructor Badge
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const CircleAvatar(
-                            radius: 14,
-                            backgroundColor: AppColors.primary,
-                            child: Icon(
-                              Icons.person_rounded,
-                              size: 16,
-                              color: Colors.white,
+                      if (course.instructor.trim().isNotEmpty)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const CircleAvatar(
+                              radius: 14,
+                              backgroundColor: AppColors.primary,
+                              child: Icon(
+                                Icons.person_rounded,
+                                size: 16,
+                                color: Colors.white,
+                              ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            course.instructor,
-                            style: GoogleFonts.inter(
-                              color: Colors.white,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
+                            const SizedBox(width: 8),
+                            Text(
+                              course.instructor,
+                              style: GoogleFonts.inter(
+                                color: Colors.white,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
+                          ],
+                        ),
                       // Duration Pill
                       _buildHeaderMetaChip(
                         icon: Icons.schedule_rounded,
@@ -1017,17 +1017,17 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     _buildStatTag(
                       icon: Icons.menu_book_rounded,
                       label: '$totalLessonsCount Lessons',
-                      color: const Color(0xFF0D9488),
+                      color: AppColors.primaryDark,
                     ),
                     _buildStatTag(
                       icon: Icons.play_circle_outline_rounded,
                       label: '$totalVideosCount Video Lectures',
-                      color: const Color(0xFF2563EB),
+                      color: AppColors.primaryHover,
                     ),
                     _buildStatTag(
                       icon: Icons.description_outlined,
                       label: '$totalDocsCount Study Notes / PDFs',
-                      color: const Color(0xFFDC2626),
+                      color: AppColors.primary,
                     ),
                   ],
                 ),
@@ -1219,8 +1219,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         if (!_isLessonComplete(progress)) continue;
         _activityLogs.add({
           'icon': Icons.task_alt_rounded,
-          'iconBg': const Color(0xFFDCFCE7),
-          'iconColor': const Color(0xFF15803D),
+          'iconBg': AppColors.primaryLight,
+          'iconColor': AppColors.primary,
           'title': 'Completed Lesson',
           'subtitle': (lessonMap['lessonTitle'] ?? lessonMap['title'] ?? 'Course lesson').toString(),
           'occurredAt': _activityDate(progress),
@@ -2105,7 +2105,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 icon: Icons.picture_as_pdf_rounded,
                 title: 'PDF NOTES & STUDY DOCUMENTS',
                 count: pdfNotes.length,
-                color: const Color(0xFFDC2626),
+                  color: AppColors.primaryDark,
               ),
               ...pdfNotes.asMap().entries.map((entry) {
                 final idx = entry.key + 1;
@@ -2152,7 +2152,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 icon: Icons.assignment_rounded,
                 title: 'ATTACHMENTS & TASK WORKSHEETS',
                 count: attachments.length,
-                color: const Color(0xFF0D9488),
+                color: AppColors.primaryHover,
               ),
               ...attachments.asMap().entries.map((entry) {
                 final idx = entry.key + 1;
@@ -2580,7 +2580,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             height: 34,
             decoration: BoxDecoration(
               color: isEnrolled
-                  ? const Color(0xFFFEE2E2)
+                  ? AppColors.primaryLight
                   : const Color(0xFFF1F5F9),
               borderRadius: BorderRadius.circular(8),
             ),
@@ -2591,7 +2591,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     : Icons.lock_outline_rounded,
                 size: 18,
                 color:
-                    isEnrolled ? const Color(0xFFDC2626) : AppColors.textMuted,
+                    isEnrolled ? AppColors.primary : AppColors.textMuted,
               ),
             ),
           ),
@@ -2742,7 +2742,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             height: 34,
             decoration: BoxDecoration(
               color: isEnrolled
-                  ? const Color(0xFFCCFBF1)
+                  ? AppColors.primaryLight
                   : const Color(0xFFF1F5F9),
               borderRadius: BorderRadius.circular(8),
             ),
@@ -2753,7 +2753,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     : Icons.lock_outline_rounded,
                 size: 18,
                 color:
-                    isEnrolled ? const Color(0xFF0F766E) : AppColors.textMuted,
+                    isEnrolled ? AppColors.primaryDark : AppColors.textMuted,
               ),
             ),
           ),
@@ -2889,9 +2889,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       margin: const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
-        color: const Color(0xFFEEF2FF),
+        color: AppColors.primaryLight,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFC7D2FE), width: 1.2),
+        border: Border.all(color: AppColors.primaryBorder, width: 1.2),
       ),
       child: Row(
         children: [
@@ -2899,7 +2899,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             width: 36,
             height: 36,
             decoration: BoxDecoration(
-              color: const Color(0xFF4F46E5),
+              color: AppColors.primary,
               borderRadius: BorderRadius.circular(8),
             ),
             child: const Center(
@@ -2920,7 +2920,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                         style: GoogleFonts.inter(
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
-                          color: const Color(0xFF312E81),
+                          color: AppColors.primaryDark,
                         ),
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -2930,7 +2930,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 5, vertical: 1.5),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFE0E7FF),
+                        color: AppColors.primaryLight,
                         borderRadius: BorderRadius.circular(4),
                       ),
                       child: Text(
@@ -2938,7 +2938,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                         style: GoogleFonts.inter(
                           fontSize: 9.5,
                           fontWeight: FontWeight.w600,
-                          color: const Color(0xFF3730A3),
+                          color: AppColors.primary,
                         ),
                       ),
                     ),
@@ -2949,7 +2949,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   'Join real-time lecture with instructor & peers',
                   style: GoogleFonts.inter(
                     fontSize: 11,
-                    color: const Color(0xFF4338CA),
+                    color: AppColors.primaryHover,
                   ),
                 ),
               ],
@@ -2994,7 +2994,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             ),
             style: ElevatedButton.styleFrom(
               backgroundColor: isEnrolled
-                  ? const Color(0xFF4F46E5)
+                  ? AppColors.primary
                   : const Color(0xFF94A3B8),
               foregroundColor: Colors.white,
               elevation: 0,
@@ -3116,10 +3116,10 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             decoration: BoxDecoration(
               color: Colors.white,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: const Color(0xFF86EFAC)),
+              border: Border.all(color: AppColors.primaryBorder),
               boxShadow: [
                 BoxShadow(
-                  color: const Color(0xFF22C55E).withValues(alpha: 0.08),
+                  color: AppColors.primary.withValues(alpha: 0.08),
                   blurRadius: 10,
                   offset: const Offset(0, 4),
                 ),
@@ -3133,12 +3133,12 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFDCFCE7),
+                        color: AppColors.primaryLight,
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: const Icon(
                         Icons.verified_user_rounded,
-                        color: Color(0xFF15803D),
+                        color: AppColors.primary,
                         size: 22,
                       ),
                     ),
@@ -3152,7 +3152,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                             style: GoogleFonts.inter(
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
-                              color: const Color(0xFF15803D),
+                              color: AppColors.primary,
                             ),
                           ),
                           Text(
@@ -3424,7 +3424,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                 decoration: BoxDecoration(
                   color: isEnrolled
-                      ? const Color(0xFFDCFCE7)
+                      ? AppColors.primaryLight
                       : const Color(0xFFF1F5F9),
                   borderRadius: BorderRadius.circular(20),
                 ),
@@ -3434,7 +3434,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
                     color: isEnrolled
-                        ? const Color(0xFF15803D)
+                        ? AppColors.primary
                         : AppColors.textMuted,
                   ),
                 ),
@@ -3480,7 +3480,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                       ? '${effectiveStudyHours.toStringAsFixed(1)} hrs'
                       : '0.0 hrs',
                   icon: Icons.access_time_rounded,
-                  color: const Color(0xFF2563EB),
+                  color: AppColors.primaryHover,
                 ),
                 Container(width: 1, height: 26, color: const Color(0xFFCBD5E1)),
                 _buildMetricCol(
@@ -3490,7 +3490,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   color: isEnrolled &&
                           (effectiveStatus == 'In Progress' ||
                               effectiveStatus == 'Completed')
-                      ? const Color(0xFF16A34A)
+                      ? AppColors.primaryDark
                       : AppColors.textMuted,
                 ),
               ],
@@ -3515,7 +3515,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               final act = entry.value;
               return _buildActivityItem(
                 icon: act['icon'] as IconData? ?? Icons.history_edu_rounded,
-                iconBg: act['iconBg'] as Color? ?? const Color(0xFFEFF6FF),
+                iconBg: act['iconBg'] as Color? ?? AppColors.primaryLight,
                 iconColor: act['iconColor'] as Color? ?? AppColors.primary,
                 title: (act['title'] ?? 'Course Activity').toString(),
                 subtitle: (act['subtitle'] ?? '').toString(),

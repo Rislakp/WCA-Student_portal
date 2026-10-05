@@ -3,6 +3,9 @@ import '../../../../utils/document_viewer_utils.dart';
 
 class CourseModel {
   final String id;
+  /// Stable backend course code used for enrollment and student-course APIs.
+  /// `id` remains the Mongo document ID for endpoints that require it.
+  final String canonicalCourseId;
   final String title;
   final String instructor;
   final String category;
@@ -43,7 +46,7 @@ class CourseModel {
     return DocumentViewerUtils.resolveUrl(b);
   }
 
-  String get courseId => id;
+  String get courseId => canonicalCourseId.isNotEmpty ? canonicalCourseId : id;
   String get faculty => instructor;
   bool get isFree => price <= 0;
   bool get isPublished =>
@@ -53,6 +56,7 @@ class CourseModel {
 
   const CourseModel({
     required this.id,
+    this.canonicalCourseId = '',
     required this.title,
     required this.instructor,
     this.category = '',
@@ -73,6 +77,7 @@ class CourseModel {
 
   CourseModel copyWith({
     String? id,
+    String? canonicalCourseId,
     String? title,
     String? instructor,
     String? category,
@@ -92,6 +97,7 @@ class CourseModel {
   }) {
     return CourseModel(
       id: id ?? this.id,
+      canonicalCourseId: canonicalCourseId ?? this.canonicalCourseId,
       title: title ?? this.title,
       instructor: instructor ?? this.instructor,
       category: category ?? this.category,
@@ -113,7 +119,8 @@ class CourseModel {
 
   Map<String, dynamic> toJson() {
     return {
-      'courseId': id,
+      'courseId': courseId,
+      'canonicalCourseId': canonicalCourseId,
       'id': id,
       'courseTitle': title,
       'title': title,
@@ -188,6 +195,55 @@ class CourseModel {
       return val?.toString().trim() ?? defaultVal;
     }
 
+    String parseInstructor(Map<String, dynamic> course) {
+      for (final key in const [
+        'instructor',
+        'instructorName',
+        'faculty',
+        'facultyName',
+        'teacher',
+        'teacherName',
+      ]) {
+        if (!course.containsKey(key)) continue;
+        final raw = course[key];
+        if (raw == null) return '';
+        String name = '';
+        if (raw is Map) {
+          final instructor = Map<String, dynamic>.from(raw);
+          name = (instructor['name'] ??
+                  instructor['fullName'] ??
+                  instructor['displayName'] ??
+                  instructor['instructorName'] ??
+                  instructor['facultyName'] ??
+                  [instructor['firstName'], instructor['lastName']]
+                      .whereType<String>()
+                      .where((part) => part.trim().isNotEmpty)
+                      .join(' '))
+              .toString()
+              .trim();
+        } else if (raw is String) {
+          name = raw.trim();
+        }
+        final normalized = name.toLowerCase();
+        if (name.isNotEmpty &&
+            !const {
+              'null',
+              'unknown',
+              'instructor unknown',
+              'faculty member',
+              'unassigned',
+              'not assigned',
+              'n/a',
+            }.contains(normalized)) {
+          return name;
+        }
+        // An explicitly present but empty/unassigned primary field wins over
+        // legacy aliases that may still contain a removed instructor's name.
+        return '';
+      }
+      return '';
+    }
+
     List<Map<String, dynamic>> parsedModules = [];
     if (json['modules'] is List) {
       for (final m in json['modules']) {
@@ -247,11 +303,9 @@ class CourseModel {
       // Student profiles use the Mongo/ObjectId reference. Keep the course
       // document identifier here as well; `courseId` can be a business code.
       id: parseString(json['_id'] ?? json['id'] ?? json['courseId']),
+      canonicalCourseId: parseString(json['courseId'] ?? json['course_id'] ?? json['code'] ?? json['_id'] ?? json['id']),
       title: parseString(json['courseTitle'] ?? json['title'] ?? json['name']),
-      instructor: parseString(
-        json['instructor'] ?? json['faculty'] ?? json['teacher'],
-        'Faculty Member',
-      ),
+      instructor: parseInstructor(json),
       category: parseString(
         json['category'] ?? json['courseType'] ?? json['subject'],
         'Homeopathy',
