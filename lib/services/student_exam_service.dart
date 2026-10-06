@@ -22,8 +22,7 @@ class StudentExamService {
   /// This mirrors [AuthService.getToken()] to avoid false "Session expired" errors.
   Future<String?> _getAuthToken() async {
     try {
-      final box = await AuthStorage.openAuthBox();
-      final String? hiveToken = box.get('token');
+      final String? hiveToken = await AuthStorage.read<String>('token');
       if (hiveToken != null && hiveToken.isNotEmpty) return hiveToken;
     } catch (e) {
       debugPrint('StudentExamService: Hive token read failed: $e');

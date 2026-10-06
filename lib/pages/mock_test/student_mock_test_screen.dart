@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:student_frontend/models/active_exam_model.dart';
 import 'package:student_frontend/models/student_exam_model.dart';
+import 'package:student_frontend/pages/courses/models/course_model.dart';
+import 'package:student_frontend/pages/courses/provider/course_provider.dart';
 import 'package:student_frontend/services/auth_service.dart';
 import 'package:student_frontend/services/student_exam_service.dart';
 import 'package:student_frontend/pages/mock_test/active_exam_screen.dart';
@@ -184,6 +187,8 @@ class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final enrolledCourses =
+        context.watch<CourseProvider>().enrolledCourseObjects;
     final double screenWidth = MediaQuery.of(context).size.width;
 
     final bool isMobile = screenWidth < 640;
@@ -356,7 +361,11 @@ class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
                       }
 
                       // Data State: Responsive Grid
-                      return _buildResponsiveGrid(context, exams);
+                      return _buildResponsiveGrid(
+                        context,
+                        exams,
+                        enrolledCourses,
+                      );
                     },
                   ),
                 ],
@@ -585,6 +594,7 @@ class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
   Widget _buildResponsiveGrid(
     BuildContext context,
     List<StudentExamModel> exams,
+    List<CourseModel> enrolledCourses,
   ) {
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -615,6 +625,9 @@ class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
               width: itemWidth,
               child: StudentExamCard(
                 exam: exam,
+                courseLabel: exam.isCourseTest
+                    ? resolveStudentExamCourseLabel(exam, enrolledCourses)
+                    : null,
                 onStartTest: () => _handleStartExam(exam),
                 onContinueTest: () => _handleStartExam(exam),
                 onViewResult: () {

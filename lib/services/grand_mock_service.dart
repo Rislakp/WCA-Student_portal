@@ -18,8 +18,7 @@ class GrandMockService {
   /// Retrieves the JWT token, checking Hive first then SharedPreferences.
   Future<String?> _getAuthToken() async {
     try {
-      final box = await AuthStorage.openAuthBox();
-      final String? hiveToken = box.get('token');
+      final String? hiveToken = await AuthStorage.read<String>('token');
       if (hiveToken != null && hiveToken.isNotEmpty) return hiveToken;
     } catch (e) {
       debugPrint('GrandMockService: Hive token read failed: $e');
