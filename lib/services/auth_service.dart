@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:hive_flutter/hive_flutter.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:student_frontend/core/constants/api_constants.dart';
 import 'package:student_frontend/models/auth_model.dart';
+import 'package:student_frontend/services/auth_storage.dart';
 
 /// Authentication Service managing student and admin login, registration,
 /// session persistence with Hive, and token storage in SharedPreferences.
@@ -16,17 +16,6 @@ class AuthService {
   static const String _userRoleKey = 'user_role';
   static const String _userDataKey = 'user_data';
   static const String _lastLoginTimestampKey = 'last_login_timestamp';
-  static const String _authBoxName = 'authBox';
-
-  /// Helper to get or open the Hive [authBox].
-  Future<Box> _getAuthBox() async {
-    if (Hive.isBoxOpen(_authBoxName)) {
-      return Hive.box(_authBoxName);
-    } else {
-      return await Hive.openBox(_authBoxName);
-    }
-  }
-
   /// Internal core login implementation
   Future<Map<String, dynamic>> _performLogin({
     required String endpointUrl,
@@ -171,25 +160,23 @@ class AuthService {
         // ========================================================
         // SAVE SESSION DATA LOCALLY USING HIVE & SHAREDPREFERENCES
         // ========================================================
-        final Box authBox = await _getAuthBox();
-        await authBox.put('token', token);
-        await authBox.put('role', role);
-        await authBox.put('isLoggedIn', true);
-        await authBox.put('userEmail', emailOrUsername);
-        await authBox.put('loginTimestamp', loginTimestamp);
-        await authBox.put('isApproved', isApproved);
-        await authBox.put('accountStatus', accountStatus);
-
+        final sessionData = <String, dynamic>{
+          'token': token,
+          'role': role,
+          'isLoggedIn': true,
+          'userEmail': emailOrUsername,
+          'loginTimestamp': loginTimestamp,
+          'isApproved': isApproved,
+          'accountStatus': accountStatus,
+        };
         if (studentId != null && studentId.isNotEmpty) {
-          await authBox.put('studentId', studentId);
+          sessionData['studentId'] = studentId;
         }
-
         if (userObj != null) {
-          await authBox.put(
-            'user',
-            userObj is String ? userObj : jsonEncode(userObj),
-          );
+          sessionData['user'] =
+              userObj is String ? userObj : jsonEncode(userObj);
         }
+        await AuthStorage.writeAll(sessionData);
 
         // Save to SharedPreferences
         final prefs = await SharedPreferences.getInstance();
@@ -206,18 +193,10 @@ class AuthService {
           );
         }
 
-        debugPrint('==================================================');
-        debugPrint('[AUTH] Student ID: $studentId');
-        debugPrint(
-            '[AUTH] Student Course: ${userModel?.course ?? responseData['course']}');
-        debugPrint(
-            '[AUTH] Student Course ID: ${userModel?.courseId ?? responseData['courseId']}');
-        debugPrint(
-            '[AUTH] Registered Course ID (Parsed): ${userModel?.registeredCourseId}');
-        debugPrint('==================================================');
+        debugPrint('[COURSE DEBUG] Login courseIds: ${userModel?.enrolledCourseIds ?? const <String>[]}');
 
         debugPrint(
-          'AuthService: Login successful for role "$role". Token: $token | Approved: $isApproved ($accountStatus)',
+          'AuthService: Login successful for role "$role". Approved: $isApproved ($accountStatus)',
         );
 
         return {
@@ -290,7 +269,7 @@ class AuthService {
     required String password,
   }) async {
     return await _performLogin(
-      endpointUrl: ApiConstants.login,
+      endpointUrl: ApiConstants.studentLogin,
       emailOrUsername: email,
       password: password,
       expectedRole: 'student',
@@ -422,27 +401,26 @@ class AuthService {
                 .toString();
 
         // Save token and user data locally (Hive & SharedPreferences)
-        final Box authBox = await _getAuthBox();
+        final sessionData = <String, dynamic>{};
         if (token != null && token.isNotEmpty) {
-          await authBox.put('token', token);
-          await authBox.put('role', 'student');
-          await authBox.put('isLoggedIn', true);
+          sessionData['token'] = token;
+          sessionData['role'] = 'student';
+          sessionData['isLoggedIn'] = true;
           await saveToken(token);
         }
 
-        await authBox.put('isApproved', isApproved);
-        await authBox.put('accountStatus', accountStatus);
+        sessionData['isApproved'] = isApproved;
+        sessionData['accountStatus'] = accountStatus;
 
         if (studentId != null && studentId.isNotEmpty) {
-          await authBox.put('studentId', studentId);
+          sessionData['studentId'] = studentId;
         }
 
         if (userObj != null) {
-          await authBox.put(
-            'user',
-            userObj is String ? userObj : jsonEncode(userObj),
-          );
+          sessionData['user'] =
+              userObj is String ? userObj : jsonEncode(userObj);
         }
+        await AuthStorage.writeAll(sessionData);
 
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString(_userRoleKey, 'student');
@@ -744,8 +722,7 @@ class AuthService {
   /// Clears saved session data from Hive & SharedPreferences and logs out.
   Future<void> logout([BuildContext? context]) async {
     try {
-      final Box authBox = await _getAuthBox();
-      await authBox.clear();
+      await AuthStorage.clear();
 
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_authTokenKey);
@@ -765,8 +742,7 @@ class AuthService {
   /// Retrieves the saved JWT token from Hive or SharedPreferences.
   Future<String?> getToken() async {
     try {
-      final Box authBox = await _getAuthBox();
-      final String? token = authBox.get('token');
+      final String? token = await AuthStorage.read<String>('token');
       if (token != null && token.isNotEmpty) return token;
 
       final prefs = await SharedPreferences.getInstance();
@@ -780,8 +756,8 @@ class AuthService {
   /// Retrieves the stored login timestamp ISO string.
   Future<String?> getLastLoginTimestamp() async {
     try {
-      final Box authBox = await _getAuthBox();
-      final String? timestamp = authBox.get('loginTimestamp');
+      final String? timestamp =
+          await AuthStorage.read<String>('loginTimestamp');
       if (timestamp != null && timestamp.isNotEmpty) return timestamp;
 
       final prefs = await SharedPreferences.getInstance();
@@ -796,8 +772,7 @@ class AuthService {
   Future<void> recordLoginTimestamp([DateTime? timestamp]) async {
     try {
       final String tsStr = (timestamp ?? DateTime.now()).toIso8601String();
-      final Box authBox = await _getAuthBox();
-      await authBox.put('loginTimestamp', tsStr);
+      await AuthStorage.write('loginTimestamp', tsStr);
 
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_lastLoginTimestampKey, tsStr);
@@ -809,8 +784,7 @@ class AuthService {
   /// Retrieves the current authenticated user's role.
   Future<String?> getUserRole() async {
     try {
-      final Box authBox = await _getAuthBox();
-      final String? role = authBox.get('role');
+      final String? role = await AuthStorage.read<String>('role');
       if (role != null && role.isNotEmpty) return role.toLowerCase().trim();
 
       final prefs = await SharedPreferences.getInstance();
@@ -848,8 +822,7 @@ class AuthService {
   /// Retrieves the current authenticated student/user profile from local storage.
   Future<UserModel?> getCurrentUser() async {
     try {
-      final Box authBox = await _getAuthBox();
-      final dynamic rawUser = authBox.get('user');
+      final dynamic rawUser = await AuthStorage.read<dynamic>('user');
 
       if (rawUser != null) {
         if (rawUser is Map) {
@@ -874,11 +847,13 @@ class AuthService {
       final String? token = await getToken();
       if (token != null && token.isNotEmpty) {
         final String? email =
-            authBox.get('userEmail') ?? prefs.getString('userEmail');
-        final String? role =
-            authBox.get('role') ?? prefs.getString(_userRoleKey);
+            await AuthStorage.read<String>('userEmail') ??
+                prefs.getString('userEmail');
+        final String? role = await AuthStorage.read<String>('role') ??
+            prefs.getString(_userRoleKey);
         final String? studentId =
-            authBox.get('studentId') ?? prefs.getString('studentId');
+            await AuthStorage.read<String>('studentId') ??
+                prefs.getString('studentId');
 
         String derivedName = 'Student';
         if (email != null && email.contains('@')) {
@@ -928,10 +903,7 @@ class AuthService {
     try {
       final token = await getToken();
       if (token != null && token.trim().isNotEmpty) {
-        final maskedToken = token.length > 10
-            ? '${token.substring(0, 6)}...${token.substring(token.length - 4)}'
-            : '***';
-        debugPrint('[PROFILE AUTH] Token exists: true, Length: ${token.length}, Masked: $maskedToken');
+        debugPrint('[PROFILE AUTH] Token exists: true');
       } else {
         debugPrint('[PROFILE AUTH ERROR] No authentication token found in storage.');
         debugPrint('[PROFILE FETCH] fetchUserProfile RETURNING: null (unauthenticated)');
@@ -967,7 +939,7 @@ class AuthService {
       }
 
       debugPrint('[PROFILE RESPONSE] Endpoint: $profileEndpoint | HTTP status: ${response.statusCode}');
-      debugPrint('[PROFILE RESPONSE BODY] ${response.body}');
+      // Never print profile response bodies; they contain student PII.
 
       // Fallback endpoint if /api/auth/me returns 404 or 405
       if (response.statusCode == 404 || response.statusCode == 405) {
@@ -990,7 +962,7 @@ class AuthService {
           rethrow;
         }
         debugPrint('[PROFILE RESPONSE] Fallback endpoint: $profileEndpoint | HTTP status: ${response.statusCode}');
-        debugPrint('[PROFILE RESPONSE BODY] ${response.body}');
+        // Never print profile response bodies; they contain student PII.
       }
 
       if (response.statusCode == 401) {
@@ -1002,9 +974,10 @@ class AuthService {
       if (response.statusCode == 403) {
         debugPrint('[PROFILE AUTH ERROR] HTTP 403 Forbidden: Student account rejected or unauthorized.');
         // User account was explicitly rejected by administrator
-        final Box authBox = await _getAuthBox();
-        await authBox.put('isApproved', false);
-        await authBox.put('accountStatus', 'rejected');
+        await AuthStorage.writeAll({
+          'isApproved': false,
+          'accountStatus': 'rejected',
+        });
 
         final prefs = await SharedPreferences.getInstance();
         await prefs.setBool('isApproved', false);
@@ -1117,24 +1090,20 @@ class AuthService {
             user = UserModel.fromJson(userData);
             debugPrint('[PROFILE MODEL SUCCESS] Parsed UserModel:');
             debugPrint('  id: ${user.id}');
-            debugPrint('  name: ${user.name}');
-            debugPrint('  course: ${user.course}');
-            debugPrint('  courseId: ${user.courseId}');
-            debugPrint('  registeredCourseId: ${user.registeredCourseId}');
-            debugPrint('  isApproved: ${user.checkIsApproved} (${user.accountStatus})');
+            debugPrint('[COURSE DEBUG] Profile courseIds: ${user.enrolledCourseIds}');
           } catch (modelErr, modelStack) {
             debugPrint('[PROFILE MODEL PARSE ERROR] UserModel.fromJson failed: $modelErr');
             debugPrint('Stack: $modelStack');
-            debugPrint('Raw userData: $userData');
             throw FormatException('Error parsing student profile structure: $modelErr');
           }
 
           // Update Local Storage (Hive & SharedPreferences)
           try {
-            final Box authBox = await _getAuthBox();
-            await authBox.put('user', jsonEncode(user.toJson()));
-            await authBox.put('isApproved', user.checkIsApproved);
-            await authBox.put('accountStatus', user.accountStatus);
+            await AuthStorage.writeAll({
+              'user': jsonEncode(user.toJson()),
+              'isApproved': user.checkIsApproved,
+              'accountStatus': user.accountStatus,
+            });
 
             final prefs = await SharedPreferences.getInstance();
             await prefs.setString(_userDataKey, jsonEncode(user.toJson()));
@@ -1169,8 +1138,7 @@ class AuthService {
   /// Checks if current student user account is approved.
   Future<bool> isApproved() async {
     try {
-      final Box authBox = await _getAuthBox();
-      final bool? hiveApproved = authBox.get('isApproved');
+      final bool? hiveApproved = await AuthStorage.read<bool>('isApproved');
       if (hiveApproved != null) return hiveApproved;
 
       final prefs = await SharedPreferences.getInstance();

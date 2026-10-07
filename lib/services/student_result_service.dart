@@ -1,32 +1,21 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:hive_flutter/hive_flutter.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:student_frontend/core/constants/api_constants.dart';
 import 'package:student_frontend/models/student_result_model.dart';
 import 'package:student_frontend/services/auth_service.dart';
+import 'package:student_frontend/services/auth_storage.dart';
 import 'package:student_frontend/services/student_exam_service.dart';
 
 /// Service responsible for fetching student exam results from backend API.
 class StudentResultService {
-  static const String _authBoxName = 'authBox';
   static const String _authTokenKey = 'auth_token';
-
-  /// Helper to get or open Hive [authBox].
-  Future<Box> _getAuthBox() async {
-    if (Hive.isBoxOpen(_authBoxName)) {
-      return Hive.box(_authBoxName);
-    } else {
-      return await Hive.openBox(_authBoxName);
-    }
-  }
 
   /// Retrieves the saved student auth token from Hive (or SharedPreferences).
   Future<String?> _getToken() async {
     try {
-      final Box authBox = await _getAuthBox();
-      final String? token = authBox.get('token');
+      final String? token = await AuthStorage.read<String>('token');
       if (token != null && token.trim().isNotEmpty) {
         return token.trim();
       }
@@ -92,7 +81,7 @@ class StudentResultService {
       final response = await http.get(url, headers: headers);
       debugPrint('[STUDENT RESULTS DEBUG] URL: $url');
       debugPrint('[STUDENT RESULTS DEBUG] Status: ${response.statusCode}');
-      debugPrint('[STUDENT RESULTS DEBUG] Body: ${response.body}');
+      debugPrint('[STUDENT RESULTS DEBUG] Response received');
 
       Map<String, dynamic> responseData = {};
       if (response.body.isNotEmpty) {

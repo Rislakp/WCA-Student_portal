@@ -1,12 +1,12 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:hive_flutter/hive_flutter.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:student_frontend/core/constants/api_constants.dart';
 import 'package:student_frontend/models/student_exam_model.dart';
 import 'package:student_frontend/models/student_result_model.dart';
 import 'package:student_frontend/services/auth_service.dart';
+import 'package:student_frontend/services/auth_storage.dart';
 import 'package:student_frontend/services/student_result_service.dart';
 
 /// Service dedicated to fetching and managing Grand Mock tests.
@@ -15,20 +15,11 @@ import 'package:student_frontend/services/student_result_service.dart';
 /// that are accessible to all students independently without requiring enrollment
 /// in any specific course or matching a `courseId`.
 class GrandMockService {
-  static const String _authBoxName = 'authBox';
-
   /// Retrieves the JWT token, checking Hive first then SharedPreferences.
   Future<String?> _getAuthToken() async {
     try {
-      if (Hive.isBoxOpen(_authBoxName)) {
-        final box = Hive.box(_authBoxName);
-        final String? hiveToken = box.get('token');
-        if (hiveToken != null && hiveToken.isNotEmpty) return hiveToken;
-      } else {
-        final box = await Hive.openBox(_authBoxName);
-        final String? hiveToken = box.get('token');
-        if (hiveToken != null && hiveToken.isNotEmpty) return hiveToken;
-      }
+      final String? hiveToken = await AuthStorage.read<String>('token');
+      if (hiveToken != null && hiveToken.isNotEmpty) return hiveToken;
     } catch (e) {
       debugPrint('GrandMockService: Hive token read failed: $e');
     }

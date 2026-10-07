@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:student_frontend/models/student_exam_model.dart';
+import 'package:student_frontend/pages/courses/models/course_model.dart';
 
 /// Reusable Exam Card widget for the Student Portal Grand Mock Test screen.
 class StudentExamCard extends StatelessWidget {
   final StudentExamModel exam;
+  final String? courseLabel;
   final VoidCallback? onActionPressed;
   final VoidCallback? onStartTest;
   final VoidCallback? onContinueTest;
@@ -12,6 +14,7 @@ class StudentExamCard extends StatelessWidget {
   const StudentExamCard({
     super.key,
     required this.exam,
+    this.courseLabel,
     this.onActionPressed,
     this.onStartTest,
     this.onContinueTest,
@@ -61,6 +64,11 @@ class StudentExamCard extends StatelessWidget {
                 _buildPatternBadge(context),
               ],
             ),
+            if (exam.isCourseTest &&
+                (courseLabel?.trim().isNotEmpty ?? false)) ...[
+              const SizedBox(height: 9),
+              _buildCourseBadge(context, courseLabel!.trim()),
+            ],
             const SizedBox(height: 4),
 
             // -----------------------------------------------------------
@@ -108,6 +116,30 @@ class StudentExamCard extends StatelessWidget {
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCourseBadge(BuildContext context, String label) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Container(
+      constraints: const BoxConstraints(maxWidth: double.infinity),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      decoration: BoxDecoration(
+        color: colorScheme.secondaryContainer.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: colorScheme.secondary.withValues(alpha: 0.22)),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: colorScheme.secondary,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );
@@ -398,4 +430,27 @@ class StudentExamCard extends StatelessWidget {
       child: const Text('Start Test >'),
     );
   }
+}
+
+/// Resolves a display label from the test's existing course fields, then from
+/// the already-loaded enrolled course list. Returns null when no association
+/// is available so the UI can omit the badge.
+String? resolveStudentExamCourseLabel(
+  StudentExamModel exam,
+  List<CourseModel> enrolledCourses,
+) {
+  final directName = exam.courseName?.trim();
+  if (directName != null && directName.isNotEmpty) return directName;
+
+  final courseId = exam.courseId?.trim().toLowerCase();
+  if (courseId == null || courseId.isEmpty) return null;
+
+  for (final course in enrolledCourses) {
+    if (course.canonicalCourseId.trim().toLowerCase() == courseId ||
+        course.id.trim().toLowerCase() == courseId) {
+      final title = course.title.trim();
+      if (title.isNotEmpty) return title;
+    }
+  }
+  return null;
 }

@@ -124,16 +124,18 @@ class _CourseEnrollDialogState extends State<CourseEnrollDialog> {
 
                   Row(
                     children: [
-                      const Icon(Icons.person_outline_rounded,
-                          size: 15, color: AppColors.textMuted),
-                      const SizedBox(width: 6),
-                      Text(
-                        course.instructor,
-                        style: AppTextStyles.caption.copyWith(
-                          color: AppColors.textSecondary,
-                          fontSize: 13,
+                      if (course.instructor.trim().isNotEmpty) ...[
+                        const Icon(Icons.person_outline_rounded,
+                            size: 15, color: AppColors.textMuted),
+                        const SizedBox(width: 6),
+                        Text(
+                          course.instructor,
+                          style: AppTextStyles.caption.copyWith(
+                            color: AppColors.textSecondary,
+                            fontSize: 13,
+                          ),
                         ),
-                      ),
+                      ],
                       const Spacer(),
                       const Icon(Icons.schedule_rounded,
                           size: 15, color: AppColors.textMuted),

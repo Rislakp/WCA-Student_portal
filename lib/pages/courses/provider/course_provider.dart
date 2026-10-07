@@ -24,6 +24,14 @@ class CourseProvider extends ChangeNotifier {
   final Set<String> _enrolledCourseIds = {};
   final Set<String> _enrolledTitles = {};
 
+  // ── Multi-course: selected course tracking ───────────────────────────────
+  /// The course ID the student is currently viewing (may differ from primary).
+  String? _selectedCourseId;
+
+  /// All CourseModel objects the student is enrolled in (multi-course support).
+  List<CourseModel> _enrolledCourseObjects = [];
+  // ────────────────────────────────────────────────────────────────────────
+
   CourseProvider() {
     CustomAppBar.authNotifier.addListener(_handleAuthChanged);
     fetchCourses();
@@ -40,6 +48,8 @@ class CourseProvider extends ChangeNotifier {
     _currentUser = null;
     _registeredCourse = null;
     _resolvedCourseId = null;
+    _selectedCourseId = null;
+    _enrolledCourseObjects = [];
     _courseContextInitialized = false;
     _enrolledCourseIds.clear();
     _enrolledTitles.clear();
@@ -64,6 +74,33 @@ class CourseProvider extends ChangeNotifier {
   bool get isCourseContextInitialized => _courseContextInitialized;
   int get totalCoursesCount => _allCourses.length;
   List<CourseModel> get allCourses => _allCourses;
+
+  // ── Multi-course getters ─────────────────────────────────────────────────
+  /// The course ID currently selected for viewing. Defaults to primary course.
+  String? get selectedCourseId => _selectedCourseId ?? _resolvedCourseId;
+
+  /// The CourseModel currently selected for viewing.
+  CourseModel? get selectedCourse {
+    final id = selectedCourseId;
+    if (id == null) return _registeredCourse;
+    try {
+      return _enrolledCourseObjects.firstWhere(
+        (c) =>
+            c.canonicalCourseId.toLowerCase() == id.toLowerCase() ||
+            c.id.toLowerCase() == id.toLowerCase(),
+        orElse: () => _enrolledCourseObjects.first,
+      );
+    } catch (_) {
+      return _registeredCourse;
+    }
+  }
+
+  /// All CourseModel objects the student is enrolled in.
+  List<CourseModel> get enrolledCourseObjects => _enrolledCourseObjects;
+
+  /// Whether the student has multiple enrolled courses.
+  bool get hasMultipleCourses => _enrolledCourseObjects.length > 1;
+  // ────────────────────────────────────────────────────────────────────────
 
   int get enrolledCoursesCount {
     return _allCourses.where((c) => isEnrolled(c)).length;
@@ -131,32 +168,50 @@ class CourseProvider extends ChangeNotifier {
       try {
         _currentUser = await _authService.fetchUserProfile();
       } catch (profileError, profileStack) {
-        debugPrint('[COURSE PROVIDER ERROR] Profile fetch exception: $profileError');
+        debugPrint(
+            '[COURSE PROVIDER ERROR] Profile fetch exception: $profileError');
         debugPrint('Stack: $profileStack');
         final errStr = profileError.toString().toLowerCase();
         if (errStr.contains('timeout')) {
-          throw Exception('Connection timed out while loading your profile. Please check your network and try again.');
-        } else if (errStr.contains('socket') || errStr.contains('network') || errStr.contains('clientexception')) {
-          throw Exception('Network connection error. Please check your internet connection.');
-        } else if (errStr.contains('expired') || errStr.contains('401') || errStr.contains('unauthorized')) {
+          throw Exception(
+              'Connection timed out while loading your profile. Please check your network and try again.');
+        } else if (errStr.contains('socket') ||
+            errStr.contains('network') ||
+            errStr.contains('clientexception')) {
+          throw Exception(
+              'Network connection error. Please check your internet connection.');
+        } else if (errStr.contains('expired') ||
+            errStr.contains('401') ||
+            errStr.contains('unauthorized')) {
           throw Exception('Your session has expired. Please log in again.');
-        } else if (profileError is FormatException || errStr.contains('formatexception') || errStr.contains('parse')) {
-          throw Exception('Profile data parsing error. Please try reloading or contact support.');
+        } else if (profileError is FormatException ||
+            errStr.contains('formatexception') ||
+            errStr.contains('parse')) {
+          throw Exception(
+              'Profile data parsing error. Please try reloading or contact support.');
         } else {
-          throw Exception(profileError.toString().replaceFirst('Exception: ', '').replaceFirst('FormatException: ', ''));
+          throw Exception(profileError
+              .toString()
+              .replaceFirst('Exception: ', '')
+              .replaceFirst('FormatException: ', ''));
         }
       }
 
-      debugPrint('[COURSE PROVIDER] Current user after profile fetch: ${_currentUser?.name} (ID: ${_currentUser?.id})');
+      debugPrint(
+          '[COURSE PROVIDER] Current user after profile fetch: ${_currentUser?.name} (ID: ${_currentUser?.id})');
       if (_currentUser == null) {
         final hasSession = await _authService.isLoggedIn();
         if (hasSession) {
-          throw Exception('Unable to load your student profile. Please try again.');
+          throw Exception(
+              'Unable to load your student profile. Please try again.');
         }
         return;
       }
 
-      _resolvedCourseId = _currentUser!.registeredCourseId;
+      final allEnrolledIds = _currentUser!.enrolledCourseIds;
+      _resolvedCourseId = allEnrolledIds.isNotEmpty
+          ? allEnrolledIds.first
+          : _currentUser!.registeredCourseId;
       if ((_resolvedCourseId == null || _resolvedCourseId!.isEmpty) &&
           existingStudentId != null &&
           existingStudentId.isNotEmpty &&
@@ -166,22 +221,29 @@ class CourseProvider extends ChangeNotifier {
           existingCourse != null) {
         _resolvedCourseId = existingCourseId;
         _registeredCourse = existingCourse;
-        debugPrint('[COURSE CONTEXT] Using existing authenticated course context.');
+        debugPrint(
+            '[COURSE CONTEXT] Using existing authenticated course context.');
       }
-      debugPrint('[COURSE PROVIDER] Resolved courseId: ${_resolvedCourseId ?? "(missing)"}');
+      debugPrint(
+          '[COURSE PROVIDER] Resolved courseId: ${_resolvedCourseId ?? "(missing)"}');
 
-      if (_resolvedCourseId == null || _resolvedCourseId!.isEmpty) {
-        throw Exception(
-            'Your registered course information is missing. Please contact the administrator.');
-      }
+      debugPrint('[COURSE DEBUG] Profile courseIds: $allEnrolledIds');
+
       _syncUserEnrollments();
 
       // 2. The API is already scoped to the authenticated student. Resolve its
       // result against the profile Mongo/ObjectId before exposing it to the UI.
+      // This authenticated endpoint returns the full enrollment list.
+      final courses = await _courseService.getActiveCourses();
       // The authenticated endpoint is scoped to this student. Keep all assigned
       // courses instead of filtering by the legacy primary course value.
       final courses = await _courseService.getActiveCourses();
       _allCourses = courses;
+      if ((_resolvedCourseId == null || _resolvedCourseId!.isEmpty) &&
+          courses.isNotEmpty) {
+        _resolvedCourseId = courses.first.canonicalCourseId;
+      }
+      _registeredCourse = courses.isEmpty ? null : courses.first;
       _registeredCourse = courses.isEmpty
           ? null
           : courses.firstWhere(
@@ -189,10 +251,29 @@ class CourseProvider extends ChangeNotifier {
               orElse: () => courses.first,
             );
       _courseContextInitialized = _registeredCourse != null;
-      debugPrint('[COURSE PROVIDER] Course context initialized: $_courseContextInitialized');
+      debugPrint(
+          '[COURSE PROVIDER] Course context initialized: $_courseContextInitialized');
       if (_registeredCourse != null) {
-        debugPrint('[COURSE PROVIDER] Resolved course: ${_registeredCourse!.title} (${_registeredCourse!.id})');
+        debugPrint(
+            '[COURSE PROVIDER] Resolved course: ${_registeredCourse!.title} (${_registeredCourse!.id})');
       }
+
+      // ── Multi-course: resolve enrolled CourseModel objects ───────────────
+      _enrolledCourseObjects = _resolveEnrolledCourses(courses);
+      debugPrint(
+          '[COURSE PROVIDER] Enrolled course objects: ${_enrolledCourseObjects.map((c) => c.title).toList()}');
+
+      // Preserve selectedCourseId only when it still belongs to this student
+      if (_selectedCourseId != null) {
+        final stillValid = _enrolledCourseObjects.any(
+          (c) =>
+              c.canonicalCourseId.toLowerCase() ==
+              _selectedCourseId!.toLowerCase(),
+        );
+        if (!stillValid) _selectedCourseId = null;
+      }
+      // ────────────────────────────────────────────────────────────────────
+
       _errorMessage = null;
     } catch (error, stack) {
       final errorMsg = 'CourseProvider.fetchCourses error: $error';
@@ -201,14 +282,23 @@ class CourseProvider extends ChangeNotifier {
       final errStr = error.toString().toLowerCase();
       if (errStr.contains('403') || errStr.contains('access denied')) {
         _errorMessage = 'Access denied while loading your course.';
-      } else if (errStr.contains('401') || errStr.contains('session expired') || errStr.contains('unauthorized')) {
+      } else if (errStr.contains('401') ||
+          errStr.contains('session expired') ||
+          errStr.contains('unauthorized')) {
         _errorMessage = 'Session expired. Please log in again.';
-      } else if (errStr.contains('500') || errStr.contains('unable to load course')) {
+      } else if (errStr.contains('500') ||
+          errStr.contains('unable to load course')) {
         _errorMessage = 'Unable to load course. Please try again.';
-      } else if (errStr.contains('network') || errStr.contains('socket') || errStr.contains('clientexception') || errStr.contains('timeout')) {
+      } else if (errStr.contains('network') ||
+          errStr.contains('socket') ||
+          errStr.contains('clientexception') ||
+          errStr.contains('timeout')) {
         _errorMessage = 'Network connection error.';
       } else {
-        _errorMessage = error.toString().replaceFirst('Exception: ', '').replaceFirst('FormatException: ', '');
+        _errorMessage = error
+            .toString()
+            .replaceFirst('Exception: ', '')
+            .replaceFirst('FormatException: ', '');
       }
       _allCourses = [];
     } finally {
@@ -277,12 +367,87 @@ class CourseProvider extends ChangeNotifier {
       addIdentifier(courseId);
     }
     addIdentifier(user.enrolledCourse);
-    addIdentifier(user.registeredCourseId);
+
+    // ── Multi-course: add all canonical enrolled course IDs ──────────────
+    for (final id in user.enrolledCourseIds) {
+      addIdentifier(id);
+    }
+    // ────────────────────────────────────────────────────────────────────
 
     for (final sub in user.subscriptions) {
       addIdentifier(sub);
     }
   }
+
+  /// Resolves which CourseModel objects correspond to the student's enrolled
+  /// course IDs. Uses canonical enrolledCourseIds[], falls back to matching
+  /// course catalog via _enrolledCourseIds set.
+  List<CourseModel> _resolveEnrolledCourses(List<CourseModel> catalog) {
+    if (catalog.isEmpty) return [];
+
+    final user = _currentUser;
+    final canonicalIds = user?.enrolledCourseIds ?? [];
+
+    // Fast path: if there's only one course in catalog, return it
+    if (catalog.length == 1) return List<CourseModel>.from(catalog);
+
+    // Match catalog entries against canonical enrolled IDs
+    final matched = <CourseModel>[];
+    for (final course in catalog) {
+      final cId = course.canonicalCourseId.trim().toLowerCase();
+      final mongoId = course.id.trim().toLowerCase();
+      final cTitle = course.title.trim().toLowerCase();
+
+      final matchesCanonical = canonicalIds
+          .any((id) => id.toLowerCase() == cId || id.toLowerCase() == mongoId);
+      final matchesEnrolledSet = _enrolledCourseIds.any(
+        (id) =>
+            id.toLowerCase() == cId ||
+            id.toLowerCase() == mongoId ||
+            id.toLowerCase() == cTitle,
+      );
+
+      if (matchesCanonical || matchesEnrolledSet || course.isEnrolledFromApi) {
+        matched.add(course);
+      }
+    }
+
+    // If no matches found, fall back to all catalog courses (single-course case)
+    return matched.isEmpty ? List<CourseModel>.from(catalog) : matched;
+  }
+
+  // ── Multi-course: course switcher API ───────────────────────────────────
+
+  /// Switches the active course to [courseId], if it's in enrolledCourseIds.
+  /// Returns true on success, false if the switch was rejected (not enrolled).
+  bool switchCourse(String courseId) {
+    final normalized = courseId.trim().toLowerCase();
+    if (normalized.isEmpty) return false;
+
+    final isValid = _enrolledCourseObjects.any(
+      (c) =>
+          c.canonicalCourseId.toLowerCase() == normalized ||
+          c.id.toLowerCase() == normalized,
+    );
+    if (!isValid) {
+      debugPrint(
+          '[COURSE SWITCHER] Rejected switch to $courseId — not in enrolled list.');
+      return false;
+    }
+
+    if (_selectedCourseId?.toLowerCase() == normalized) return true; // no-op
+    _selectedCourseId = courseId.trim();
+    debugPrint('[COURSE SWITCHER] Switched to course: $courseId');
+    notifyListeners();
+    return true;
+  }
+
+  /// Resets the selected course back to the primary (first enrolled) course.
+  void resetSelectedCourse() {
+    _selectedCourseId = null;
+    notifyListeners();
+  }
+  // ────────────────────────────────────────────────────────────────────────
 
   bool _courseMatchesEnrollment(CourseModel course, String? identifier) {
     final normalizedIdentifier = identifier?.trim().toLowerCase() ?? '';
@@ -297,7 +462,7 @@ class CourseProvider extends ChangeNotifier {
     // 1. Direct enrollment status provided by API course object
     if (course.isEnrolledFromApi) return true;
 
-    final cleanId = course.id.trim();
+    final cleanId = course.canonicalCourseId.trim();
     final cleanTitle = course.title.trim().toLowerCase();
 
     // 2. Explicit in-memory / session enrollment matching
@@ -438,7 +603,7 @@ class CourseProvider extends ChangeNotifier {
     }
 
     // Mark enrollment in session
-    _enrolledCourseIds.add(course.id.trim());
+    _enrolledCourseIds.add(course.canonicalCourseId.trim());
     _enrolledTitles.add(course.title.trim().toLowerCase());
     notifyListeners();
 
@@ -461,7 +626,8 @@ class CourseProvider extends ChangeNotifier {
 
   /// Filtered course list according to selected category and search input.
   List<CourseModel> get courses {
-    return _allCourses.where((course) {
+    final catalog = _currentUser == null ? _allCourses : _enrolledCourseObjects;
+    return catalog.where((course) {
       // Category filtering
       if (_selectedCategory != "All Categories" && _selectedCategory != "All") {
         if (course.category.toLowerCase().trim() !=

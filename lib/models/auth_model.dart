@@ -15,6 +15,8 @@ class UserModel {
   final List<String> courseIds;
   final String? enrolledCourse;
   final List<dynamic> subscriptions;
+  final List<String> courseIds;
+  final List<String> registeredCourseIds;
 
   const UserModel({
     required this.id,
@@ -33,6 +35,8 @@ class UserModel {
     this.courseIds = const [],
     this.enrolledCourse,
     this.subscriptions = const [],
+    this.courseIds = const [],
+    this.registeredCourseIds = const [],
   });
 
   bool get isAdmin =>
@@ -48,6 +52,24 @@ class UserModel {
       (accountStatus.toLowerCase().trim() == 'pending' ||
           accountStatus.trim().isEmpty);
   bool get isRejected => accountStatus.toLowerCase().trim() == 'rejected';
+
+  /// All enrolled course IDs (canonical). Uses multi-course fields first,
+  /// then falls back to legacy single-course fields for backward compatibility.
+  List<String> get enrolledCourseIds {
+    if (courseIds.isNotEmpty) return courseIds;
+    if (registeredCourseIds.isNotEmpty) return registeredCourseIds;
+    final legacy = <String>[];
+    final id = courseId?.trim();
+    if (id != null && id.isNotEmpty) legacy.add(id.toLowerCase());
+    final ref = courseRef?.trim();
+    if (ref != null && ref.isNotEmpty && !legacy.contains(ref.toLowerCase())) {
+      legacy.add(ref.toLowerCase());
+    }
+    return legacy;
+  }
+
+  /// Whether the student is enrolled in more than one course.
+  bool get hasMultipleCourses => enrolledCourseIds.length > 1;
 
   /// Helper to derive student initials for the avatar badge (e.g. "Dr. Sarah" -> "DS", "Alex" -> "AL")
   String get initials {
@@ -80,8 +102,9 @@ class UserModel {
     return 'Student';
   }
 
-  /// Single source of truth for the student's registered course ID
+  /// Single source of truth for the student's primary registered course ID
   String? get registeredCourseId {
+    if (enrolledCourseIds.isNotEmpty) return enrolledCourseIds.first;
     final id = courseId?.trim();
     if (id?.isNotEmpty == true) return id!.toLowerCase();
 
@@ -121,6 +144,9 @@ class UserModel {
     for (final sub in subscriptions) {
       final s = sub.toString().toLowerCase();
       if (s.contains('unani')) return true;
+    }
+    for (final id in enrolledCourseIds) {
+      if (id.toLowerCase().contains('unani')) return true;
     }
 
     return false;
@@ -235,6 +261,23 @@ class UserModel {
         extractName(targetJson['purchasedCourse']) ??
         extractName(targetJson['package']);
 
+    List<String> parseCourseIdList(dynamic raw) {
+      if (raw is List) {
+        return raw.map((e) => e?.toString().trim() ?? '').where((s) => s.isNotEmpty).toList();
+      }
+      return const [];
+    }
+
+    final rawCourseIds = parseCourseIdList(targetJson['courseIds']) +
+        parseCourseIdList(targetJson['course_ids']);
+    final rawRegisteredCourseIds = parseCourseIdList(targetJson['registeredCourseIds']) +
+        parseCourseIdList(targetJson['registered_course_ids']);
+
+    final seenIds = <String>{};
+    final uniqueCourseIds = rawCourseIds.where((id) => seenIds.add(id)).toList();
+    final seenRegIds = <String>{};
+    final uniqueRegisteredCourseIds = rawRegisteredCourseIds.where((id) => seenRegIds.add(id)).toList();
+
     return UserModel(
       id: (targetJson['id'] ?? targetJson['_id'] ?? targetJson['studentId'] ?? '').toString(),
       name: (targetJson['name'] ?? targetJson['username'] ?? targetJson['displayName'] ?? '')
@@ -259,6 +302,8 @@ class UserModel {
                   targetJson['package'])
               ?.toString(),
       subscriptions: _extractSubscriptionsList(targetJson),
+      courseIds: uniqueCourseIds,
+      registeredCourseIds: uniqueRegisteredCourseIds,
     );
   }
 
@@ -313,6 +358,8 @@ class UserModel {
       if (courseIds.isNotEmpty) 'courseIds': courseIds,
       if (enrolledCourse != null) 'enrolledCourse': enrolledCourse,
       if (subscriptions.isNotEmpty) 'subscriptions': subscriptions,
+      if (courseIds.isNotEmpty) 'courseIds': courseIds,
+      if (registeredCourseIds.isNotEmpty) 'registeredCourseIds': registeredCourseIds,
     };
   }
 }
