@@ -15,7 +15,6 @@ class UserModel {
   final List<String> courseIds;
   final String? enrolledCourse;
   final List<dynamic> subscriptions;
-  final List<String> courseIds;
   final List<String> registeredCourseIds;
 
   const UserModel({
@@ -35,7 +34,6 @@ class UserModel {
     this.courseIds = const [],
     this.enrolledCourse,
     this.subscriptions = const [],
-    this.courseIds = const [],
     this.registeredCourseIds = const [],
   });
 
@@ -242,17 +240,6 @@ class UserModel {
         ? statusStr
         : (parsedApproved ? 'approved' : 'pending');
 
-    final rawCourseIds = targetJson['courseIds'] ?? targetJson['registeredCourseIds'];
-    final parsedCourseIds = rawCourseIds is List
-        ? rawCourseIds
-            .map((value) => value is Map
-                ? (value['courseId'] ?? value['id'] ?? value['_id'] ?? '').toString().trim()
-                : value.toString().trim())
-            .where((value) => value.isNotEmpty)
-            .toSet()
-            .toList()
-        : <String>[];
-
     final String? parsedCourseName = extractName(targetJson['course']) ??
         extractName(targetJson['enrolledCourse']) ??
         extractName(targetJson['registeredCourse']) ??
@@ -293,7 +280,6 @@ class UserModel {
       course: parsedCourseName,
       courseId: nestedCourseId?.toString(),
       courseRef: nestedCourseRef?.toString(),
-      courseIds: parsedCourseIds,
       enrolledCourse: parsedCourseName ??
           (targetJson['enrolledCourse'] ??
                   (courseValue is! Map ? courseValue : null) ??
@@ -355,7 +341,6 @@ class UserModel {
       if (course != null) 'course': course,
       if (courseId != null) 'courseId': courseId,
       if (courseRef != null) 'courseRef': courseRef,
-      if (courseIds.isNotEmpty) 'courseIds': courseIds,
       if (enrolledCourse != null) 'enrolledCourse': enrolledCourse,
       if (subscriptions.isNotEmpty) 'subscriptions': subscriptions,
       if (courseIds.isNotEmpty) 'courseIds': courseIds,

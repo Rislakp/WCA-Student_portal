@@ -234,7 +234,6 @@ class CourseProvider extends ChangeNotifier {
       // 2. The API is already scoped to the authenticated student. Resolve its
       // result against the profile Mongo/ObjectId before exposing it to the UI.
       // This authenticated endpoint returns the full enrollment list.
-      final courses = await _courseService.getActiveCourses();
       // The authenticated endpoint is scoped to this student. Keep all assigned
       // courses instead of filtering by the legacy primary course value.
       final courses = await _courseService.getActiveCourses();
