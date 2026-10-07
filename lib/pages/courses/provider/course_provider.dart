@@ -178,12 +178,16 @@ class CourseProvider extends ChangeNotifier {
 
       // 2. The API is already scoped to the authenticated student. Resolve its
       // result against the profile Mongo/ObjectId before exposing it to the UI.
-      final courses = await _courseService.getActiveCourses(
-        registeredCourseId: _resolvedCourseId,
-        courseRef: _currentUser?.courseRef ?? _currentUser?.course,
-      );
+      // The authenticated endpoint is scoped to this student. Keep all assigned
+      // courses instead of filtering by the legacy primary course value.
+      final courses = await _courseService.getActiveCourses();
       _allCourses = courses;
-      _registeredCourse = courses.isEmpty ? null : courses.first;
+      _registeredCourse = courses.isEmpty
+          ? null
+          : courses.firstWhere(
+              (course) => _courseMatchesEnrollment(course, _resolvedCourseId),
+              orElse: () => courses.first,
+            );
       _courseContextInitialized = _registeredCourse != null;
       debugPrint('[COURSE PROVIDER] Course context initialized: $_courseContextInitialized');
       if (_registeredCourse != null) {
@@ -269,12 +273,23 @@ class CourseProvider extends ChangeNotifier {
     addIdentifier(user.courseId);
     addIdentifier(user.courseRef);
     addIdentifier(user.registeredCourseId);
+    for (final courseId in user.courseIds) {
+      addIdentifier(courseId);
+    }
     addIdentifier(user.enrolledCourse);
     addIdentifier(user.registeredCourseId);
 
     for (final sub in user.subscriptions) {
       addIdentifier(sub);
     }
+  }
+
+  bool _courseMatchesEnrollment(CourseModel course, String? identifier) {
+    final normalizedIdentifier = identifier?.trim().toLowerCase() ?? '';
+    return normalizedIdentifier.isNotEmpty &&
+        (course.id.trim().toLowerCase() == normalizedIdentifier ||
+            course.enrollmentId.trim().toLowerCase() == normalizedIdentifier ||
+            course.title.trim().toLowerCase() == normalizedIdentifier);
   }
 
   /// Checks whether the logged-in student is enrolled/subscribed in the given course.
@@ -288,8 +303,10 @@ class CourseProvider extends ChangeNotifier {
     // 2. Explicit in-memory / session enrollment matching
     if (cleanId.isNotEmpty) {
       for (final id in _enrolledCourseIds) {
+        final normalizedId = id.toLowerCase();
         if (id.isNotEmpty &&
-            (id == cleanId || id.toLowerCase() == cleanId.toLowerCase())) {
+            (normalizedId == cleanId.toLowerCase() ||
+                normalizedId == course.enrollmentId.trim().toLowerCase())) {
           return true;
         }
       }

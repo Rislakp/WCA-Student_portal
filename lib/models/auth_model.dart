@@ -12,6 +12,7 @@ class UserModel {
   final String? course;
   final String? courseId;
   final String? courseRef;
+  final List<String> courseIds;
   final String? enrolledCourse;
   final List<dynamic> subscriptions;
 
@@ -29,6 +30,7 @@ class UserModel {
     this.course,
     this.courseId,
     this.courseRef,
+    this.courseIds = const [],
     this.enrolledCourse,
     this.subscriptions = const [],
   });
@@ -88,6 +90,10 @@ class UserModel {
     // course endpoints and must not be replaced by a business course code.
     final ref = courseRef?.trim();
     if (ref?.isNotEmpty == true) return ref!.toLowerCase();
+
+    if (courseIds.isNotEmpty && courseIds.first.trim().isNotEmpty) {
+      return courseIds.first.trim().toLowerCase();
+    }
 
     final c = course?.trim();
     if (c?.isNotEmpty == true) return c!.toLowerCase();
@@ -210,6 +216,17 @@ class UserModel {
         ? statusStr
         : (parsedApproved ? 'approved' : 'pending');
 
+    final rawCourseIds = targetJson['courseIds'] ?? targetJson['registeredCourseIds'];
+    final parsedCourseIds = rawCourseIds is List
+        ? rawCourseIds
+            .map((value) => value is Map
+                ? (value['courseId'] ?? value['id'] ?? value['_id'] ?? '').toString().trim()
+                : value.toString().trim())
+            .where((value) => value.isNotEmpty)
+            .toSet()
+            .toList()
+        : <String>[];
+
     final String? parsedCourseName = extractName(targetJson['course']) ??
         extractName(targetJson['enrolledCourse']) ??
         extractName(targetJson['registeredCourse']) ??
@@ -233,6 +250,7 @@ class UserModel {
       course: parsedCourseName,
       courseId: nestedCourseId?.toString(),
       courseRef: nestedCourseRef?.toString(),
+      courseIds: parsedCourseIds,
       enrolledCourse: parsedCourseName ??
           (targetJson['enrolledCourse'] ??
                   (courseValue is! Map ? courseValue : null) ??
@@ -292,6 +310,7 @@ class UserModel {
       if (course != null) 'course': course,
       if (courseId != null) 'courseId': courseId,
       if (courseRef != null) 'courseRef': courseRef,
+      if (courseIds.isNotEmpty) 'courseIds': courseIds,
       if (enrolledCourse != null) 'enrolledCourse': enrolledCourse,
       if (subscriptions.isNotEmpty) 'subscriptions': subscriptions,
     };

@@ -3,6 +3,7 @@ import '../../../../utils/document_viewer_utils.dart';
 
 class CourseModel {
   final String id;
+  final String enrollmentId;
   final String title;
   final String instructor;
   final String category;
@@ -53,6 +54,7 @@ class CourseModel {
 
   const CourseModel({
     required this.id,
+    this.enrollmentId = '',
     required this.title,
     required this.instructor,
     this.category = '',
@@ -73,6 +75,7 @@ class CourseModel {
 
   CourseModel copyWith({
     String? id,
+    String? enrollmentId,
     String? title,
     String? instructor,
     String? category,
@@ -92,6 +95,7 @@ class CourseModel {
   }) {
     return CourseModel(
       id: id ?? this.id,
+      enrollmentId: enrollmentId ?? this.enrollmentId,
       title: title ?? this.title,
       instructor: instructor ?? this.instructor,
       category: category ?? this.category,
@@ -247,6 +251,7 @@ class CourseModel {
       // Student profiles use the Mongo/ObjectId reference. Keep the course
       // document identifier here as well; `courseId` can be a business code.
       id: parseString(json['_id'] ?? json['id'] ?? json['courseId']),
+      enrollmentId: parseString(json['courseId'] ?? json['course_id']),
       title: parseString(json['courseTitle'] ?? json['title'] ?? json['name']),
       instructor: parseString(
         json['instructor'] ?? json['faculty'] ?? json['teacher'],
