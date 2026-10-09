@@ -113,14 +113,20 @@ class StudentResult {
 
     // Collect and map all available questions from exam / root payload
     final Map<String, Map<String, dynamic>> examQuestionsMap = {};
+    final List<Map<String, dynamic>> collectedRootQuestions = [];
 
     void addQuestionToMap(dynamic q, int index) {
-      if (q is Map<String, dynamic>) {
-        final qId = q['_id']?.toString() ?? q['id']?.toString() ?? q['questionId']?.toString() ?? '';
+      if (q is Map) {
+        final map = Map<String, dynamic>.from(q);
+        final qId = map['_id']?.toString() ??
+            map['id']?.toString() ??
+            map['questionId']?.toString() ??
+            '';
         if (qId.isNotEmpty) {
-          examQuestionsMap[qId] = q;
+          examQuestionsMap[qId] = map;
         }
-        examQuestionsMap['$index'] = q;
+        examQuestionsMap['$index'] = map;
+        collectedRootQuestions.add(map);
       }
     }
 
@@ -151,6 +157,25 @@ class StudentResult {
       for (int i = 0; i < list.length; i++) {
         addQuestionToMap(list[i], i);
       }
+    }
+
+    if (examInfo.rawQuestions.isEmpty && collectedRootQuestions.isNotEmpty) {
+      examInfo = ExamResultInfo(
+        id: examInfo.id,
+        title: examInfo.title,
+        testType: examInfo.testType,
+        marksPerQuestion: examInfo.marksPerQuestion,
+        negativeMark: examInfo.negativeMark,
+        durationMinutes: examInfo.durationMinutes,
+        totalQuestions: examInfo.totalQuestions > 0
+            ? examInfo.totalQuestions
+            : collectedRootQuestions.length,
+        courseId: examInfo.courseId,
+        courseName: examInfo.courseName,
+        moduleId: examInfo.moduleId,
+        moduleName: examInfo.moduleName,
+        rawQuestions: collectedRootQuestions,
+      );
     }
 
     // Parse answers array safely with question data merged
@@ -379,12 +404,23 @@ class StudentResult {
       'courseName',
       'courseTitle',
       'moduleId',
-      'module_id',
       'moduleName',
       'module_name',
     ]) {
       if (!merged.containsKey(key) && result[key] != null) {
         merged[key] = result[key];
+      }
+    }
+    // Also propagate questions if missing in exam
+    if (merged['questions'] == null ||
+        (merged['questions'] is List && (merged['questions'] as List).isEmpty)) {
+      final rootQuestions = result['questions'] ??
+          result['examQuestions'] ??
+          result['testQuestions'] ??
+          result['questionDetails'] ??
+          result['rawQuestions'];
+      if (rootQuestions is List && rootQuestions.isNotEmpty) {
+        merged['questions'] = rootQuestions;
       }
     }
     return merged;
@@ -455,10 +491,17 @@ class ExamResultInfo {
 
   factory ExamResultInfo.fromJson(Map<String, dynamic> json) {
     List<Map<String, dynamic>> questionsList = [];
-    if (json['questions'] is List) {
-      questionsList = (json['questions'] as List)
-          .whereType<Map<String, dynamic>>()
-          .toList();
+    final rawQList = json['questions'] ??
+        json['examQuestions'] ??
+        json['testQuestions'] ??
+        json['questionDetails'] ??
+        json['rawQuestions'];
+    if (rawQList is List) {
+      for (final q in rawQList) {
+        if (q is Map) {
+          questionsList.add(Map<String, dynamic>.from(q));
+        }
+      }
     }
 
     final double negMark = (json['negativeMark'] as num?)?.toDouble() ??

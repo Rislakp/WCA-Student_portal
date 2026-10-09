@@ -522,6 +522,33 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
                 ),
               ),
               const Spacer(),
+              // Speed Control
+              PopupMenuButton<double>(
+                initialValue: controller.value.playbackSpeed,
+                tooltip: 'Playback Speed',
+                onSelected: (speed) {
+                  controller.setPlaybackSpeed(speed);
+                  setState(() {});
+                },
+                itemBuilder: (context) => [
+                  for (final speed in [0.5, 0.75, 1.0, 1.25, 1.5, 2.0])
+                    PopupMenuItem(
+                      value: speed,
+                      child: Text('${speed}x', style: GoogleFonts.inter(fontSize: 12)),
+                    ),
+                ],
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                  child: Text(
+                    '${controller.value.playbackSpeed}x',
+                    style: GoogleFonts.inter(
+                      color: Colors.white70,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
               IconButton(
                 icon: Icon(
                   controller.value.volume > 0

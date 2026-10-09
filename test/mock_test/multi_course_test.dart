@@ -126,53 +126,14 @@ void main() {
 
   group('Multi-Course Support - CourseProvider Switcher & Enrollment', () {
     late CourseProvider provider;
-    late List<CourseModel> catalog;
 
     setUp(() {
       provider = CourseProvider();
-      catalog = [
-        CourseModel(
-          id: 'CRS-000042',
-          title: 'UPSC Preparation',
-          description: 'UPSC preparation modules',
-          price: 5000,
-          category: 'UPSC',
-          instructor: 'Dr. Test',
-          duration: '6 Months',
-          rating: 4.8,
-          students: 10,
-          modules: const [],
-        ),
-        CourseModel(
-          id: 'CRS-000099',
-          title: 'AIAPGET Advanced',
-          description: 'AIAPGET course',
-          price: 6000,
-          category: 'AIAPGET',
-          instructor: 'Dr. Expert',
-          duration: '1 Year',
-          rating: 4.9,
-          students: 25,
-          modules: const [],
-        ),
-        CourseModel(
-          id: 'CRS-UNENROLLED',
-          title: 'Unenrolled Course C',
-          description: 'Restricted course',
-          price: 10000,
-          category: 'Other',
-          instructor: 'Dr. Other',
-          duration: '3 Months',
-          rating: 4.0,
-          students: 5,
-          modules: const [],
-        ),
-      ];
     });
 
     test('Case 4: Student enrolled in [A, B] cannot access or switch to C', () {
       // Simulate student enrolled in A and B
-      final multiUser = UserModel(
+      UserModel(
         id: 'std-2',
         name: 'Student Two',
         email: 's2@example.com',
