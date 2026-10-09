@@ -1,4 +1,4 @@
-```yaml
+
 name: Deploy Student Portal to AWS
 
 on:
@@ -22,25 +22,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
-      - name: Diagnose OIDC Claims
-        shell: bash
-        run: |
-          RESPONSE=$(curl -sS \
-            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=sts.amazonaws.com")
-
-          JWT=$(printf '%s' "$RESPONSE" | jq -r '.value')
-
-          JWT="$JWT" python3 -c '
-          import os, json, base64
-          p = os.environ["JWT"].split(".")[1]
-          p += "=" * (-len(p) % 4)
-          c = json.loads(base64.urlsafe_b64decode(p))
-          print(json.dumps({
-              k: c.get(k) for k in ("iss", "aud", "sub")
-          }, indent=2))
-          '
 
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
@@ -70,4 +51,3 @@ jobs:
           aws cloudfront create-invalidation \
             --distribution-id E2E9EGIGND5NDS \
             --paths "/*"
-```
