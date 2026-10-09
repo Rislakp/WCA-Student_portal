@@ -1,0 +1,53 @@
+
+name: Deploy Student Portal to AWS
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: student-portal-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.47.7'
+          cache: true
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Build Flutter Web
+        run: flutter build web --release
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::951928130471:role/GitHubActions-Student-Deploy
+          aws-region: us-east-1
+
+      - name: Deploy to Student S3 bucket
+        run: |
+          aws s3 sync build/web/ s3://whitecoat-student-web/ --delete
+
+      - name: Invalidate Student CloudFront cache
+        run: |
+          aws cloudfront create-invalidation \
+            --distribution-id E2E9EGIGND5NDS \
+            --paths "/*"
