@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:student_frontend/models/auth_model.dart';
-import 'package:student_frontend/pages/courses/models/course_model.dart';
 import 'package:student_frontend/pages/courses/provider/course_provider.dart';
 import 'package:student_frontend/services/student_exam_service.dart';
 

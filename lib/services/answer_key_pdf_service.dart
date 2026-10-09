@@ -146,9 +146,6 @@ class AnswerKeyPdfService {
     // Never derive the PDF summary from submitted answers or server counters.
     // [items] is the complete-question + submitted-answer merge used by the
     // on-screen Answer Key, so its length is the source of truth.
-    final summary = summarizeItems(items);
-    final totalQ = summary.totalQuestions;
-    final correctQ = summary.correct;
 
     pdf.addPage(
       pw.MultiPage(
@@ -236,86 +233,17 @@ class AnswerKeyPdfService {
         build: (context) {
           final List<pw.Widget> widgets = [];
 
-          // Exam Overview Card
+          // Exam Title
           widgets.add(
             pw.Container(
-              padding: const pw.EdgeInsets.all(12),
               margin: const pw.EdgeInsets.only(bottom: 20),
-              decoration: pw.BoxDecoration(
-                color: PdfColors.grey100,
-                borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
-                border: pw.Border.all(color: PdfColors.grey300, width: 1),
-              ),
-              child: pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  pw.Text(
-                    title,
-                    style: pw.TextStyle(
-                      fontSize: 16,
-                      fontWeight: pw.FontWeight.bold,
-                      color: PdfColors.grey900,
-                    ),
-                  ),
-                  pw.SizedBox(height: 8),
-                  pw.Row(
-                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                    children: [
-                      pw.Text(
-                        'Total Questions: $totalQ',
-                        style: pw.TextStyle(
-                          fontSize: 10,
-                          fontWeight: pw.FontWeight.bold,
-                          color: PdfColors.grey800,
-                        ),
-                      ),
-                      pw.Text(
-                        'Correct: $correctQ',
-                        style: pw.TextStyle(
-                          fontSize: 10,
-                          fontWeight: pw.FontWeight.bold,
-                          color: PdfColors.green800,
-                        ),
-                      ),
-                      pw.Text(
-                        'Wrong: ${summary.wrong}',
-                        style: pw.TextStyle(
-                          fontSize: 10,
-                          fontWeight: pw.FontWeight.bold,
-                          color: PdfColors.red800,
-                        ),
-                      ),
-                      pw.Text(
-                        'Unanswered: ${summary.unanswered}',
-                        style: pw.TextStyle(
-                          fontSize: 10,
-                          fontWeight: pw.FontWeight.bold,
-                          color: PdfColors.grey700,
-                        ),
-                      ),
-                      if (score != null)
-                        pw.Text(
-                          'Score: ${score.toStringAsFixed(score.truncateToDouble() == score ? 0 : 2)}${totalMarks != null ? ' / ${totalMarks.toStringAsFixed(totalMarks.truncateToDouble() == totalMarks ? 0 : 2)}' : ''}',
-                          style: pw.TextStyle(
-                            fontSize: 10,
-                            fontWeight: pw.FontWeight.bold,
-                            color: PdfColors.blue800,
-                          ),
-                        ),
-                      if (percentage != null)
-                        pw.Text(
-                          'Percentage: ${percentage.toStringAsFixed(1)}%',
-                          style: pw.TextStyle(
-                            fontSize: 10,
-                            fontWeight: pw.FontWeight.bold,
-                            color: percentage >= 50
-                                ? PdfColors.green800
-                                : PdfColors.red800,
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
+              child: pw.Text(
+                title,
+                style: pw.TextStyle(
+                  fontSize: 16,
+                  fontWeight: pw.FontWeight.bold,
+                  color: PdfColors.grey900,
+                ),
               ),
             ),
           );

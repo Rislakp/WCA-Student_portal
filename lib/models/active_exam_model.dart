@@ -165,9 +165,9 @@ class SanitizedQuestionModel {
     final Map<String, String> parsedOptions =
         parseCanonicalOptions(json['options'], json);
 
-    final String parsedId = json['_id'] as String? ??
-        json['id'] as String? ??
-        json['questionId'] as String? ??
+    final String parsedId = json['_id']?.toString() ??
+        json['id']?.toString() ??
+        json['questionId']?.toString() ??
         '';
 
     final rawImageUrl = json['imageUrl'] ?? json['image_url'] ?? json['image'];
@@ -318,7 +318,7 @@ class SanitizedQuestionModel {
     return SanitizedQuestionModel(
       id: parsedId,
       questionText:
-          json['questionText'] as String? ?? json['question'] as String? ?? '',
+          json['questionText']?.toString() ?? json['question']?.toString() ?? '',
       passage: passage,
       imageUrl: imageUrl,
       tableData: tableData,
@@ -394,9 +394,9 @@ class ActiveExamModel {
         json['questions'] as List<dynamic>? ?? [];
 
     return ActiveExamModel(
-      id: json['_id'] as String? ?? json['id'] as String? ?? '',
-      title: json['title'] as String? ?? '',
-      testType: json['testType'] as String? ?? json['type'] as String?,
+      id: json['_id']?.toString() ?? json['id']?.toString() ?? '',
+      title: json['title']?.toString() ?? '',
+      testType: json['testType']?.toString() ?? json['type']?.toString(),
       courseId: (json['courseId'] ?? json['course_id'])?.toString(),
       moduleId: (json['moduleId'] ?? json['module_id'])?.toString(),
       moduleName: (json['moduleName'] ?? json['module_name'])?.toString(),
