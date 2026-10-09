@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:student_frontend/models/student_exam_model.dart';
 import 'package:student_frontend/pages/courses/models/course_model.dart';
+import 'package:student_frontend/services/student_exam_service.dart';
 
 /// Reusable Exam Card widget for the Student Portal Grand Mock Test screen.
 class StudentExamCard extends StatelessWidget {
@@ -439,18 +440,30 @@ String? resolveStudentExamCourseLabel(
   StudentExamModel exam,
   List<CourseModel> enrolledCourses,
 ) {
-  final directName = exam.courseName?.trim();
-  if (directName != null && directName.isNotEmpty) return directName;
+  final examIdentifiers = StudentExamService.getExamCourseIdentifiers(exam);
 
-  final courseId = exam.courseId?.trim().toLowerCase();
-  if (courseId == null || courseId.isEmpty) return null;
-
+  // 1. Look for enrolled course that matches any of the exam's identifiers
   for (final course in enrolledCourses) {
-    if (course.canonicalCourseId.trim().toLowerCase() == courseId ||
-        course.id.trim().toLowerCase() == courseId) {
+    final cId = course.canonicalCourseId.trim().toLowerCase();
+    final mId = course.id.trim().toLowerCase();
+    final cTitle = course.title.trim().toLowerCase();
+    if ((cId.isNotEmpty && examIdentifiers.contains(cId)) ||
+        (mId.isNotEmpty && examIdentifiers.contains(mId)) ||
+        (cTitle.isNotEmpty && examIdentifiers.contains(cTitle))) {
       final title = course.title.trim();
       if (title.isNotEmpty) return title;
     }
   }
+
+  // 2. Direct course name on the exam
+  final directName = exam.courseName?.trim();
+  if (directName != null && directName.isNotEmpty) return directName;
+
+  // 3. Exam course names list
+  if (exam.courseNames.isNotEmpty) {
+    final validNames = exam.courseNames.where((n) => n.trim().isNotEmpty).toList();
+    if (validNames.isNotEmpty) return validNames.join(', ');
+  }
+
   return null;
 }

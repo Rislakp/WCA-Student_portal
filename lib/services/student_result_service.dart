@@ -109,18 +109,32 @@ class StudentResultService {
                 r.exam.isGrandMock ||
                 ((r.exam.courseId == null || r.exam.courseId!.trim().isEmpty) &&
                     (r.exam.courseName == null ||
-                        r.exam.courseName!.trim().isEmpty))) {
+                        r.exam.courseName!.trim().isEmpty) &&
+                    r.exam.courseIds.isEmpty &&
+                    r.exam.courseNames.isEmpty)) {
               return true;
             }
             if (studentCourseIds.isEmpty) {
               return true;
             }
-            final examCourseId = r.exam.courseId?.trim().toLowerCase();
-            final examCourseName = r.exam.courseName?.trim().toLowerCase();
-            return (examCourseId != null &&
-                    studentCourseIds.contains(examCourseId)) ||
-                (examCourseName != null &&
-                    studentCourseIds.contains(examCourseName));
+            final examIds = <String>{};
+            void addVal(String? val) {
+              if (val != null) {
+                final s = val.trim().toLowerCase();
+                if (s.isNotEmpty && s != 'null' && s != '[object object]') {
+                  examIds.add(s);
+                }
+              }
+            }
+            addVal(r.exam.courseId);
+            addVal(r.exam.courseName);
+            for (final id in r.exam.courseIds) {
+              addVal(id);
+            }
+            for (final name in r.exam.courseNames) {
+              addVal(name);
+            }
+            return studentCourseIds.any((sId) => examIds.contains(sId));
           }).toList();
 
           // Sort by createdAt descending (most recent first)

@@ -500,42 +500,54 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   PreferredSizeWidget _buildTopAppBar(
       BuildContext context, CourseModel course) {
     final isEnrolled = context.watch<CourseProvider>().isEnrolled(course);
+    final double screenWidth = MediaQuery.of(context).size.width;
+    final bool isMobile = screenWidth < 600;
 
     return AppBar(
       backgroundColor: Colors.white,
       elevation: 0,
       scrolledUnderElevation: 1,
       surfaceTintColor: Colors.transparent,
-      leadingWidth: 180,
-      leading: Padding(
-        padding: const EdgeInsets.only(left: 16),
-        child: TextButton.icon(
-          onPressed: () => Navigator.of(context).pop(),
-          icon: const Icon(
-            Icons.arrow_back_rounded,
-            size: 18,
-            color: AppColors.textPrimary,
-          ),
-          label: Text(
-            'Back to Courses',
-            style: GoogleFonts.inter(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: AppColors.textPrimary,
+      leadingWidth: isMobile ? 48 : 180,
+      leading: isMobile
+          ? IconButton(
+              icon: const Icon(
+                Icons.arrow_back_rounded,
+                size: 20,
+                color: AppColors.textPrimary,
+              ),
+              tooltip: 'Back to Courses',
+              onPressed: () => Navigator.of(context).pop(),
+            )
+          : Padding(
+              padding: const EdgeInsets.only(left: 16),
+              child: TextButton.icon(
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(
+                  Icons.arrow_back_rounded,
+                  size: 18,
+                  color: AppColors.textPrimary,
+                ),
+                label: Text(
+                  'Back to Courses',
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.textPrimary,
+                  ),
+                ),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
             ),
-          ),
-          style: TextButton.styleFrom(
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-            ),
-          ),
-        ),
-      ),
       title: Text(
         course.title,
         style: GoogleFonts.inter(
-          fontSize: 15,
+          fontSize: isMobile ? 14 : 15,
           fontWeight: FontWeight.w600,
           color: AppColors.textPrimary,
         ),
@@ -546,8 +558,14 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         if (isEnrolled)
           // Enrolled Badge
           Container(
-            margin: const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            margin: EdgeInsets.symmetric(
+              vertical: isMobile ? 12 : 10,
+              horizontal: isMobile ? 8 : 16,
+            ),
+            padding: EdgeInsets.symmetric(
+              horizontal: isMobile ? 8 : 12,
+              vertical: isMobile ? 2 : 4,
+            ),
             decoration: BoxDecoration(
               color: AppColors.primaryLight,
               borderRadius: BorderRadius.circular(20),
@@ -556,17 +574,17 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(
+                Icon(
                   Icons.check_circle_rounded,
-                  size: 14,
+                  size: isMobile ? 12 : 14,
                   color: AppColors.primary,
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 4),
                 Text(
-                  'Enrolled & Active',
+                  isMobile ? 'Enrolled' : 'Enrolled & Active',
                   style: GoogleFonts.inter(
                     color: AppColors.primary,
-                    fontSize: 12,
+                    fontSize: isMobile ? 11 : 12,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -576,16 +594,21 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         else
           // Enroll Action Button in App Bar
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 16),
+            padding: EdgeInsets.symmetric(
+              vertical: isMobile ? 12 : 10,
+              horizontal: isMobile ? 8 : 16,
+            ),
             child: ElevatedButton.icon(
               onPressed: () => CourseEnrollDialog.show(context, course),
-              icon: const Icon(Icons.school_rounded, size: 16),
+              icon: Icon(Icons.school_rounded, size: isMobile ? 14 : 16),
               label: Text(
                 course.price > 0
-                    ? 'Enroll Now • ₹${course.price.toStringAsFixed(0)}'
+                    ? (isMobile
+                        ? '₹${course.price.toStringAsFixed(0)}'
+                        : 'Enroll Now • ₹${course.price.toStringAsFixed(0)}')
                     : 'Enroll Free',
                 style: GoogleFonts.inter(
-                  fontSize: 12,
+                  fontSize: isMobile ? 11 : 12,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -593,8 +616,10 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 backgroundColor: AppColors.primary,
                 foregroundColor: AppColors.textOnPrimary,
                 elevation: 0,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                padding: EdgeInsets.symmetric(
+                  horizontal: isMobile ? 10 : 14,
+                  vertical: isMobile ? 4 : 6,
+                ),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(8),
                 ),

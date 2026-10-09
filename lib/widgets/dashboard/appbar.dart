@@ -76,24 +76,11 @@ class _CustomAppBarState extends State<CustomAppBar> {
       elevation: 0,
       scrolledUnderElevation: 0,
       toolbarHeight: 70,
-      leading: Builder(
-        builder: (context) => IconButton(
-          icon: const Icon(Icons.menu_rounded, color: AppColors.textPrimary),
-          onPressed: () {
-            final scaffold = Scaffold.maybeOf(context);
-            if (scaffold?.hasDrawer ?? false) {
-              scaffold?.openDrawer();
-            } else if (Navigator.canPop(context)) {
-              Navigator.pop(context);
-            }
-          },
-        ),
-      ),
-      titleSpacing: 0,
+      titleSpacing: 16,
       title: _buildLogoSection(isMobile: true),
       actions: [
-        //_buildSearchIcon(context),
-        const SizedBox(width: 8),
+        _buildMobileNavMenu(context),
+        const SizedBox(width: 4),
         if (_isLoggedIn && _currentUser != null)
           _buildUserAvatarOnly(context, _currentUser!)
         else
@@ -102,8 +89,114 @@ class _CustomAppBarState extends State<CustomAppBar> {
             tooltip: 'Sign In',
             onPressed: () => LoginScreen.show(context),
           ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 10),
       ],
+    );
+  }
+
+  // Widget: Mobile website navigation menu
+  Widget _buildMobileNavMenu(BuildContext context) {
+    final currentRoute = ModalRoute.of(context)?.settings.name;
+
+    return PopupMenuButton<String>(
+      tooltip: 'Navigation Menu',
+      offset: const Offset(0, 48),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: AppColors.border),
+      ),
+      icon: Container(
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          color: AppColors.primaryLight.withValues(alpha: 0.5),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: const Icon(
+          Icons.menu_rounded,
+          color: AppColors.primary,
+          size: 22,
+        ),
+      ),
+      onSelected: (routePath) {
+        if (currentRoute != routePath) {
+          if (routePath == '/dashboard') {
+            Navigator.pushNamedAndRemoveUntil(context, '/dashboard', (route) => false);
+          } else {
+            Navigator.pushNamed(context, routePath);
+          }
+        }
+      },
+      itemBuilder: (context) => [
+        _buildNavPopupItem(
+          context,
+          routePath: '/dashboard',
+          title: 'Dashboard',
+          icon: Icons.dashboard_rounded,
+          isActive: currentRoute == '/dashboard' || currentRoute == '/',
+        ),
+        _buildNavPopupItem(
+          context,
+          routePath: '/dashboard/mocktest',
+          title: 'Mock Tests',
+          icon: Icons.quiz_rounded,
+          isActive: currentRoute == '/dashboard/mocktest' || currentRoute == '/mocktest',
+        ),
+        _buildNavPopupItem(
+          context,
+          routePath: '/dashboard/courses',
+          title: 'Courses',
+          icon: Icons.menu_book_rounded,
+          isActive: currentRoute == '/dashboard/courses' || currentRoute == '/courses',
+        ),
+        _buildNavPopupItem(
+          context,
+          routePath: '/dashboard/faculty',
+          title: 'Faculty',
+          icon: Icons.people_alt_rounded,
+          isActive: currentRoute == '/dashboard/faculty' || currentRoute == '/faculty',
+        ),
+      ],
+    );
+  }
+
+  PopupMenuItem<String> _buildNavPopupItem(
+    BuildContext context, {
+    required String routePath,
+    required String title,
+    required IconData icon,
+    required bool isActive,
+  }) {
+    return PopupMenuItem<String>(
+      value: routePath,
+      child: Row(
+        children: [
+          Icon(
+            icon,
+            size: 18,
+            color: isActive ? AppColors.primary : AppColors.textSecondary,
+          ),
+          const SizedBox(width: 10),
+          Text(
+            title,
+            style: GoogleFonts.inter(
+              fontSize: 14,
+              fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
+              color: isActive ? AppColors.primary : AppColors.textPrimary,
+            ),
+          ),
+          if (isActive) ...[
+            const Spacer(),
+            Container(
+              width: 6,
+              height: 6,
+              decoration: const BoxDecoration(
+                color: AppColors.primary,
+                shape: BoxShape.circle,
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 

@@ -422,6 +422,8 @@ class ExamResultInfo {
   final int totalQuestions;
   final String? courseId;
   final String? courseName;
+  final List<String> courseIds;
+  final List<String> courseNames;
   final String? moduleId;
   final String? moduleName;
   final List<Map<String, dynamic>> rawQuestions;
@@ -436,6 +438,8 @@ class ExamResultInfo {
     required this.totalQuestions,
     this.courseId,
     this.courseName,
+    this.courseIds = const [],
+    this.courseNames = const [],
     this.moduleId,
     this.moduleName,
     this.rawQuestions = const [],
@@ -461,6 +465,83 @@ class ExamResultInfo {
           .toList();
     }
 
+    final List<String> parsedCourseIds = [];
+    final List<String> parsedCourseNames = [];
+
+    void extractCourseEntry(dynamic item) {
+      if (item == null) return;
+      if (item is String) {
+        final s = item.trim();
+        if (s.isNotEmpty && s != 'null' && s != '[object Object]') {
+          parsedCourseIds.add(s);
+        }
+      } else if (item is Map) {
+        final dynamic id = item['courseId'] ??
+            item['course_id'] ??
+            item['code'] ??
+            item['_id'] ??
+            item['id'] ??
+            item['courseRef'] ??
+            item['course_ref'];
+        if (id != null) {
+          final idStr = id.toString().trim();
+          if (idStr.isNotEmpty && idStr != 'null') {
+            parsedCourseIds.add(idStr);
+          }
+        }
+        final dynamic mongoId = item['_id']?.toString().trim();
+        if (mongoId != null && mongoId.isNotEmpty && mongoId != 'null' && !parsedCourseIds.contains(mongoId)) {
+          parsedCourseIds.add(mongoId);
+        }
+
+        final dynamic title = item['courseTitle'] ??
+            item['course_title'] ??
+            item['title'] ??
+            item['name'] ??
+            item['courseName'] ??
+            item['course_name'] ??
+            item['subject'];
+        if (title != null) {
+          final titleStr = title.toString().trim();
+          if (titleStr.isNotEmpty && titleStr != 'null') {
+            parsedCourseNames.add(titleStr);
+          }
+        }
+      }
+    }
+
+    void extractCourseList(dynamic rawList) {
+      if (rawList == null) return;
+      if (rawList is List) {
+        for (final item in rawList) {
+          extractCourseEntry(item);
+        }
+      } else {
+        extractCourseEntry(rawList);
+      }
+    }
+
+    extractCourseList(json['courseIds']);
+    extractCourseList(json['course_ids']);
+    extractCourseList(json['courses']);
+    extractCourseList(json['assignedCourses']);
+    extractCourseList(json['assigned_courses']);
+    extractCourseList(json['assignedCourseIds']);
+    extractCourseList(json['assigned_course_ids']);
+    extractCourseList(json['course']);
+    extractCourseList(json['courseId']);
+    extractCourseList(json['course_id']);
+    extractCourseList(json['courseRef']);
+    extractCourseList(json['course_ref']);
+    extractCourseList(json['courseNames']);
+    extractCourseList(json['course_names']);
+
+    final seenIds = <String>{};
+    final uniqueCourseIds = parsedCourseIds.where((id) => seenIds.add(id.toLowerCase())).toList();
+
+    final seenNames = <String>{};
+    final uniqueCourseNames = parsedCourseNames.where((name) => seenNames.add(name.toLowerCase())).toList();
+
     final double negMark = (json['negativeMark'] as num?)?.toDouble() ??
         (json['negativeMarks'] as num?)?.toDouble() ??
         (json['negativeMarksPerQuestion'] as num?)?.toDouble() ??
@@ -484,7 +565,9 @@ class ExamResultInfo {
                 ? (courseObject['_id'] ??
                     courseObject['id'] ??
                     courseObject['courseId'])
-                : (courseObject is String ? courseObject : null)));
+                : (courseObject is String
+                    ? courseObject
+                    : (uniqueCourseIds.isNotEmpty ? uniqueCourseIds.first : null))));
     final dynamic parsedCourseName = json['courseName'] ??
         json['course_name'] ??
         json['courseTitle'] ??
@@ -498,7 +581,7 @@ class ExamResultInfo {
             : (courseObject is String &&
                     !RegExp(r'^[a-fA-F0-9]{24}$').hasMatch(courseObject.trim())
                 ? courseObject
-                : null));
+                : (uniqueCourseNames.isNotEmpty ? uniqueCourseNames.first : null)));
 
     return ExamResultInfo(
       id: json['_id']?.toString() ?? json['id']?.toString() ?? '',
@@ -512,6 +595,8 @@ class ExamResultInfo {
       totalQuestions: (json['totalQuestions'] as num?)?.toInt() ?? 0,
       courseId: parsedCourseId?.toString(),
       courseName: parsedCourseName?.toString(),
+      courseIds: uniqueCourseIds,
+      courseNames: uniqueCourseNames,
       moduleId: (json['moduleId'] ?? json['module_id'])?.toString(),
       moduleName: (json['moduleName'] ?? json['module_name'])?.toString(),
       rawQuestions: questionsList,
@@ -529,6 +614,8 @@ class ExamResultInfo {
       'totalQuestions': totalQuestions,
       if (courseId != null) 'courseId': courseId,
       if (courseName != null) 'courseName': courseName,
+      if (courseIds.isNotEmpty) 'courseIds': courseIds,
+      if (courseNames.isNotEmpty) 'courseNames': courseNames,
       if (moduleId != null) 'moduleId': moduleId,
       if (moduleName != null) 'moduleName': moduleName,
       if (rawQuestions.isNotEmpty) 'questions': rawQuestions,

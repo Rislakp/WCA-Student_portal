@@ -19,6 +19,8 @@ class StudentExamModel {
   final bool isUnani;
   final String? courseId;
   final String? courseName;
+  final List<String> courseIds;
+  final List<String> courseNames;
   final String? moduleId;
   final String? moduleName;
   final DateTime? createdAt;
@@ -44,6 +46,8 @@ class StudentExamModel {
     this.isUnani = false,
     this.courseId,
     this.courseName,
+    this.courseIds = const [],
+    this.courseNames = const [],
     this.moduleId,
     this.moduleName,
     this.createdAt,
@@ -124,6 +128,88 @@ class StudentExamModel {
 
   /// Factory constructor to parse a [StudentExamModel] from JSON map.
   factory StudentExamModel.fromJson(Map<String, dynamic> json) {
+    final List<String> parsedCourseIds = [];
+    final List<String> parsedCourseNames = [];
+
+    void extractCourseEntry(dynamic item) {
+      if (item == null) return;
+      if (item is String) {
+        final s = item.trim();
+        if (s.isNotEmpty && s != 'null' && s != '[object Object]') {
+          parsedCourseIds.add(s);
+        }
+      } else if (item is Map) {
+        final dynamic id = item['courseId'] ??
+            item['course_id'] ??
+            item['code'] ??
+            item['_id'] ??
+            item['id'] ??
+            item['courseRef'] ??
+            item['course_ref'];
+        if (id != null) {
+          final idStr = id.toString().trim();
+          if (idStr.isNotEmpty && idStr != 'null' && idStr != '[object Object]') {
+            parsedCourseIds.add(idStr);
+          }
+        }
+        final dynamic mongoId = item['_id']?.toString().trim();
+        if (mongoId != null &&
+            mongoId.isNotEmpty &&
+            mongoId != 'null' &&
+            mongoId != '[object Object]' &&
+            !parsedCourseIds.contains(mongoId)) {
+          parsedCourseIds.add(mongoId);
+        }
+
+        final dynamic title = item['courseTitle'] ??
+            item['course_title'] ??
+            item['title'] ??
+            item['name'] ??
+            item['courseName'] ??
+            item['course_name'] ??
+            item['subject'];
+        if (title != null) {
+          final titleStr = title.toString().trim();
+          if (titleStr.isNotEmpty && titleStr != 'null') {
+            parsedCourseNames.add(titleStr);
+          }
+        }
+      }
+    }
+
+    void extractCourseList(dynamic rawList) {
+      if (rawList == null) return;
+      if (rawList is List) {
+        for (final item in rawList) {
+          extractCourseEntry(item);
+        }
+      } else {
+        extractCourseEntry(rawList);
+      }
+    }
+
+    extractCourseList(json['courseIds']);
+    extractCourseList(json['course_ids']);
+    extractCourseList(json['courses']);
+    extractCourseList(json['assignedCourses']);
+    extractCourseList(json['assigned_courses']);
+    extractCourseList(json['assignedCourseIds']);
+    extractCourseList(json['assigned_course_ids']);
+    extractCourseList(json['course']);
+    extractCourseList(json['courseId']);
+    extractCourseList(json['course_id']);
+    extractCourseList(json['courseRef']);
+    extractCourseList(json['course_ref']);
+    extractCourseList(json['courseNames']);
+    extractCourseList(json['course_names']);
+
+    // Deduplicate lists while preserving order
+    final seenIds = <String>{};
+    final uniqueCourseIds = parsedCourseIds.where((id) => seenIds.add(id.toLowerCase())).toList();
+
+    final seenNames = <String>{};
+    final uniqueCourseNames = parsedCourseNames.where((name) => seenNames.add(name.toLowerCase())).toList();
+
     final dynamic rawCourseId = json['courseId'] ??
         json['course_id'] ??
         json['courseRef'] ??
@@ -136,7 +222,9 @@ class StudentExamModel {
                 ? (courseObject['_id'] ??
                     courseObject['id'] ??
                     courseObject['courseId'])
-                : (courseObject is String ? courseObject : null)));
+                : (courseObject is String
+                    ? courseObject
+                    : (uniqueCourseIds.isNotEmpty ? uniqueCourseIds.first : null))));
     final dynamic parsedCourseName = json['courseName'] ??
         json['course_name'] ??
         json['courseTitle'] ??
@@ -150,7 +238,7 @@ class StudentExamModel {
             : (courseObject is String &&
                     !RegExp(r'^[a-fA-F0-9]{24}$').hasMatch(courseObject.trim())
                 ? courseObject
-                : null));
+                : (uniqueCourseNames.isNotEmpty ? uniqueCourseNames.first : null)));
     final double marksPerQ = _asDouble(json['marksPerQuestion']);
     final double negMark = _asDouble(json['negativeMark'], fallback:
         _asDouble(json['negativeMarks'], fallback:
@@ -302,6 +390,8 @@ class StudentExamModel {
       isUnani: isUnaniFlag,
       courseId: parsedCourseId?.toString(),
       courseName: parsedCourseName?.toString(),
+      courseIds: uniqueCourseIds,
+      courseNames: uniqueCourseNames,
       moduleId: (json['moduleId'] ?? json['module_id'])?.toString(),
       moduleName: (json['moduleName'] ?? json['module_name'])?.toString(),
       createdAt: json['createdAt'] != null
@@ -334,6 +424,8 @@ class StudentExamModel {
     bool? isUnani,
     String? courseId,
     String? courseName,
+    List<String>? courseIds,
+    List<String>? courseNames,
     String? moduleId,
     String? moduleName,
     DateTime? createdAt,
@@ -359,6 +451,8 @@ class StudentExamModel {
       isUnani: isUnani ?? this.isUnani,
       courseId: courseId ?? this.courseId,
       courseName: courseName ?? this.courseName,
+      courseIds: courseIds ?? this.courseIds,
+      courseNames: courseNames ?? this.courseNames,
       moduleId: moduleId ?? this.moduleId,
       moduleName: moduleName ?? this.moduleName,
       createdAt: createdAt ?? this.createdAt,
@@ -413,6 +507,8 @@ class StudentExamModel {
       if (isUnani) 'isUnani': isUnani,
       if (courseId != null) 'courseId': courseId,
       if (courseName != null) 'courseName': courseName,
+      if (courseIds.isNotEmpty) 'courseIds': courseIds,
+      if (courseNames.isNotEmpty) 'courseNames': courseNames,
       if (moduleId != null) 'moduleId': moduleId,
       if (moduleName != null) 'moduleName': moduleName,
       if (lastAttemptedAt != null)

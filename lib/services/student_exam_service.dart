@@ -111,19 +111,46 @@ class StudentExamService {
   }
 
   /// Extracts all normalized (trimmed, lowercase) course identifiers associated
-  /// with an exam.
+  /// with an exam. Supports single-course legacy fields and multi-course arrays.
   static Set<String> getExamCourseIdentifiers(StudentExamModel exam) {
     final Set<String> identifiers = {};
-    void addVal(String? val) {
+    void addVal(dynamic val) {
       if (val == null) return;
-      final s = val.trim().toLowerCase();
-      if (s.isNotEmpty && s != 'null' && s != '[object object]') {
-        identifiers.add(s);
+      if (val is String) {
+        final s = val.trim().toLowerCase();
+        if (s.isNotEmpty && s != 'null' && s != '[object object]') {
+          identifiers.add(s);
+        }
+      } else if (val is Map) {
+        for (final key in [
+          '_id',
+          'id',
+          'courseId',
+          'course_id',
+          'courseRef',
+          'course_ref',
+          'course',
+          'title',
+          'name',
+          'courseTitle',
+          'course_title',
+          'courseName',
+          'course_name',
+          'code',
+        ]) {
+          addVal(val[key]);
+        }
       }
     }
 
     addVal(exam.courseId);
     addVal(exam.courseName);
+    for (final id in exam.courseIds) {
+      addVal(id);
+    }
+    for (final name in exam.courseNames) {
+      addVal(name);
+    }
     return identifiers;
   }
 
@@ -399,7 +426,9 @@ class StudentExamService {
         }
         debugPrint('[getAvailableExams] Filtering by studentCourseIds: $studentCourseIds');
 
+        final Set<String> seenExamIds = {};
         final filtered = enrichedExams.where((exam) {
+          if (!seenExamIds.add(exam.id)) return false;
           return isExamMatchingStudentCourse(exam, currentUser);
         }).toList();
 

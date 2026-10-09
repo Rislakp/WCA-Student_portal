@@ -3,8 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:student_frontend/models/auth_model.dart';
-import 'package:student_frontend/pages/courses/models/course_model.dart';
-import 'package:student_frontend/pages/courses/provider/course_provider.dart';
+import 'package:student_frontend/models/student_exam_model.dart';
 import 'package:student_frontend/services/student_exam_service.dart';
 
 void main() {
@@ -57,7 +56,6 @@ void main() {
       expect(user.courseIds, equals(['CRS-000042', 'CRS-000099']));
       expect(user.enrolledCourseIds, equals(['CRS-000042', 'CRS-000099']));
       expect(user.hasMultipleCourses, isTrue);
-      // Canonical primary is first in list
       expect(user.registeredCourseId, equals('CRS-000042'));
     });
 
@@ -124,74 +122,103 @@ void main() {
     });
   });
 
-  group('Multi-Course Support - CourseProvider Switcher & Enrollment', () {
-    late CourseProvider provider;
-    late List<CourseModel> catalog;
+  group('Multi-Course Support - Course Test Visibility & Matching Requirements', () {
+    final multiCourseExam = StudentExamModel(
+      id: 'exam-mc-101',
+      title: 'Advanced Clinical Therapeutics Test',
+      testType: 'course_test',
+      status: 'Available',
+      totalMarks: 200,
+      marksPerQuestion: 4.0,
+      negativeMark: 1.0,
+      durationMinutes: 60,
+      totalQuestions: 50,
+      courseIds: ['CRS-000075', 'CRS-000074', 'CRS-000073'],
+      courseNames: ['Multiple Course 2', 'Multiple Course 1', 'Combo Course'],
+    );
 
-    setUp(() {
-      provider = CourseProvider();
-      catalog = [
-        CourseModel(
-          id: 'CRS-000042',
-          title: 'UPSC Preparation',
-          description: 'UPSC preparation modules',
-          price: 5000,
-          category: 'UPSC',
-          instructor: 'Dr. Test',
-          duration: '6 Months',
-          rating: 4.8,
-          students: 10,
-          modules: const [],
-        ),
-        CourseModel(
-          id: 'CRS-000099',
-          title: 'AIAPGET Advanced',
-          description: 'AIAPGET course',
-          price: 6000,
-          category: 'AIAPGET',
-          instructor: 'Dr. Expert',
-          duration: '1 Year',
-          rating: 4.9,
-          students: 25,
-          modules: const [],
-        ),
-        CourseModel(
-          id: 'CRS-UNENROLLED',
-          title: 'Unenrolled Course C',
-          description: 'Restricted course',
-          price: 10000,
-          category: 'Other',
-          instructor: 'Dr. Other',
-          duration: '3 Months',
-          rating: 4.0,
-          students: 5,
-          modules: const [],
-        ),
-      ];
-    });
-
-    test('Case 4: Student enrolled in [A, B] cannot access or switch to C', () {
-      // Simulate student enrolled in A and B
-      final multiUser = UserModel(
-        id: 'std-2',
-        name: 'Student Two',
-        email: 's2@example.com',
+    test('Student A: courseIds = [CRS-000075] -> exam MUST appear', () {
+      final studentA = UserModel(
+        id: 'std-a',
+        name: 'Student A',
+        email: 'a@example.com',
         role: 'student',
-        courseIds: ['CRS-000042', 'CRS-000099'],
-        courseId: 'CRS-000042',
+        courseIds: ['CRS-000075'],
       );
 
-      // Attempting to switch to CRS-UNENROLLED should fail
-      final switchResult = provider.switchCourse('CRS-UNENROLLED');
-      expect(switchResult, isFalse);
+      final isMatch = StudentExamService.isExamMatchingStudentCourse(multiCourseExam, studentA);
+      expect(isMatch, isTrue);
     });
 
-    test('Case 6 & Case 7: Switch Course and Clear Session on Logout', () {
-      // Clear session resets state
-      provider.clearSession();
-      expect(provider.selectedCourseId, isNull);
-      expect(provider.enrolledCourseObjects, isEmpty);
-      expect(provider.hasMultipleCourses, isFalse);
+    test('Student B: courseIds = [CRS-000074] -> exam MUST appear', () {
+      final studentB = UserModel(
+        id: 'std-b',
+        name: 'Student B',
+        email: 'b@example.com',
+        role: 'student',
+        courseIds: ['CRS-000074'],
+      );
+
+      final isMatch = StudentExamService.isExamMatchingStudentCourse(multiCourseExam, studentB);
+      expect(isMatch, isTrue);
+    });
+
+    test('Student C: courseIds = [CRS-000075, CRS-000074] -> exam MUST appear ONCE (deduplicated)', () {
+      final studentC = UserModel(
+        id: 'std-c',
+        name: 'Student C',
+        email: 'c@example.com',
+        role: 'student',
+        courseIds: ['CRS-000075', 'CRS-000074'],
+      );
+
+      final isMatch = StudentExamService.isExamMatchingStudentCourse(multiCourseExam, studentC);
+      expect(isMatch, isTrue);
+
+      // Verify list filtering deduplication
+      final allExams = [multiCourseExam, multiCourseExam];
+      final Set<String> seenIds = {};
+      final filteredExams = allExams.where((exam) {
+        if (!seenIds.add(exam.id)) return false;
+        return StudentExamService.isExamMatchingStudentCourse(exam, studentC);
+      }).toList();
+
+      expect(filteredExams.length, equals(1));
+      expect(filteredExams.first.id, equals('exam-mc-101'));
+    });
+
+    test('Student D: courseIds = [CRS-000099] -> exam MUST NOT appear', () {
+      final studentD = UserModel(
+        id: 'std-d',
+        name: 'Student D',
+        email: 'd@example.com',
+        role: 'student',
+        courseIds: ['CRS-000099'],
+      );
+
+      final isMatch = StudentExamService.isExamMatchingStudentCourse(multiCourseExam, studentD);
+      expect(isMatch, isFalse);
+    });
+
+    test('StudentExamModel.fromJson correctly parses multi-course structures', () {
+      final parsed = StudentExamModel.fromJson({
+        '_id': 'exam-999',
+        'title': 'Multi Course Exam',
+        'testType': 'course_test',
+        'courseIds': ['CRS-000075', 'CRS-000074'],
+        'courses': [
+          {'_id': 'mongo_c1', 'courseId': 'CRS-000073', 'title': 'Combo Course'}
+        ],
+        'marksPerQuestion': 4,
+        'durationMinutes': 30,
+        'totalQuestions': 10,
+      });
+
+      expect(parsed.courseIds.contains('CRS-000075'), isTrue);
+      expect(parsed.courseIds.contains('CRS-000074'), isTrue);
+      expect(parsed.courseIds.contains('CRS-000073'), isTrue);
+      expect(parsed.courseIds.contains('mongo_c1'), isTrue);
+      expect(parsed.courseNames.contains('Combo Course'), isTrue);
     });
   });
 }

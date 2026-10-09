@@ -2,12 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:student_frontend/core/theme/app_colors.dart';
+import 'package:student_frontend/widgets/dashboard/appbar.dart';
 import 'pricing_provider.dart';
 import 'pricing_card.dart';
-import 'package:student_frontend/responsive/responsive_layout.dart';
-import 'package:student_frontend/responsive/mobile/pricing_mobile.dart';
-import 'package:student_frontend/responsive/tablet/pricing_tablet.dart';
-import 'package:student_frontend/responsive/desktop/pricing_desktop.dart';
 
 class PricingScreen extends StatelessWidget {
   const PricingScreen({super.key});
@@ -32,11 +29,10 @@ class _PricingScreenContent extends StatelessWidget {
     final isMobile = width < 768;
     final isTablet = width >= 768 && width < 1200;
 
-    final mainBody = Container(
-      color: scaffoldBg,
-      width: double.infinity,
-      height: double.infinity,
-      child: SingleChildScrollView(
+    return Scaffold(
+      backgroundColor: scaffoldBg,
+      appBar: const CustomAppBar(),
+      body: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
@@ -109,12 +105,6 @@ class _PricingScreenContent extends StatelessWidget {
           ],
         ),
       ),
-    );
-
-    return ResponsiveLayout(
-      mobile: PricingMobile(body: mainBody),
-      tablet: PricingTablet(body: mainBody),
-      desktop: PricingDesktop(body: mainBody),
     );
   }
 
