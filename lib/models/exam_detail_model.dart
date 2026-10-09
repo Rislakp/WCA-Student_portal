@@ -29,10 +29,10 @@ class QuestionModel {
     }
 
     return QuestionModel(
-      id: json['_id'] as String? ?? json['id'] as String?,
-      questionText: json['questionText'] as String? ?? '',
+      id: json['_id']?.toString() ?? json['id']?.toString(),
+      questionText: json['questionText']?.toString() ?? '',
       options: parsedOptions,
-      correctOption: json['correctOption'] as String? ?? '',
+      correctOption: json['correctOption']?.toString() ?? '',
     );
   }
 
@@ -87,8 +87,8 @@ class ExamDetailModel {
     }
 
     return ExamDetailModel(
-      id: json['_id'] as String? ?? json['id'] as String? ?? '',
-      title: json['title'] as String? ?? '',
+      id: json['_id']?.toString() ?? json['id']?.toString() ?? '',
+      title: json['title']?.toString() ?? '',
       marksPerQuestion: (json['marksPerQuestion'] as num?)?.toDouble() ?? 0.0,
       negativeMark: (json['negativeMark'] as num?)?.toDouble() ??
           (json['negativeMarks'] as num?)?.toDouble() ??

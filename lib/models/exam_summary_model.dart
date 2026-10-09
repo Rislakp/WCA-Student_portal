@@ -24,8 +24,8 @@ class ExamSummaryModel {
   /// Factory constructor to create an [ExamSummaryModel] from JSON map.
   factory ExamSummaryModel.fromJson(Map<String, dynamic> json) {
     return ExamSummaryModel(
-      id: json['_id'] as String? ?? json['id'] as String? ?? '',
-      title: json['title'] as String? ?? '',
+      id: json['_id']?.toString() ?? json['id']?.toString() ?? '',
+      title: json['title']?.toString() ?? '',
       marksPerQuestion: (json['marksPerQuestion'] as num?)?.toDouble() ?? 0.0,
       durationMinutes: (json['durationMinutes'] as num?)?.toInt() ?? 0,
       totalQuestions: (json['totalQuestions'] as num?)?.toInt() ?? 0,

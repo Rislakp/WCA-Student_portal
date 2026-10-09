@@ -205,17 +205,17 @@ class TestResultModel {
     }
 
     return TestResultModel(
-      resultId: data['_id'] as String? ?? data['resultId'] as String?,
-      examId: data['examId'] as String?,
-      examTitle: data['examTitle'] as String? ?? data['title'] as String?,
-      testType: data['testType'] as String? ?? data['type'] as String?,
+      resultId: data['_id']?.toString() ?? data['resultId']?.toString(),
+      examId: data['examId'] is Map ? data['examId']['_id']?.toString() : data['examId']?.toString(),
+      examTitle: data['examTitle']?.toString() ?? data['title']?.toString(),
+      testType: data['testType']?.toString() ?? data['type']?.toString(),
       score: finalScore,
       totalMarks: resolvedTotalMarks,
       totalAttempted: totalAtt,
       totalCorrect: totalCorr,
       totalWrong: totalW,
       unansweredQuestions: unansweredQ,
-      status: data['status'] as String? ?? 'Completed',
+      status: data['status']?.toString() ?? 'Completed',
       percentage: pct,
       negativeMark: negMark,
       penalty: calculatedPenaltyVal,

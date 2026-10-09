@@ -165,9 +165,9 @@ class SanitizedQuestionModel {
     final Map<String, String> parsedOptions =
         parseCanonicalOptions(json['options'], json);
 
-    final String parsedId = json['_id'] as String? ??
-        json['id'] as String? ??
-        json['questionId'] as String? ??
+    final String parsedId = json['_id']?.toString() ??
+        json['id']?.toString() ??
+        json['questionId']?.toString() ??
         '';
 
     final rawImageUrl = json['imageUrl'] ?? json['image_url'] ?? json['image'];
@@ -182,35 +182,80 @@ class SanitizedQuestionModel {
 
     final dynamic tableData = json['tableData'] ?? json['table_data'];
 
-    String? correct;
-    final rawCorrect = json['correctAnswer'] ??
-        json['correctOption'] ??
-        json['correctOptionId'] ??
-        json['correctAnswerId'] ??
-        json['correctOptionKey'] ??
-        json['correctAnswerKey'] ??
-        json['correct_answer'] ??
-        json['correct_option'] ??
-        json['correct_option_id'] ??
-        json['correct_answer_id'] ??
-        json['correct_option_key'] ??
-        json['correct_answer_key'] ??
-        json['correct'] ??
-        json['answerKey'] ??
-        json['answer_key'] ??
-        json['answer'] ??
-        json['rightAnswer'] ??
-        json['right_answer'] ??
-        json['rightOption'] ??
-        json['right_option'] ??
-        json['correctVal'] ??
-        json['correct_val'];
+    bool isPlaceholder(dynamic val) {
+      if (val == null || val is bool) return true;
+      final s = val.toString().trim().toLowerCase();
+      return s.isEmpty ||
+          s == 'not specified' ||
+          s == 'not specified.' ||
+          s == 'not answered' ||
+          s == 'not attempted' ||
+          s == 'unanswered' ||
+          s == 'n/a' ||
+          s == 'na' ||
+          s == 'null' ||
+          s == 'undefined' ||
+          s == 'none';
+    }
 
-    if (rawCorrect != null) {
-      final str = rawCorrect.toString().trim();
-      if (str.isNotEmpty) {
-        correct = str;
+    String? correct;
+    for (final field in const [
+      'correctOption',
+      'correctAnswer',
+      'correctOptionKey',
+      'correctAnswerKey',
+      'correctOptionId',
+      'correctAnswerId',
+      'correct_answer',
+      'correct_option',
+      'correct_option_id',
+      'correct_answer_id',
+      'correct_option_key',
+      'correct_answer_key',
+      'correct',
+      'answerKey',
+      'answer_key',
+      'answer',
+      'rightAnswer',
+      'right_answer',
+      'rightOption',
+      'right_option',
+      'correctVal',
+      'correct_val',
+      'expectedAnswer',
+      'expected_answer',
+      'expectedOption',
+      'expected_option',
+    ]) {
+      final rawVal = json[field];
+      if (rawVal == null) continue;
+      if (rawVal is Map) {
+        for (final k in const [
+          'key',
+          'option',
+          'letter',
+          'optionKey',
+          'correctOption',
+          'correctAnswer',
+          'correctOptionKey',
+          'correctAnswerKey',
+          'answerKey',
+          'answer',
+          'index',
+          'value',
+          'text',
+          'optionText',
+        ]) {
+          final nested = rawVal[k];
+          if (!isPlaceholder(nested)) {
+            correct = nested.toString().trim();
+            break;
+          }
+        }
+      } else if (!isPlaceholder(rawVal)) {
+        correct = rawVal.toString().trim();
       }
+      if (correct != null && correct.isNotEmpty) break;
     }
 
     if (correct == null) {
@@ -220,7 +265,7 @@ class SanitizedQuestionModel {
           json['correct_answer_index'] ??
           json['correctOptionIndex'] ??
           json['correct_option_index'];
-      if (rawIndex != null) {
+      if (rawIndex != null && !isPlaceholder(rawIndex)) {
         final idx = int.tryParse(rawIndex.toString());
         if (idx != null) {
           const letters = ['A', 'B', 'C', 'D'];
@@ -245,8 +290,12 @@ class SanitizedQuestionModel {
                 opt['isAnswer'] == true ||
                 opt['is_answer'] == true ||
                 opt['isRight'] == true)) {
-          final explicitKey = opt['key'] ?? opt['letter'] ?? opt['optionKey'] ?? opt['id'] ?? opt['_id'];
-          if (explicitKey != null) {
+          final explicitKey = opt['key'] ??
+              opt['letter'] ??
+              opt['optionKey'] ??
+              opt['id'] ??
+              opt['_id'];
+          if (explicitKey != null && !isPlaceholder(explicitKey)) {
             correct = explicitKey.toString().trim();
           } else {
             const letters = ['A', 'B', 'C', 'D'];
@@ -269,7 +318,7 @@ class SanitizedQuestionModel {
     return SanitizedQuestionModel(
       id: parsedId,
       questionText:
-          json['questionText'] as String? ?? json['question'] as String? ?? '',
+          json['questionText']?.toString() ?? json['question']?.toString() ?? '',
       passage: passage,
       imageUrl: imageUrl,
       tableData: tableData,
@@ -345,9 +394,9 @@ class ActiveExamModel {
         json['questions'] as List<dynamic>? ?? [];
 
     return ActiveExamModel(
-      id: json['_id'] as String? ?? json['id'] as String? ?? '',
-      title: json['title'] as String? ?? '',
-      testType: json['testType'] as String? ?? json['type'] as String?,
+      id: json['_id']?.toString() ?? json['id']?.toString() ?? '',
+      title: json['title']?.toString() ?? '',
+      testType: json['testType']?.toString() ?? json['type']?.toString(),
       courseId: (json['courseId'] ?? json['course_id'])?.toString(),
       moduleId: (json['moduleId'] ?? json['module_id'])?.toString(),
       moduleName: (json['moduleName'] ?? json['module_name'])?.toString(),

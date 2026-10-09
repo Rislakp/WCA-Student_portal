@@ -29,12 +29,12 @@ class PricingModel {
         ? numPrice.toInt().toString()
         : numPrice.toString();
 
-    final String suffix = (json['billingSuffix'] as String? ?? '').trim();
+    final String suffix = (json['billingSuffix']?.toString() ?? '').trim();
 
     return PricingModel(
-      id: json['_id'] as String? ?? json['id'] as String? ?? '',
-      title: json['title'] as String? ?? json['frequency'] as String? ?? 'Plan',
-      frequency: json['frequency'] as String? ?? '',
+      id: json['_id']?.toString() ?? json['id']?.toString() ?? '',
+      title: json['title']?.toString() ?? json['frequency']?.toString() ?? 'Plan',
+      frequency: json['frequency']?.toString() ?? '',
       duration: suffix.isNotEmpty ? suffix : '/mo',
       price: formattedPrice,
       rawPrice: numPrice,
@@ -43,8 +43,8 @@ class PricingModel {
               .toList() ??
           [],
       isPopular: json['isMostPopular'] as bool? ?? false,
-      description: json['description'] as String?,
-      status: json['status'] as String? ?? 'Active',
+      description: json['description']?.toString(),
+      status: json['status']?.toString() ?? 'Active',
     );
   }
 }

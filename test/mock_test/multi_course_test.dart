@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:student_frontend/models/auth_model.dart';
+import 'package:student_frontend/pages/courses/provider/course_provider.dart';
 import 'package:student_frontend/models/student_exam_model.dart';
 import 'package:student_frontend/services/student_exam_service.dart';
 
@@ -122,6 +123,19 @@ void main() {
     });
   });
 
+  group('Multi-Course Support - CourseProvider Switcher & Enrollment', () {
+    late CourseProvider provider;
+
+    setUp(() {
+      provider = CourseProvider();
+    });
+
+    test('Case 4: Student enrolled in [A, B] cannot access or switch to C', () {
+      // Simulate student enrolled in A and B
+      UserModel(
+        id: 'std-2',
+        name: 'Student Two',
+        email: 's2@example.com',
   group('Multi-Course Support - Course Test Visibility & Matching Requirements', () {
     final multiCourseExam = StudentExamModel(
       id: 'exam-mc-101',

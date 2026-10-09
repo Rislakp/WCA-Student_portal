@@ -31,8 +31,58 @@ class OptionResolution {
 }
 
 /// Helper function to safely match raw backend option (letter key "B", index 1, or option text) against the question's options list.
-OptionResolution resolveOptionTextAndKey(dynamic rawOption, Map<String, String> options) {
+OptionResolution resolveOptionTextAndKey(
+    dynamic rawOption, Map<String, String> options) {
   if (rawOption == null) return const OptionResolution();
+
+  if (rawOption is Map) {
+    // Correct-answer payloads may wrap the option key and display text in an
+    // object. Prefer an identifier, then resolve its text if needed.
+    for (final field in const [
+      'key',
+      'option',
+      'letter',
+      'optionKey',
+      'correctOption',
+      'correctAnswer',
+      'correctOptionKey',
+      'correctAnswerKey',
+      'correctOptionId',
+      'correctAnswerId',
+      'correct_option',
+      'correct_answer',
+      'correct_option_key',
+      'correct_answer_key',
+      'answerKey',
+      'answer_key',
+      'answer',
+      'rightAnswer',
+      'right_answer',
+      'rightOption',
+      'right_option',
+      'correctVal',
+      'correct_val',
+      'expectedAnswer',
+      'expected_answer',
+      'expectedOption',
+      'expected_option',
+      'correct',
+      'index',
+      'value',
+    ]) {
+      final value = rawOption[field];
+      if (_usableCorrectAnswerValue(value).isEmpty && value is! Map) continue;
+      final resolved = resolveOptionTextAndKey(value, options);
+      if (resolved.key.isNotEmpty) return resolved;
+    }
+    for (final field in const ['text', 'optionText', 'answerText']) {
+      final value = rawOption[field];
+      if (_usableCorrectAnswerValue(value).isEmpty && value is! Map) continue;
+      final resolved = resolveOptionTextAndKey(value, options);
+      if (resolved.key.isNotEmpty) return resolved;
+    }
+    return const OptionResolution();
+  }
 
   final str = rawOption.toString().trim();
   if (str.isEmpty) return const OptionResolution();
@@ -41,22 +91,33 @@ OptionResolution resolveOptionTextAndKey(dynamic rawOption, Map<String, String> 
   final lower = str.toLowerCase();
 
   // 1. Direct match on options map keys (case-insensitive) e.g. key 'B' or 'b'
+  int directIdx = 0;
   for (final entry in options.entries) {
     if (entry.key.trim().toUpperCase() == upper) {
-      return OptionResolution(key: entry.key.trim().toUpperCase(), text: entry.value.trim());
+      final canonicalKey =
+          AnswerKeyPdfService.formatOptionKey(directIdx, entry.key);
+      return OptionResolution(
+          key: canonicalKey, text: entry.value.trim());
     }
+    directIdx++;
   }
 
   // 2. Exact match on option text values in options map
+  int textIdx = 0;
   for (final entry in options.entries) {
     if (entry.value.trim().toLowerCase() == lower) {
-      return OptionResolution(key: entry.key.trim().toUpperCase(), text: entry.value.trim());
+      final canonicalKey =
+          AnswerKeyPdfService.formatOptionKey(textIdx, entry.key);
+      return OptionResolution(
+          key: canonicalKey, text: entry.value.trim());
     }
+    textIdx++;
   }
 
-  // 3. Extract letter (A-D) from formats like "Option B", "Opt B", "Choice B", "(B)", "B.", "B)"
+  // 3. Extract an option letter from labels, including display values such as
+  // "Option C (Paris)" and "Option C - Paris".
   final letterMatch = RegExp(
-    r'^(?:OPTION|OPT|CHOICE)[\s_\-\.]*\(?([A-D])\)?[\.\)]*$',
+    r'^(?:OPTION|OPT|CHOICE)[\s_\-\.]*\(?([A-Z])\)?(?:\s*(?:\([^)]*\)|[-:–].*))?[\.\)]*$',
     caseSensitive: false,
   ).firstMatch(str);
   if (letterMatch != null) {
@@ -66,7 +127,7 @@ OptionResolution resolveOptionTextAndKey(dynamic rawOption, Map<String, String> 
   }
 
   final standaloneLetterMatch = RegExp(
-    r'^\(?([A-D])\)?[\.\)]*$',
+    r'^\(?([A-Z])\)?[\.\)]*$',
     caseSensitive: false,
   ).firstMatch(str);
   if (standaloneLetterMatch != null) {
@@ -80,36 +141,55 @@ OptionResolution resolveOptionTextAndKey(dynamic rawOption, Map<String, String> 
   if (numVal != null && options.isNotEmpty) {
     if (numVal >= 0 && numVal < options.length) {
       final entry = options.entries.elementAt(numVal);
-      return OptionResolution(key: entry.key.trim().toUpperCase(), text: entry.value.trim());
+      final canonicalKey =
+          AnswerKeyPdfService.formatOptionKey(numVal, entry.key);
+      return OptionResolution(
+          key: canonicalKey, text: entry.value.trim());
     } else if (numVal >= 1 && numVal <= options.length) {
       final entry = options.entries.elementAt(numVal - 1);
-      return OptionResolution(key: entry.key.trim().toUpperCase(), text: entry.value.trim());
+      final canonicalKey =
+          AnswerKeyPdfService.formatOptionKey(numVal - 1, entry.key);
+      return OptionResolution(
+          key: canonicalKey, text: entry.value.trim());
     }
   }
 
   // 5. Substring match on option text values for longer strings (>2 chars)
   if (lower.length > 2) {
+    int subIdx = 0;
     for (final entry in options.entries) {
       final val = entry.value.trim().toLowerCase();
-      if (val.isNotEmpty && (val == lower || val.contains(lower) || lower.contains(val))) {
-        return OptionResolution(key: entry.key.trim().toUpperCase(), text: entry.value.trim());
+      if (val.isNotEmpty &&
+          (val == lower || val.contains(lower) || lower.contains(val))) {
+        final canonicalKey =
+            AnswerKeyPdfService.formatOptionKey(subIdx, entry.key);
+        return OptionResolution(
+            key: canonicalKey, text: entry.value.trim());
       }
+      subIdx++;
     }
   }
 
   // 6. If str is a letter A-D even if options map is empty or unpopulated
-  if (upper.length == 1 && RegExp(r'[A-D]').hasMatch(upper)) {
-    return OptionResolution(key: upper, text: _lookupTextByKeyOrIndex(upper, options));
+  if (upper.length == 1 && RegExp(r'[A-Z]').hasMatch(upper)) {
+    return OptionResolution(
+        key: upper, text: _lookupTextByKeyOrIndex(upper, options));
   }
 
   // 7. Check if str matches option values with all whitespace and symbols stripped
   final cleanStr = str.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toLowerCase();
   if (cleanStr.isNotEmpty) {
+    int cleanIdx = 0;
     for (final entry in options.entries) {
-      final cleanVal = entry.value.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toLowerCase();
+      final cleanVal =
+          entry.value.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '').toLowerCase();
       if (cleanVal.isNotEmpty && cleanVal == cleanStr) {
-        return OptionResolution(key: entry.key.trim().toUpperCase(), text: entry.value.trim());
+        final canonicalKey =
+            AnswerKeyPdfService.formatOptionKey(cleanIdx, entry.key);
+        return OptionResolution(
+            key: canonicalKey, text: entry.value.trim());
       }
+      cleanIdx++;
     }
   }
 
@@ -144,59 +224,107 @@ String extractCorrectOptionFromMap(Map<String, dynamic>? map) {
   if (map == null) return '';
 
   Map<String, dynamic> target = Map<String, dynamic>.from(map);
-  if (map['question'] is Map<String, dynamic>) {
-    target.addAll(map['question'] as Map<String, dynamic>);
-  }
-  if (map['questionId'] is Map<String, dynamic>) {
-    target.addAll(map['questionId'] as Map<String, dynamic>);
-  }
-  if (map['questionData'] is Map<String, dynamic>) {
-    target.addAll(map['questionData'] as Map<String, dynamic>);
-  }
-  if (map['questionDetails'] is Map<String, dynamic>) {
-    target.addAll(map['questionDetails'] as Map<String, dynamic>);
-  }
-
-  final raw = target['correctOption'] ??
-      target['correctAnswer'] ??
-      target['correctOptionId'] ??
-      target['correctAnswerId'] ??
-      target['correctOptionKey'] ??
-      target['correctAnswerKey'] ??
-      target['correct_option'] ??
-      target['correct_answer'] ??
-      target['correct_option_id'] ??
-      target['correct_answer_id'] ??
-      target['correct_option_key'] ??
-      target['correct_answer_key'] ??
-      target['correct'] ??
-      target['answerKey'] ??
-      target['answer_key'] ??
-      target['answer'] ??
-      target['rightAnswer'] ??
-      target['right_answer'] ??
-      target['rightOption'] ??
-      target['right_option'] ??
-      target['correct_val'] ??
-      target['correctVal'] ??
-      target['expectedAnswer'] ??
-      target['expected_answer'] ??
-      target['expectedOption'] ??
-      target['expected_option'];
-
-  if (raw != null) {
-    final str = raw.toString().trim();
-    if (str.isNotEmpty) return str;
+  for (final subKey in const [
+    'question',
+    'questionId',
+    'questionData',
+    'questionDetails',
+    'data',
+    'details',
+  ]) {
+    if (map[subKey] is Map) {
+      target.addAll(Map<String, dynamic>.from(map[subKey] as Map));
+    }
   }
 
-  final rawIndex = target['correctIndex'] ??
-      target['correct_index'] ??
-      target['correctAnswerIndex'] ??
-      target['correct_answer_index'] ??
-      target['correctOptionIndex'] ??
-      target['correct_option_index'];
-  if (rawIndex != null) {
-    final idx = int.tryParse(rawIndex.toString());
+  // A complete question can carry a blank or placeholder field before the
+  // populated answer field. Keep searching until a usable value is found.
+  for (final key in const [
+    'correctOption',
+    'correctAnswer',
+    'correctOptionId',
+    'correctAnswerId',
+    'correctOptionKey',
+    'correctAnswerKey',
+    'correct_option',
+    'correct_answer',
+    'correct_option_key',
+    'correct_answer_key',
+    'correct_option_id',
+    'correct_answer_id',
+    'correct',
+    'answerKey',
+    'answer_key',
+    'answer',
+    'rightAnswer',
+    'right_answer',
+    'rightOption',
+    'right_option',
+    'correct_val',
+    'correctVal',
+    'expectedAnswer',
+    'expected_answer',
+    'expectedOption',
+    'expected_option',
+  ]) {
+    final raw = target[key];
+    if (raw == null) continue;
+    if (raw is Map) {
+      for (final optionKey in const [
+        'key',
+        'option',
+        'letter',
+        'optionKey',
+        'correctOption',
+        'correctAnswer',
+        'correctOptionId',
+        'correctAnswerId',
+        'correctOptionKey',
+        'correctAnswerKey',
+        'correct_option',
+        'correct_answer',
+        'correct_option_key',
+        'correct_answer_key',
+        'answerKey',
+        'answer_key',
+        'answer',
+        'rightAnswer',
+        'rightOption',
+        'correctVal',
+        'correct_val',
+        'index',
+        'value',
+        'text',
+        'optionText',
+        'correct',
+      ]) {
+        final nestedVal = raw[optionKey];
+        if (nestedVal is Map) {
+          final res = extractCorrectOptionFromMap(
+              Map<String, dynamic>.from(nestedVal));
+          if (res.isNotEmpty) return res;
+        } else {
+          final value = _usableCorrectAnswerValue(nestedVal);
+          if (value.isNotEmpty) return value;
+        }
+      }
+    } else {
+      final value = _usableCorrectAnswerValue(raw);
+      if (value.isNotEmpty) return value;
+    }
+  }
+
+  for (final key in const [
+    'correctIndex',
+    'correct_index',
+    'correctAnswerIndex',
+    'correct_answer_index',
+    'correctOptionIndex',
+    'correct_option_index',
+  ]) {
+    final rawIndex = target[key];
+    if (_usableCorrectAnswerValue(rawIndex).isEmpty) continue;
+    final idx = int.tryParse(rawIndex.toString().trim());
     if (idx != null) {
       const letters = ['A', 'B', 'C', 'D'];
       if (idx >= 0 && idx < letters.length) {
@@ -207,7 +335,7 @@ String extractCorrectOptionFromMap(Map<String, dynamic>? map) {
     }
   }
 
-  // Check if options list contains an option with isCorrect == true
+  // Check if options list or map contains an option with isCorrect == true
   final rawOpts = target['options'];
   if (rawOpts is List) {
     for (int i = 0; i < rawOpts.length; i++) {
@@ -219,10 +347,132 @@ String extractCorrectOptionFromMap(Map<String, dynamic>? map) {
               opt['isAnswer'] == true ||
               opt['is_answer'] == true ||
               opt['isRight'] == true)) {
-        final explicitKey = opt['key'] ?? opt['letter'] ?? opt['optionKey'] ?? opt['id'] ?? opt['_id'];
-        if (explicitKey != null) return explicitKey.toString().trim();
+        final explicitKey = opt['key'] ??
+            opt['letter'] ??
+            opt['optionKey'] ??
+            opt['id'] ??
+            opt['_id'];
+        final usable = _usableCorrectAnswerValue(explicitKey);
+        if (usable.isNotEmpty) return usable;
         const letters = ['A', 'B', 'C', 'D'];
-        return i < letters.length ? letters[i] : (opt['text']?.toString() ?? '');
+        return i < letters.length
+            ? letters[i]
+            : (opt['text']?.toString() ?? '');
+      }
+    }
+  } else if (rawOpts is Map) {
+    int i = 0;
+    for (final entry in rawOpts.entries) {
+      final opt = entry.value;
+      if (opt is Map &&
+          (opt['isCorrect'] == true ||
+              opt['correct'] == true ||
+              opt['is_correct'] == true ||
+              opt['isAnswer'] == true ||
+              opt['is_answer'] == true ||
+              opt['isRight'] == true)) {
+        final explicitKey = opt['key'] ??
+            opt['letter'] ??
+            opt['optionKey'] ??
+            entry.key;
+        final usable = _usableCorrectAnswerValue(explicitKey);
+        if (usable.isNotEmpty) return usable;
+        const letters = ['A', 'B', 'C', 'D'];
+        return i < letters.length ? letters[i] : entry.key.toString();
+      }
+      i++;
+    }
+  }
+
+  return '';
+}
+
+String _usableCorrectAnswerValue(dynamic raw) {
+  if (raw == null || raw is bool) return '';
+  final value = raw.toString().trim();
+  if (value.isEmpty) return '';
+  const placeholders = {
+    'not specified',
+    'not specified.',
+    'not specified!',
+    'not answered',
+    'not attempted',
+    'unanswered',
+    'n/a',
+    'na',
+    'null',
+    'undefined',
+    'none',
+  };
+  return placeholders.contains(value.toLowerCase()) ? '' : value;
+}
+
+/// Normalized canonical single-letter option key ('A', 'B', 'C', 'D')
+/// shared as the SINGLE source of truth for both UI and PDF.
+String normalizeCanonicalOptionKey(dynamic raw, Map<String, String> options) {
+  if (raw == null) return '';
+  final usable = _usableCorrectAnswerValue(raw);
+  if (usable.isEmpty && raw is! Map) return '';
+
+  // 1. If raw is a Map (e.g. {key: 'C'}, {correctOption: 'C'}), extract first
+  dynamic effectiveRaw = raw;
+  if (raw is Map) {
+    final extracted =
+        extractCorrectOptionFromMap(Map<String, dynamic>.from(raw));
+    if (extracted.isNotEmpty) {
+      effectiveRaw = extracted;
+    }
+  }
+
+  // 2. Resolve via resolveOptionTextAndKey
+  final res = resolveOptionTextAndKey(effectiveRaw, options);
+  if (res.key.isNotEmpty) {
+    final keyUpper = res.key.trim().toUpperCase();
+    if (keyUpper.length == 1 && RegExp(r'^[A-Z]$').hasMatch(keyUpper)) {
+      return keyUpper;
+    }
+    final formatted = AnswerKeyPdfService.formatOptionKey(0, keyUpper);
+    if (formatted.length == 1 && RegExp(r'^[A-Z]$').hasMatch(formatted)) {
+      return formatted;
+    }
+  }
+
+  // 3. Match against options text directly
+  final effectiveUsable = _usableCorrectAnswerValue(effectiveRaw);
+  if (effectiveUsable.isNotEmpty) {
+    final lower = effectiveUsable.toLowerCase();
+    int idx = 0;
+    for (final entry in options.entries) {
+      if (entry.value.trim().toLowerCase() == lower) {
+        return AnswerKeyPdfService.formatOptionKey(idx, entry.key);
+      }
+      idx++;
+    }
+
+    // 4. Pattern match "Option C (Paris)", "Option C", "Choice C"
+    final letterMatch = RegExp(
+      r'^(?:OPTION|OPT|CHOICE)[\s_\-\.]*\(?([A-Z])\)?(?:\s*(?:\([^)]*\)|[-:–].*))?[\.\)]*$',
+      caseSensitive: false,
+    ).firstMatch(effectiveUsable);
+    if (letterMatch != null) {
+      return letterMatch.group(1)!.toUpperCase();
+    }
+
+    // 5. Standalone letter A-Z
+    final standalone =
+        RegExp(r'^\(?([A-Z])\)?[\.\)]*$', caseSensitive: false)
+            .firstMatch(effectiveUsable);
+    if (standalone != null) {
+      return standalone.group(1)!.toUpperCase();
+    }
+
+    // 6. Numeric index e.g. 0 -> A, 1 -> B, 2 -> C, 3 -> D
+    final numVal = int.tryParse(effectiveUsable);
+    if (numVal != null) {
+      if (numVal >= 0 && numVal < 26) {
+        return String.fromCharCode(65 + numVal);
+      } else if (numVal >= 1 && numVal <= 26) {
+        return String.fromCharCode(65 + (numVal - 1));
       }
     }
   }
@@ -232,6 +482,8 @@ String extractCorrectOptionFromMap(Map<String, dynamic>? map) {
 
 /// Helper to normalize any option representation (letter, index, label, text) to standard option key e.g. 'A', 'B', 'C', 'D'.
 String normalizeOptionKey(dynamic raw, Map<String, String> options) {
+  final canonical = normalizeCanonicalOptionKey(raw, options);
+  if (canonical.isNotEmpty) return canonical;
   return resolveOptionTextAndKey(raw, options).key;
 }
 
@@ -250,18 +502,24 @@ bool isAnswerCorrect({
   if (!userRes.isValid || !correctRes.isValid) return false;
 
   // 1. Direct key match (e.g. "B" == "B")
-  if (userRes.key.isNotEmpty && correctRes.key.isNotEmpty && userRes.key == correctRes.key) {
+  if (userRes.key.isNotEmpty &&
+      correctRes.key.isNotEmpty &&
+      userRes.key == correctRes.key) {
     return true;
   }
 
   // 2. Direct text match (case-insensitive)
-  if (userRes.text.isNotEmpty && correctRes.text.isNotEmpty && userRes.text.toLowerCase() == correctRes.text.toLowerCase()) {
+  if (userRes.text.isNotEmpty &&
+      correctRes.text.isNotEmpty &&
+      userRes.text.toLowerCase() == correctRes.text.toLowerCase()) {
     return true;
   }
 
   final selStr = selectedOption?.toString().trim() ?? '';
   final corrStr = correctOption?.toString().trim() ?? '';
-  if (selStr.isNotEmpty && corrStr.isNotEmpty && selStr.toLowerCase() == corrStr.toLowerCase()) {
+  if (selStr.isNotEmpty &&
+      corrStr.isNotEmpty &&
+      selStr.toLowerCase() == corrStr.toLowerCase()) {
     return true;
   }
 
@@ -291,6 +549,10 @@ class AnswerKeyItem {
     required this.isAnswered,
     this.explanation,
   });
+
+  /// Canonical option key shared by the on-screen key and PDF renderer.
+  String get correctOptionKey =>
+      normalizeCanonicalOptionKey(correctOption, options);
 
   /// Helper to get clean option text given an option key like 'A' or 'B' or full text
   String getOptionLabel(String key) {
@@ -331,153 +593,189 @@ List<AnswerKeyItem> buildAnswerKeyItems({
 }) {
   final List<AnswerKeyItem> items = [];
 
-  // Map of question ID / index to SanitizedQuestionModel if available
-  final Map<String, SanitizedQuestionModel> questionMap = {};
-  if (questions != null) {
-    for (int i = 0; i < questions.length; i++) {
-      final q = questions[i];
-      if (q.id.isNotEmpty) {
-        questionMap[q.id] = q;
-      }
-      questionMap['$i'] = q;
+  final answersByQuestionId = <String, StudentAnswer>{};
+  for (final answer in result?.answers ?? const <StudentAnswer>[]) {
+    if (answer.questionId.trim().isNotEmpty) {
+      answersByQuestionId[answer.questionId.trim()] = answer;
     }
   }
 
-  // Case 1: Result has detailed answers list
-  if (result != null && result.answers.isNotEmpty) {
-    for (int i = 0; i < result.answers.length; i++) {
-      final ans = result.answers[i];
-      final matchedQ = questionMap[ans.questionId] ?? questionMap['$i'];
-
-      // Extract raw question map from exam info if present
-      Map<String, dynamic>? rawExamQ;
-      if (result.exam.rawQuestions.length > i) {
-        rawExamQ = result.exam.rawQuestions[i];
-      }
-
-      String qText = ans.questionText.isNotEmpty
-          ? ans.questionText
-          : (matchedQ != null && matchedQ.questionText.isNotEmpty
-              ? matchedQ.questionText
-              : (rawExamQ?['questionText']?.toString() ??
-                  rawExamQ?['question']?.toString() ??
-                  'Question ${i + 1}'));
-
-      Map<String, String> opts = {};
-      if (ans.options != null && ans.options!.isNotEmpty) {
-        opts = ans.options!;
-      } else if (matchedQ != null && matchedQ.options.isNotEmpty) {
-        opts = matchedQ.options;
-      } else if (rawExamQ != null) {
-        opts = parseCanonicalOptions(rawExamQ['options'], rawExamQ);
-      }
-
-      String userAns = ans.selectedOption.trim();
-      if (userAns.isEmpty && selectedAnswers != null) {
-        userAns = selectedAnswers[ans.questionId] ?? selectedAnswers['$i'] ?? '';
-      }
-
-      // Find correct answer from all possible sources
-      String rawCorrect = '';
-      if (ans.correctAnswer != null && ans.correctAnswer!.trim().isNotEmpty) {
-        rawCorrect = ans.correctAnswer!.trim();
-      } else if (matchedQ?.correctAnswer != null && matchedQ!.correctAnswer!.trim().isNotEmpty) {
-        rawCorrect = matchedQ.correctAnswer!.trim();
-      } else if (rawExamQ != null) {
-        rawCorrect = extractCorrectOptionFromMap(rawExamQ);
-      }
-
-      final bool isBackendCorrect = ans.isCorrect ||
-          (rawExamQ != null &&
-              (rawExamQ['isCorrect'] == true ||
-                  rawExamQ['is_correct'] == true ||
-                  rawExamQ['isCorrect'] == 'true' ||
-                  rawExamQ['is_correct'] == 'true'));
-
-      if (rawCorrect.isEmpty && isBackendCorrect && userAns.isNotEmpty) {
-        rawCorrect = userAns;
-      }
-
-      final userRes = resolveOptionTextAndKey(userAns, opts);
-      final correctRes = resolveOptionTextAndKey(rawCorrect, opts);
-
-      final bool isAns = userAns.isNotEmpty || userRes.isValid;
-      bool isCorr = isAnswerCorrect(
-        selectedOption: userAns,
-        correctOption: rawCorrect,
-        options: opts,
-        isCorrectFromBackend: isBackendCorrect,
-      );
-
-      if (!isCorr && userRes.key.isNotEmpty && correctRes.key.isNotEmpty) {
-        isCorr = (userRes.key == correctRes.key);
-      }
-
-      if (isCorr && rawCorrect.isEmpty && userAns.isNotEmpty) {
-        rawCorrect = userAns;
-      }
-
-      items.add(
-        AnswerKeyItem(
-          index: i + 1,
-          questionId: ans.questionId,
-          questionText: qText,
-          options: opts,
-          selectedOption: userRes.key.isNotEmpty ? userRes.key : (userAns.isNotEmpty ? userAns : ''),
-          correctOption: correctRes.key.isNotEmpty ? correctRes.key : (rawCorrect.isNotEmpty ? rawCorrect : ''),
-          isCorrect: isCorr,
-          isAnswered: isAns,
-          explanation: ans.explanation ?? matchedQ?.explanation ?? rawExamQ?['explanation']?.toString(),
-        ),
-      );
-    }
-    return items;
-  }
-
-  // Case 2: Questions list is passed directly with selected answers map
+  // The complete exam question set is authoritative. Answers are merged onto
+  // it so skipped questions remain visible in the answer key.
+  final completeQuestions = <Map<String, dynamic>>[];
   if (questions != null && questions.isNotEmpty) {
     for (int i = 0; i < questions.length; i++) {
-      final q = questions[i];
-      final String userAns = selectedAnswers?[q.id] ??
-          selectedAnswers?['$i'] ??
-          '';
-
-      final String qText =
-          q.questionText.isNotEmpty ? q.questionText : 'Question ${i + 1}';
-
-      final String correctAns = q.correctAnswer ?? '';
-      final userRes = resolveOptionTextAndKey(userAns, q.options);
-      final correctRes = resolveOptionTextAndKey(correctAns, q.options);
-
-      bool isCorr = isAnswerCorrect(
-        selectedOption: userAns,
-        correctOption: correctAns,
-        options: q.options,
-      );
-
-      if (!isCorr && userRes.key.isNotEmpty && correctRes.key.isNotEmpty) {
-        isCorr = (userRes.key == correctRes.key);
+      final question = questions[i];
+      Map<String, dynamic>? matchingRaw;
+      if (result != null && result.exam.rawQuestions.isNotEmpty) {
+        if (i < result.exam.rawQuestions.length) {
+          final candidate = result.exam.rawQuestions[i];
+          final cId = (candidate['_id'] ?? candidate['id'] ?? candidate['questionId'])?.toString();
+          if (cId == question.id || cId == null || cId.isEmpty) {
+            matchingRaw = candidate;
+          }
+        }
+        if (matchingRaw == null) {
+          for (final raw in result.exam.rawQuestions) {
+            final cId = (raw['_id'] ?? raw['id'] ?? raw['questionId'])?.toString();
+            if (cId == question.id) {
+              matchingRaw = raw;
+              break;
+            }
+          }
+        }
       }
 
-      items.add(
-        AnswerKeyItem(
-          index: i + 1,
-          questionId: q.id,
-          questionText: qText,
-          options: q.options,
-          selectedOption: userRes.key.isNotEmpty ? userRes.key : (userAns.isNotEmpty ? userAns : ''),
-          correctOption: correctRes.key.isNotEmpty ? correctRes.key : (correctAns.isNotEmpty ? correctAns : ''),
-          isCorrect: isCorr,
-          isAnswered: userAns.isNotEmpty,
-          explanation: q.explanation,
-        ),
-      );
+      final qMap = <String, dynamic>{
+        'id': question.id,
+        'questionText': question.questionText,
+        'options': question.options,
+        'correctAnswer': question.correctAnswer,
+        'explanation': question.explanation,
+      };
+
+      if (matchingRaw != null) {
+        if (_usableCorrectAnswerValue(question.correctAnswer).isEmpty) {
+          final extracted = extractCorrectOptionFromMap(matchingRaw);
+          if (extracted.isNotEmpty) {
+            qMap['correctAnswer'] = extracted;
+          }
+        }
+        if (question.options.isEmpty && matchingRaw['options'] != null) {
+          qMap['options'] = matchingRaw['options'];
+        }
+        matchingRaw.forEach((k, v) {
+          if (!qMap.containsKey(k) || qMap[k] == null || qMap[k].toString().trim().isEmpty) {
+            qMap[k] = v;
+          }
+        });
+      }
+
+      completeQuestions.add(qMap);
+    }
+  } else if (result != null && result.exam.rawQuestions.isNotEmpty) {
+    completeQuestions.addAll(result.exam.rawQuestions);
+  }
+
+  if (completeQuestions.isNotEmpty) {
+    for (int i = 0; i < completeQuestions.length; i++) {
+      final question = completeQuestions[i];
+      final rawQuestionId =
+          question['_id'] ?? question['id'] ?? question['questionId'];
+      final questionId = (rawQuestionId is Map
+              ? (rawQuestionId['_id'] ??
+                  rawQuestionId['id'] ??
+                  rawQuestionId['questionId'])
+              : rawQuestionId ?? '$i')
+          .toString()
+          .trim();
+      final answer = answersByQuestionId[questionId] ??
+          (i < (result?.answers.length ?? 0) &&
+                  (result!.answers[i].questionId.trim().isEmpty ||
+                      result.answers[i].questionId == '$i' ||
+                      result.answers[i].questionId == questionId)
+              ? result.answers[i]
+              : null);
+      final options = parseCanonicalOptions(question['options'], question);
+      final selected = (selectedAnswers?[questionId] ??
+              selectedAnswers?['$i'] ??
+              answer?.selectedOption ??
+              '')
+          .trim();
+      // Extract correct option by checking question map AND answer object if available
+      String correct = extractCorrectOptionFromMap(question);
+      if (_usableCorrectAnswerValue(correct).isEmpty && answer != null) {
+        correct = extractCorrectOptionFromMap({
+          'correctOption': answer.correctAnswer,
+          'correctAnswer': answer.correctAnswer,
+          'options': answer.options,
+        });
+      }
+      if (_usableCorrectAnswerValue(correct).isEmpty &&
+          result != null &&
+          result.exam.rawQuestions.isNotEmpty) {
+        for (final raw in result.exam.rawQuestions) {
+          final cId =
+              (raw['_id'] ?? raw['id'] ?? raw['questionId'])?.toString();
+          if (cId == questionId || cId == '$i') {
+            correct = extractCorrectOptionFromMap(raw);
+            if (_usableCorrectAnswerValue(correct).isNotEmpty) break;
+          }
+        }
+      }
+
+      final canonicalCorrectKey = normalizeCanonicalOptionKey(correct, options);
+      final selectedResolution = resolveOptionTextAndKey(selected, options);
+      final correctResolution = resolveOptionTextAndKey(
+          canonicalCorrectKey.isNotEmpty ? canonicalCorrectKey : correct,
+          options);
+
+      final resolvedCorrectKey = canonicalCorrectKey.isNotEmpty
+          ? canonicalCorrectKey
+          : (correctResolution.key.isNotEmpty
+              ? correctResolution.key
+              : correct);
+
+      final isAnswered = selected.isNotEmpty;
+      final isCorrect = isAnswered &&
+          isAnswerCorrect(
+            selectedOption: selected,
+            correctOption: resolvedCorrectKey,
+            options: options,
+            isCorrectFromBackend: answer?.isCorrect == true,
+          );
+
+      items.add(AnswerKeyItem(
+        index: i + 1,
+        questionId: questionId,
+        questionText: (question['questionText'] ??
+                question['question'] ??
+                question['title'] ??
+                'Question ${i + 1}')
+            .toString(),
+        options: options,
+        selectedOption: selectedResolution.key.isNotEmpty
+            ? selectedResolution.key
+            : selected,
+        correctOption: resolvedCorrectKey,
+        isCorrect: isCorrect,
+        isAnswered: isAnswered,
+        explanation: answer?.explanation ?? question['explanation']?.toString(),
+      ));
     }
     return items;
   }
 
-  // Case 3: Fallback if count is known but no questions
-  final int totalCount = result?.totalAttempted ?? result?.exam.totalQuestions ?? 0;
+  // Fall back to answer records only if the complete exam questions were not
+  // supplied by the current result payload.
+  for (int i = 0; i < (result?.answers.length ?? 0); i++) {
+    final answer = result!.answers[i];
+    final options = answer.options ?? const <String, String>{};
+    final selectedResolution =
+        resolveOptionTextAndKey(answer.selectedOption, options);
+    final correctResolution =
+        resolveOptionTextAndKey(answer.correctAnswer, options);
+    items.add(AnswerKeyItem(
+      index: i + 1,
+      questionId: answer.questionId,
+      questionText: answer.questionText.isNotEmpty
+          ? answer.questionText
+          : 'Question ${i + 1}',
+      options: options,
+      selectedOption: selectedResolution.key.isNotEmpty
+          ? selectedResolution.key
+          : answer.selectedOption,
+      correctOption: correctResolution.key.isNotEmpty
+          ? correctResolution.key
+          : (answer.correctAnswer ?? ''),
+      isCorrect: answer.isCorrect,
+      isAnswered: answer.selectedOption.trim().isNotEmpty,
+      explanation: answer.explanation,
+    ));
+  }
+  if (items.isNotEmpty) return items;
+
+  final int totalCount = result?.exam.totalQuestions ?? 0;
   for (int i = 0; i < totalCount; i++) {
     items.add(
       AnswerKeyItem(
@@ -605,7 +903,9 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
           .replaceAll(RegExp(r'\s+'), '_');
       final fileName = sanitizedTitle.isNotEmpty
           ? 'Answer_Key_$sanitizedTitle.pdf'
-          : (examId != null && examId.isNotEmpty ? 'Answer_Key_$examId.pdf' : 'Answer_Key.pdf');
+          : (examId != null && examId.isNotEmpty
+              ? 'Answer_Key_$examId.pdf'
+              : 'Answer_Key.pdf');
 
       FileDownloadHelper.downloadBytes(bytes, fileName);
 
@@ -664,9 +964,11 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
       // 2. Search match
       if (_searchQuery.isNotEmpty) {
         final q = _searchQuery.toLowerCase();
-        final matchNum = 'question ${item.index}'.contains(q) || 'q${item.index}'.contains(q);
+        final matchNum = 'question ${item.index}'.contains(q) ||
+            'q${item.index}'.contains(q);
         final matchText = item.questionText.toLowerCase().contains(q);
-        final matchOptions = item.options.values.any((val) => val.toLowerCase().contains(q));
+        final matchOptions =
+            item.options.values.any((val) => val.toLowerCase().contains(q));
         return matchNum || matchText || matchOptions;
       }
 
@@ -679,10 +981,9 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    final int correctCount = widget.totalCorrect ??
-        widget.items.where((i) => i.isCorrect).length;
+    final int correctCount = widget.items.where((i) => i.isCorrect).length;
     final int answeredCount = widget.items.where((i) => i.isAnswered).length;
-    final int wrongCount = widget.totalWrong ??
+    final int wrongCount =
         widget.items.where((i) => i.isAnswered && !i.isCorrect).length;
     final int unansweredCount = widget.items.length - answeredCount;
 
@@ -697,7 +998,8 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
           Container(
             padding: const EdgeInsets.fromLTRB(20, 18, 14, 16),
             decoration: BoxDecoration(
-              color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
+              color:
+                  colorScheme.surfaceContainerHighest.withValues(alpha: 0.35),
               border: Border(
                 bottom: BorderSide(
                   color: colorScheme.outlineVariant.withValues(alpha: 0.6),
@@ -713,7 +1015,8 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
                     Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: colorScheme.primaryContainer.withValues(alpha: 0.6),
+                        color:
+                            colorScheme.primaryContainer.withValues(alpha: 0.6),
                         shape: BoxShape.circle,
                       ),
                       child: Icon(
@@ -754,7 +1057,8 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
                               child: SizedBox(
                                 width: 20,
                                 height: 20,
-                                child: CircularProgressIndicator(strokeWidth: 2),
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2),
                               ),
                             )
                           : IconButton(
@@ -807,8 +1111,8 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
                           context: context,
                           label: 'Unanswered: $unansweredCount',
                           icon: Icons.remove_circle_outline_rounded,
-                          color: Colors.orange.shade800,
-                          bgColor: Colors.orange.shade50,
+                          color: colorScheme.onSurfaceVariant,
+                          bgColor: colorScheme.surfaceContainerHighest,
                         ),
                       ],
                     ],
@@ -855,7 +1159,7 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
                           context: context,
                           label: 'Unanswered ($unansweredCount)',
                           filter: _AnswerKeyFilter.unanswered,
-                          activeColor: Colors.orange.shade800,
+                          activeColor: colorScheme.onSurfaceVariant,
                         ),
                       ],
                     ],
@@ -904,13 +1208,15 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(10),
                         borderSide: BorderSide(
-                          color: colorScheme.outlineVariant.withValues(alpha: 0.7),
+                          color:
+                              colorScheme.outlineVariant.withValues(alpha: 0.7),
                         ),
                       ),
                       enabledBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(10),
                         borderSide: BorderSide(
-                          color: colorScheme.outlineVariant.withValues(alpha: 0.5),
+                          color:
+                              colorScheme.outlineVariant.withValues(alpha: 0.5),
                         ),
                       ),
                     ),
@@ -1082,45 +1388,27 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    // Resolve student selection and correct answer using resolveOptionTextAndKey
+    // The item owns the one normalized correct-option key used by every
+    // Answer Key consumer, including this UI and the PDF renderer.
     final userRes = resolveOptionTextAndKey(item.selectedOption, item.options);
-    final correctRes = resolveOptionTextAndKey(item.correctOption, item.options);
-
-    final String correctLabel = correctRes.key;
+    final correctKey = item.correctOptionKey;
+    final correctRes = resolveOptionTextAndKey(correctKey, item.options);
 
     // Dynamic evaluation check: Correct if item.isCorrect OR if keys match OR if option texts match
     bool isCorrect = item.isCorrect ||
-        (userRes.key.isNotEmpty && correctRes.key.isNotEmpty && userRes.key == correctRes.key) ||
-        (userRes.text.isNotEmpty && correctRes.text.isNotEmpty && userRes.text.toLowerCase() == correctRes.text.toLowerCase()) ||
+        (userRes.key.isNotEmpty &&
+            correctRes.key.isNotEmpty &&
+            userRes.key == correctRes.key) ||
+        (userRes.text.isNotEmpty &&
+            correctRes.text.isNotEmpty &&
+            userRes.text.toLowerCase() == correctRes.text.toLowerCase()) ||
         isAnswerCorrect(
           selectedOption: item.selectedOption,
-          correctOption: item.correctOption,
+          correctOption: correctKey,
           options: item.options,
         );
 
     final bool isAnswered = item.isAnswered;
-
-    Color statusColor;
-    Color statusBgColor;
-    String statusText;
-    IconData statusIcon;
-
-    if (isCorrect) {
-      statusColor = Colors.green.shade700;
-      statusBgColor = Colors.green.shade50;
-      statusText = 'Correct';
-      statusIcon = Icons.check_circle_rounded;
-    } else if (isAnswered) {
-      statusColor = Colors.red.shade700;
-      statusBgColor = Colors.red.shade50;
-      statusText = 'Wrong';
-      statusIcon = Icons.cancel_rounded;
-    } else {
-      statusColor = Colors.orange.shade800;
-      statusBgColor = Colors.orange.shade50;
-      statusText = 'Unanswered';
-      statusIcon = Icons.remove_circle_outline_rounded;
-    }
 
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
@@ -1148,50 +1436,21 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Row 1: Question Index & Status Badge
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    'Question ${item.index}',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: colorScheme.onSurface,
-                    ),
-                  ),
+            // Row 1: Question Index
+            Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                'Question ${item.index}',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: colorScheme.onSurface,
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: statusBgColor,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: statusColor.withValues(alpha: 0.3),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(statusIcon, size: 14, color: statusColor),
-                      const SizedBox(width: 5),
-                      Text(
-                        statusText,
-                        style: TextStyle(
-                          color: statusColor,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 14,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+              ),
             ),
             const SizedBox(height: 12),
 
@@ -1209,309 +1468,163 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
             if (item.options.isNotEmpty) ...[
               const SizedBox(height: 12),
               Column(
-                children: item.options.entries.map((entry) {
-                  final optKey = entry.key.trim().toUpperCase();
-                  final optVal = entry.value.trim();
+                children: () {
+                  final optEntries = item.options.entries.toList();
+                  return List.generate(optEntries.length, (optIdx) {
+                    final entry = optEntries[optIdx];
+                    final optKey = entry.key.trim().toUpperCase();
+                    final optVal = entry.value.trim();
+                    final displayedOptionKey =
+                        AnswerKeyPdfService.formatOptionKey(optIdx, entry.key)
+                            .trim()
+                            .toUpperCase();
+                    final correctKey =
+                        item.correctOptionKey.trim().toUpperCase();
+                    final userKey = item.selectedOption.trim().toUpperCase();
 
-                  final bool isOptionSelected = isAnswered &&
-                      ((userRes.key.isNotEmpty && optKey == userRes.key) ||
-                          (userRes.text.isNotEmpty && optVal.toLowerCase() == userRes.text.toLowerCase()) ||
-                          isAnswerCorrect(
-                            selectedOption: optKey,
-                            correctOption: item.selectedOption,
-                            options: item.options,
-                          ));
+                    final bool isOptionSelected = isAnswered &&
+                        ((userRes.key.isNotEmpty &&
+                                (displayedOptionKey == userRes.key ||
+                                    optKey == userRes.key)) ||
+                            (userRes.text.isNotEmpty &&
+                                optVal.toLowerCase() ==
+                                    userRes.text.toLowerCase()) ||
+                            (userKey.isNotEmpty &&
+                                (displayedOptionKey == userKey ||
+                                    optKey == userKey)) ||
+                            isAnswerCorrect(
+                              selectedOption: optKey,
+                              correctOption: item.selectedOption,
+                              options: item.options,
+                            ));
 
-                  final bool isOptionCorrect = (isCorrect && isOptionSelected) ||
-                      (correctRes.key.isNotEmpty && optKey == correctRes.key) ||
-                      (correctRes.text.isNotEmpty && optVal.toLowerCase() == correctRes.text.toLowerCase()) ||
-                      isAnswerCorrect(
-                        selectedOption: optKey,
-                        correctOption: item.correctOption,
-                        options: item.options,
-                      );
+                    final bool isOptionCorrect = correctKey.isNotEmpty &&
+                        (displayedOptionKey == correctKey ||
+                            optKey == correctKey);
 
-                  Color optBg = Colors.transparent;
-                  Color optBorder = colorScheme.outlineVariant.withValues(alpha: 0.6);
-                  Color optTextColor = colorScheme.onSurface;
-                  FontWeight optWeight = FontWeight.normal;
-                  Widget? trailingBadge;
+                    Color optBg = Colors.transparent;
+                    Color optBorder =
+                        colorScheme.outlineVariant.withValues(alpha: 0.6);
+                    Color optTextColor = colorScheme.onSurface;
+                    FontWeight optWeight = FontWeight.normal;
+                    Widget? trailingBadge;
 
-                  if (isOptionCorrect) {
-                    optBg = Colors.green.shade50;
-                    optBorder = Colors.green.shade500;
-                    optTextColor = Colors.green.shade900;
-                    optWeight = FontWeight.w600;
-                    trailingBadge = Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: Colors.green.shade100,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: Colors.green.shade400),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.check_circle_rounded,
-                            size: 13,
-                            color: Colors.green.shade800,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            isOptionSelected
-                                ? 'Your Choice (Correct)'
-                                : 'Correct Answer',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.green.shade900,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  } else if (isOptionSelected && !isCorrect) {
-                    optBg = Colors.red.shade50;
-                    optBorder = Colors.red.shade400;
-                    optTextColor = Colors.red.shade900;
-                    optWeight = FontWeight.w600;
-                    trailingBadge = Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: Colors.red.shade100,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: Colors.red.shade300),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.cancel_rounded,
-                            size: 13,
-                            color: Colors.red.shade800,
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            'Your Choice',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.red.shade900,
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  }
-
-                  return Container(
-                    margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                    decoration: BoxDecoration(
-                      color: optBg,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: optBorder,
-                        width: (isOptionCorrect || (isOptionSelected && !isCorrect))
-                            ? 1.5
-                            : 1.0,
-                      ),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        Container(
-                          width: 24,
-                          height: 24,
-                          alignment: Alignment.center,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: isOptionCorrect
-                                ? Colors.green.shade600
-                                : (isOptionSelected
-                                    ? Colors.red.shade600
-                                    : colorScheme.surfaceContainerHighest),
-                          ),
-                          child: (isOptionCorrect && !isOptionSelected)
-                              ? const Icon(
-                                  Icons.check_rounded,
-                                  size: 15,
-                                  color: Colors.white,
-                                )
-                              : (isOptionSelected && !isCorrect)
-                                  ? const Icon(
-                                      Icons.close_rounded,
-                                      size: 15,
-                                      color: Colors.white,
-                                    )
-                                  : Text(
-                                      optKey,
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.bold,
-                                        color: (isOptionCorrect || isOptionSelected)
-                                            ? Colors.white
-                                            : colorScheme.onSurfaceVariant,
-                                      ),
-                                    ),
+                    if (isOptionCorrect) {
+                      optBg = Colors.green.shade50;
+                      optBorder = Colors.green.shade500;
+                      optTextColor = Colors.green.shade900;
+                      optWeight = FontWeight.bold;
+                      trailingBadge = Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Colors.green.shade100,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: Colors.green.shade400),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            optVal,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: optTextColor,
-                              fontWeight: optWeight,
-                              fontSize: 15.5,
-                            ),
-                          ),
-                        ),
-                        if (trailingBadge != null) trailingBadge,
-                      ],
-                    ),
-                  );
-                }).toList(),
-              ),
-            ],
-
-            const SizedBox(height: 12),
-
-            // Row 4: Answer Summary Breakdown (Single line for correct, dual lines for incorrect/unanswered)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(
-                color: isCorrect
-                    ? Colors.green.shade50.withValues(alpha: 0.5)
-                    : (isAnswered
-                        ? Colors.red.shade50.withValues(alpha: 0.35)
-                        : colorScheme.surfaceContainerHighest.withValues(alpha: 0.3)),
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(
-                  color: isCorrect
-                      ? Colors.green.shade200
-                      : (isAnswered
-                          ? Colors.red.shade200
-                          : colorScheme.outlineVariant.withValues(alpha: 0.5)),
-                  width: 1.1,
-                ),
-              ),
-              child: isCorrect
-                  ? // 1. SINGLE LINE DISPLAY for Correct Questions
-                  Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(
-                          Icons.check_circle_rounded,
-                          size: 16,
-                          color: Colors.green.shade700,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Your Answer: ',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: colorScheme.onSurface,
-                          ),
-                        ),
-                        Expanded(
-                          child: Text(
-                            correctRes.displayText.isNotEmpty
-                                ? correctRes.displayText
-                                : userRes.displayText,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontWeight: FontWeight.bold,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.check_circle_rounded,
+                              size: 13,
                               color: Colors.green.shade800,
                             ),
-                          ),
-                        ),
-                      ],
-                    )
-                  : // 2. DUAL DISPLAY for Incorrect / Unanswered Questions
-                  Column(
-                      children: [
-                        // Line 1: Student's Choice
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(
-                              isAnswered
-                                  ? Icons.cancel_rounded
-                                  : Icons.remove_circle_outline_rounded,
-                              size: 16,
-                              color: isAnswered
-                                  ? Colors.red.shade700
-                                  : colorScheme.onSurfaceVariant,
-                            ),
-                            const SizedBox(width: 8),
+                            const SizedBox(width: 4),
                             Text(
-                              'Your Answer: ',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                color: colorScheme.onSurface,
-                              ),
-                            ),
-                            Expanded(
-                              child: Text(
-                                isAnswered
-                                    ? (userRes.displayText.isNotEmpty
-                                        ? userRes.displayText
-                                        : 'Option ${item.selectedOption}')
-                                    : 'Not Attempted',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                  color: isAnswered
-                                      ? Colors.red.shade800
-                                      : colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const Divider(height: 16, thickness: 0.8),
-
-                        // Line 2: Actual Correct Option
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Icon(
-                              Icons.check_circle_outline_rounded,
-                              size: 16,
-                              color: Colors.green.shade700,
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Correct Answer: ',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                fontWeight: FontWeight.w700,
+                              'Correct Answer',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
                                 color: Colors.green.shade900,
                               ),
                             ),
-                            Expanded(
-                              child: Text(
-                                correctRes.displayText.isNotEmpty
-                                    ? correctRes.displayText
-                                    : (correctLabel.isNotEmpty
-                                        ? 'Option $correctLabel'
-                                        : (item.correctOption.trim().isNotEmpty
-                                            ? (item.correctOption.trim().length == 1 && RegExp(r'[A-Za-z]').hasMatch(item.correctOption.trim())
-                                                ? 'Option ${item.correctOption.trim().toUpperCase()}'
-                                                : item.correctOption.trim())
-                                            : 'Not Specified')),
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.green.shade800,
-                                ),
-                              ),
-                            ),
                           ],
                         ),
-                      ],
-                    ),
-            ),
+                      );
+                    } else if (isOptionSelected && !isCorrect) {
+                      optBg = Colors.red.shade50;
+                      optBorder = Colors.red.shade400;
+                      optTextColor = Colors.red.shade900;
+                      optWeight = FontWeight.w600;
+                      trailingBadge = null;
+                    }
+
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: optBg,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: optBorder,
+                          width: (isOptionCorrect ||
+                                  (isOptionSelected && !isCorrect))
+                              ? 1.5
+                              : 1.0,
+                        ),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Container(
+                            width: 24,
+                            height: 24,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: isOptionCorrect
+                                  ? Colors.green.shade600
+                                  : (isOptionSelected
+                                      ? Colors.red.shade600
+                                      : colorScheme.surfaceContainerHighest),
+                            ),
+                            child: isOptionCorrect
+                                ? const Icon(
+                                    Icons.check_rounded,
+                                    size: 15,
+                                    color: Colors.white,
+                                  )
+                                : (isOptionSelected && !isCorrect)
+                                    ? const Icon(
+                                        Icons.close_rounded,
+                                        size: 15,
+                                        color: Colors.white,
+                                      )
+                                    : Text(
+                                        displayedOptionKey,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.bold,
+                                          color: (isOptionCorrect ||
+                                                  isOptionSelected)
+                                              ? Colors.white
+                                              : colorScheme.onSurfaceVariant,
+                                        ),
+                                      ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              optVal,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                color: optTextColor,
+                                fontWeight: optWeight,
+                                fontSize: 15.5,
+                              ),
+                            ),
+                          ),
+                          if (trailingBadge != null) trailingBadge,
+                        ],
+                      ),
+                    );
+                  });
+                }(),
+              ),
+            ],
 
             // Row 5: Explanation (if available)
             if (item.explanation != null &&
@@ -1613,7 +1726,8 @@ class AnswerKeyBottomSheet extends StatelessWidget {
           ),
           Expanded(
             child: ClipRRect(
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(20)),
               child: AnswerKeyDialogContent(
                 examTitle: examTitle,
                 items: items,

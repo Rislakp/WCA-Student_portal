@@ -3,6 +3,8 @@ import '../../../../utils/document_viewer_utils.dart';
 
 class CourseModel {
   final String id;
+  final String enrollmentId;
+
   /// Stable backend course code used for enrollment and student-course APIs.
   /// `id` remains the Mongo document ID for endpoints that require it.
   final String canonicalCourseId;
@@ -56,6 +58,7 @@ class CourseModel {
 
   const CourseModel({
     required this.id,
+    this.enrollmentId = '',
     this.canonicalCourseId = '',
     required this.title,
     required this.instructor,
@@ -77,6 +80,7 @@ class CourseModel {
 
   CourseModel copyWith({
     String? id,
+    String? enrollmentId,
     String? canonicalCourseId,
     String? title,
     String? instructor,
@@ -97,6 +101,7 @@ class CourseModel {
   }) {
     return CourseModel(
       id: id ?? this.id,
+      enrollmentId: enrollmentId ?? this.enrollmentId,
       canonicalCourseId: canonicalCourseId ?? this.canonicalCourseId,
       title: title ?? this.title,
       instructor: instructor ?? this.instructor,
@@ -303,7 +308,12 @@ class CourseModel {
       // Student profiles use the Mongo/ObjectId reference. Keep the course
       // document identifier here as well; `courseId` can be a business code.
       id: parseString(json['_id'] ?? json['id'] ?? json['courseId']),
-      canonicalCourseId: parseString(json['courseId'] ?? json['course_id'] ?? json['code'] ?? json['_id'] ?? json['id']),
+      enrollmentId: parseString(json['courseId'] ?? json['course_id']),
+      canonicalCourseId: parseString(json['courseId'] ??
+          json['course_id'] ??
+          json['code'] ??
+          json['_id'] ??
+          json['id']),
       title: parseString(json['courseTitle'] ?? json['title'] ?? json['name']),
       instructor: parseInstructor(json),
       category: parseString(

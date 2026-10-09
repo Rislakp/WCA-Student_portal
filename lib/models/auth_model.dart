@@ -12,9 +12,9 @@ class UserModel {
   final String? course;
   final String? courseId;
   final String? courseRef;
+  final List<String> courseIds;
   final String? enrolledCourse;
   final List<dynamic> subscriptions;
-  final List<String> courseIds;
   final List<String> registeredCourseIds;
 
   const UserModel({
@@ -31,9 +31,9 @@ class UserModel {
     this.course,
     this.courseId,
     this.courseRef,
+    this.courseIds = const [],
     this.enrolledCourse,
     this.subscriptions = const [],
-    this.courseIds = const [],
     this.registeredCourseIds = const [],
   });
 
@@ -111,6 +111,10 @@ class UserModel {
     // course endpoints and must not be replaced by a business course code.
     final ref = courseRef?.trim();
     if (ref?.isNotEmpty == true) return ref!.toLowerCase();
+
+    if (courseIds.isNotEmpty && courseIds.first.trim().isNotEmpty) {
+      return courseIds.first.trim().toLowerCase();
+    }
 
     final c = course?.trim();
     if (c?.isNotEmpty == true) return c!.toLowerCase();

@@ -5,6 +5,20 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:student_frontend/core/utils/watermarked_pdf_theme.dart';
 import 'package:student_frontend/widgets/mock_test/answer_key_dialog.dart';
 
+class AnswerKeyPdfSummary {
+  final int totalQuestions;
+  final int correct;
+  final int wrong;
+  final int unanswered;
+
+  const AnswerKeyPdfSummary({
+    required this.totalQuestions,
+    required this.correct,
+    required this.wrong,
+    required this.unanswered,
+  });
+}
+
 /// Service responsible for generating watermarked Exam Answer Sheet / Answer Key PDFs
 /// with clean, dynamically formatted option labels:
 ///
@@ -16,12 +30,26 @@ import 'package:student_frontend/widgets/mock_test/answer_key_dialog.dart';
 /// [ Option C ] cwaecs
 /// [ Option D ] cswds
 class AnswerKeyPdfService {
+  /// Derives the PDF overview from the complete answer-key dataset.  Callers
+  /// supply every exam question in [items], including skipped questions.
+  static AnswerKeyPdfSummary summarizeItems(List<AnswerKeyItem> items) {
+    final answered = items.where((item) => item.isAnswered).toList();
+    final correct = answered.where((item) => item.isCorrect).length;
+    return AnswerKeyPdfSummary(
+      totalQuestions: items.length,
+      correct: correct,
+      wrong: answered.length - correct,
+      unanswered: items.length - answered.length,
+    );
+  }
+
   /// Formats the option bracket label dynamically from index or key.
   /// Index 0 -> Option A
   /// Index 1 -> Option B
   /// Index 2 -> Option C
-  /// Index 3 -> Option D
-  static String formatOptionLabel(int index, [String? rawKey]) {
+  /// Extracts the canonical single-letter option key (e.g. 'A', 'B', 'C', 'D')
+  /// displayed for the option at [index] with [rawKey].
+  static String formatOptionKey(int index, [String? rawKey]) {
     if (rawKey != null && rawKey.trim().isNotEmpty) {
       final clean = rawKey.trim();
       final upper = clean.toUpperCase();
@@ -30,32 +58,41 @@ class AnswerKeyPdfService {
       if (upper.startsWith('OPTION ') && upper.length > 7) {
         final remainder = clean.substring(7).trim().toUpperCase();
         if (remainder.length == 1 && RegExp(r'[A-Za-z]').hasMatch(remainder)) {
-          return 'Option $remainder';
+          return remainder;
         }
         final parsed = int.tryParse(remainder);
         if (parsed != null && parsed >= 0) {
-          return 'Option ${String.fromCharCode(65 + (parsed % 26))}';
+          return String.fromCharCode(65 + (parsed % 26));
         }
-        return 'Option $remainder';
+        return remainder;
       }
 
       // If key is a single alphabetical character (e.g. "A", "B", "C", "D")
       if (clean.length == 1 && RegExp(r'[A-Za-z]').hasMatch(clean)) {
-        return 'Option ${clean.toUpperCase()}';
+        return clean.toUpperCase();
       }
 
       // If key is a numeric index (e.g. "0", "1", "2")
       if (RegExp(r'^[0-9]+$').hasMatch(clean)) {
         final parsedIdx = int.tryParse(clean);
         if (parsedIdx != null && parsedIdx >= 0) {
-          return 'Option ${String.fromCharCode(65 + (parsedIdx % 26))}';
+          return String.fromCharCode(65 + (parsedIdx % 26));
         }
       }
     }
 
     // Dynamic fallback generated strictly from option index
-    final letter = String.fromCharCode(65 + (index % 26));
-    return 'Option $letter';
+    return String.fromCharCode(65 + (index % 26));
+  }
+
+  /// Formats the option bracket label dynamically from index or key.
+  /// Index 0 -> Option A
+  /// Index 1 -> Option B
+  /// Index 2 -> Option C
+  /// Index 3 -> Option D
+  static String formatOptionLabel(int index, [String? rawKey]) {
+    final key = formatOptionKey(index, rawKey);
+    return 'Option $key';
   }
 
   /// Cleans redundant prefixes from option text (e.g. "Option A: mcq" -> "mcq")
@@ -64,12 +101,7 @@ class AnswerKeyPdfService {
     if (text.isEmpty) return text;
 
     final letter = String.fromCharCode(65 + (index % 26));
-    final keyLetter = (rawKey != null &&
-            rawKey.trim().isNotEmpty &&
-            rawKey.trim().length == 1 &&
-            RegExp(r'[A-Za-z]').hasMatch(rawKey.trim()))
-        ? rawKey.trim().toUpperCase()
-        : letter;
+    final keyLetter = formatOptionKey(index, rawKey);
 
     // Remove prefixes like "Option A: ", "Option A - ", "Option A. ", "A: ", "A. ", "A) "
     final prefixPattern = RegExp(
@@ -85,55 +117,6 @@ class AnswerKeyPdfService {
 
     final cleaned = text.replaceFirst(prefixPattern, '').trim();
     return cleaned.isNotEmpty ? cleaned : text;
-  }
-
-  /// Determines if an option is the correct answer dynamically
-  static bool isOptionCorrect({
-    required int index,
-    required String optionKey,
-    required String rawOptionText,
-    required String correctOption,
-    Map<String, String>? allOptions,
-  }) {
-    final cleanCorrect = correctOption.trim();
-    if (cleanCorrect.isEmpty) return false;
-
-    final optionLetter = String.fromCharCode(65 + (index % 26));
-    final keyUpper = optionKey.trim().toUpperCase();
-    final correctUpper = cleanCorrect.toUpperCase();
-
-    // 1. Direct letter match (e.g. "A" vs "A")
-    if (keyUpper == correctUpper) return true;
-    if (optionLetter == correctUpper) return true;
-
-    // 2. "Option A" vs "Option A" or "Option A" vs "A"
-    final label = formatOptionLabel(index, optionKey).toUpperCase();
-    if (label == correctUpper) return true;
-    if (correctUpper == 'OPTION $keyUpper') return true;
-    if (correctUpper == 'OPTION $optionLetter') return true;
-
-    // 3. Numeric index match (e.g. "0" for index 0)
-    if (cleanCorrect == '$index') return true;
-
-    // 4. Cleaned option text match (e.g. "mcq" vs "mcq")
-    final cleanedText = cleanOptionText(rawOptionText, index, optionKey).trim().toLowerCase();
-    final cleanedCorrect = cleanOptionText(cleanCorrect, index, optionKey).trim().toLowerCase();
-    if (cleanedText.isNotEmpty && cleanedCorrect.isNotEmpty) {
-      if (cleanedText == cleanedCorrect) return true;
-      if (rawOptionText.trim().toLowerCase() == cleanCorrect.toLowerCase()) return true;
-    }
-
-    // 5. Resolution via allOptions helper if available
-    if (allOptions != null && allOptions.isNotEmpty) {
-      final res = resolveOptionTextAndKey(cleanCorrect, allOptions);
-      if (res.isValid && res.key.isNotEmpty) {
-        if (res.key.toUpperCase() == keyUpper || res.key.toUpperCase() == optionLetter) {
-          return true;
-        }
-      }
-    }
-
-    return false;
   }
 
   /// Generates the watermarked Answer Key PDF binary data.
@@ -154,13 +137,15 @@ class AnswerKeyPdfService {
       customLogo: customWatermarkLogo,
     );
 
-    final title = examTitle.trim().isNotEmpty ? examTitle.trim() : 'Exam Answer Key';
+    final title =
+        examTitle.trim().isNotEmpty ? examTitle.trim() : 'Exam Answer Key';
     final examDate = date ?? DateTime.now();
     final dateString =
         '${examDate.day.toString().padLeft(2, '0')}-${examDate.month.toString().padLeft(2, '0')}-${examDate.year}';
 
-    final totalQ = totalQuestions ?? items.length;
-    final correctQ = totalCorrect ?? items.where((i) => i.isCorrect).length;
+    // Never derive the PDF summary from submitted answers or server counters.
+    // [items] is the complete-question + submitted-answer merge used by the
+    // on-screen Answer Key, so its length is the source of truth.
 
     pdf.addPage(
       pw.MultiPage(
@@ -234,11 +219,13 @@ class AnswerKeyPdfService {
             children: [
               pw.Text(
                 'White Coat Academy Student Portal',
-                style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
+                style:
+                    const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
               ),
               pw.Text(
                 'Page ${context.pageNumber} of ${context.pagesCount}',
-                style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
+                style:
+                    const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
               ),
             ],
           ),
@@ -246,69 +233,17 @@ class AnswerKeyPdfService {
         build: (context) {
           final List<pw.Widget> widgets = [];
 
-          // Exam Overview Card
+          // Exam Title
           widgets.add(
             pw.Container(
-              padding: const pw.EdgeInsets.all(12),
               margin: const pw.EdgeInsets.only(bottom: 20),
-              decoration: pw.BoxDecoration(
-                color: PdfColors.grey100,
-                borderRadius: const pw.BorderRadius.all(pw.Radius.circular(6)),
-                border: pw.Border.all(color: PdfColors.grey300, width: 1),
-              ),
-              child: pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  pw.Text(
-                    title,
-                    style: pw.TextStyle(
-                      fontSize: 16,
-                      fontWeight: pw.FontWeight.bold,
-                      color: PdfColors.grey900,
-                    ),
-                  ),
-                  pw.SizedBox(height: 8),
-                  pw.Row(
-                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                    children: [
-                      pw.Text(
-                        'Total Questions: $totalQ',
-                        style: pw.TextStyle(
-                          fontSize: 10,
-                          fontWeight: pw.FontWeight.bold,
-                          color: PdfColors.grey800,
-                        ),
-                      ),
-                      if (totalCorrect != null)
-                        pw.Text(
-                          'Correct Answers: $correctQ / $totalQ',
-                          style: pw.TextStyle(
-                            fontSize: 10,
-                            fontWeight: pw.FontWeight.bold,
-                            color: PdfColors.green800,
-                          ),
-                        ),
-                      if (score != null)
-                        pw.Text(
-                          'Score: ${score.toStringAsFixed(score.truncateToDouble() == score ? 0 : 2)}${totalMarks != null ? ' / ${totalMarks.toStringAsFixed(totalMarks.truncateToDouble() == totalMarks ? 0 : 2)}' : ''}',
-                          style: pw.TextStyle(
-                            fontSize: 10,
-                            fontWeight: pw.FontWeight.bold,
-                            color: PdfColors.blue800,
-                          ),
-                        ),
-                      if (percentage != null)
-                        pw.Text(
-                          'Score: ${percentage.toStringAsFixed(1)}%',
-                          style: pw.TextStyle(
-                            fontSize: 10,
-                            fontWeight: pw.FontWeight.bold,
-                            color: percentage >= 50 ? PdfColors.green800 : PdfColors.red800,
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
+              child: pw.Text(
+                title,
+                style: pw.TextStyle(
+                  fontSize: 16,
+                  fontWeight: pw.FontWeight.bold,
+                  color: PdfColors.grey900,
+                ),
               ),
             ),
           );
@@ -340,22 +275,25 @@ class AnswerKeyPdfService {
                       final List<pw.Widget> optWidgets = [];
                       final optEntries = item.options.entries.toList();
 
-                      for (int optIdx = 0; optIdx < optEntries.length; optIdx++) {
+                      for (int optIdx = 0;
+                          optIdx < optEntries.length;
+                          optIdx++) {
                         final entry = optEntries[optIdx];
                         final label = formatOptionLabel(optIdx, entry.key);
-                        final cleanText = cleanOptionText(entry.value, optIdx, entry.key);
+                        final cleanText =
+                            cleanOptionText(entry.value, optIdx, entry.key);
 
-                        final bool isCorrect = isOptionCorrect(
-                          index: optIdx,
-                          optionKey: entry.key,
-                          rawOptionText: entry.value,
-                          correctOption: item.correctOption,
-                          allOptions: item.options,
-                        );
-
+                        final correctKey = item.correctOptionKey.trim().toUpperCase();
+                        final displayedOptionKey =
+                            formatOptionKey(optIdx, entry.key).trim().toUpperCase();
+                        final rawKey = entry.key.trim().toUpperCase();
+                        final bool isCorrect = correctKey.isNotEmpty &&
+                            (displayedOptionKey == correctKey ||
+                                rawKey == correctKey);
                         optWidgets.add(
                           pw.Padding(
-                            padding: const pw.EdgeInsets.symmetric(vertical: 2.5),
+                            padding:
+                                const pw.EdgeInsets.symmetric(vertical: 2.5),
                             child: pw.Row(
                               crossAxisAlignment: pw.CrossAxisAlignment.start,
                               children: [
@@ -365,7 +303,9 @@ class AnswerKeyPdfService {
                                   style: pw.TextStyle(
                                     fontSize: 10,
                                     fontWeight: pw.FontWeight.bold,
-                                    color: isCorrect ? PdfColors.green900 : PdfColors.grey800,
+                                    color: isCorrect
+                                        ? PdfColors.green900
+                                        : PdfColors.grey800,
                                   ),
                                 ),
                                 // Option Text
@@ -377,8 +317,12 @@ class AnswerKeyPdfService {
                                           text: cleanText,
                                           style: pw.TextStyle(
                                             fontSize: 10,
-                                            fontWeight: isCorrect ? pw.FontWeight.bold : pw.FontWeight.normal,
-                                            color: isCorrect ? PdfColors.green900 : PdfColors.grey900,
+                                            fontWeight: isCorrect
+                                                ? pw.FontWeight.bold
+                                                : pw.FontWeight.normal,
+                                            color: isCorrect
+                                                ? PdfColors.green900
+                                                : PdfColors.grey900,
                                           ),
                                         ),
                                         if (isCorrect)
@@ -403,13 +347,16 @@ class AnswerKeyPdfService {
                     }(),
 
                     // Optional Explanation
-                    if (item.explanation != null && item.explanation!.trim().isNotEmpty) ...[
+                    if (item.explanation != null &&
+                        item.explanation!.trim().isNotEmpty) ...[
                       pw.SizedBox(height: 6),
                       pw.Container(
-                        padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        padding: const pw.EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 4),
                         decoration: const pw.BoxDecoration(
                           color: PdfColors.grey100,
-                          borderRadius: pw.BorderRadius.all(pw.Radius.circular(4)),
+                          borderRadius:
+                              pw.BorderRadius.all(pw.Radius.circular(4)),
                         ),
                         child: pw.Text(
                           'Explanation: ${item.explanation!.trim()}',
