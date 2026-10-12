@@ -10,7 +10,7 @@ class ApiConstants {
 
   static const String localBaseUrl = 'http://localhost:5000/api';
   static const String prodBaseUrl =
-      'https://api.whitecoat.academy';
+      'https://api.whitecoat.academy/api';
 
   /// Optional HTTPS override for staging builds. Invalid values safely fall
   /// back to production instead of producing a relative/localhost URL.

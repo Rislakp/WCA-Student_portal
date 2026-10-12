@@ -23,13 +23,14 @@ void main() {
   });
 
   group('AuthService Tests', () {
-    test('production API uses an explicit HTTPS Render URL', () {
+    test('production API uses an explicit HTTPS AWS URL', () {
       expect(ApiConstants.isLocalDev, isFalse);
       expect(
-          ApiConstants.baseUrl, 'https://homeopathybackend-1.onrender.com/api');
+          ApiConstants.baseUrl, 'https://api.whitecoat.academy/api');
       final Uri uri = Uri.parse(ApiConstants.login);
       expect(uri.scheme, 'https');
-      expect(uri.host, 'homeopathybackend-1.onrender.com');
+      expect(uri.host, 'api.whitecoat.academy');
+      expect(uri.path, '/api/auth/login');
     });
 
     test('login allows enough time for a Render cold start', () {

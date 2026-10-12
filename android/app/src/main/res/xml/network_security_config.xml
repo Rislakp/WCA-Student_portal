@@ -7,7 +7,7 @@
         </trust-anchors>
     </base-config>
     <domain-config cleartextTrafficPermitted=true>
-        <domain includeSubdomains=true>homeopathybackend-1.onrender.com</domain>
+        <domain includeSubdomains=true>api.whitecoat.academy</domain>
         <domain includeSubdomains=true>whitecoat.academy</domain>
         <domain includeSubdomains=true>localhost</domain>
         <domain includeSubdomains=true>10.0.2.2</domain>

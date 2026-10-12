@@ -48,7 +48,7 @@ class DocumentViewerUtils {
     }
 
     // 6. Resolve relative paths against backend origin
-    String origin = 'https://homeopathybackend-1.onrender.com';
+    String origin = 'https://api.whitecoat.academy';
     try {
       final baseUri = Uri.parse(ApiConstants.baseUrl);
       if (baseUri.scheme.isNotEmpty && baseUri.authority.isNotEmpty) {
