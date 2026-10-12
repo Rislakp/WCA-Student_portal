@@ -693,8 +693,16 @@ class StudentAnswer {
     String? expl;
     Map<String, String>? opts;
 
+    final directQId = extractCanonicalId(json['questionId']);
+    if (directQId.isNotEmpty) {
+      qId = directQId;
+    }
+
     Map<String, dynamic>? qMap;
-    if (json['questionId'] is Map<String, dynamic>) {
+    if (json['questionId'] is Map<String, dynamic> &&
+        ((json['questionId'] as Map).containsKey('questionText') ||
+         (json['questionId'] as Map).containsKey('options') ||
+         (json['questionId'] as Map).containsKey('correctOption'))) {
       qMap = json['questionId'] as Map<String, dynamic>;
     } else if (json['question'] is Map<String, dynamic>) {
       qMap = json['question'] as Map<String, dynamic>;
@@ -705,7 +713,15 @@ class StudentAnswer {
     }
 
     if (qMap != null) {
-      qId = qMap['_id']?.toString() ?? qMap['id']?.toString() ?? qMap['questionId']?.toString() ?? '';
+      if (qId.isEmpty) {
+        qId = extractCanonicalId(qMap['_id']).isNotEmpty
+            ? extractCanonicalId(qMap['_id'])
+            : (extractCanonicalId(qMap['id']).isNotEmpty
+                ? extractCanonicalId(qMap['id'])
+                : (extractCanonicalId(qMap['questionId']).isNotEmpty
+                    ? extractCanonicalId(qMap['questionId'])
+                    : extractCanonicalId(qMap)));
+      }
       qText = qMap['questionText']?.toString() ??
           qMap['question']?.toString() ??
           qMap['title']?.toString() ??
@@ -739,11 +755,10 @@ class StudentAnswer {
       if (qMap['options'] != null) {
         opts = parseCanonicalOptions(qMap['options'], qMap);
       }
-    } else {
-      qId = json['questionId']?.toString() ??
-          json['_id']?.toString() ??
-          json['id']?.toString() ??
-          '';
+    } else if (qId.isEmpty) {
+      qId = extractCanonicalId(json['_id']).isNotEmpty
+          ? extractCanonicalId(json['_id'])
+          : extractCanonicalId(json['id']);
     }
 
     if (qText.isEmpty) {

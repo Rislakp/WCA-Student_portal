@@ -136,6 +136,22 @@ void main() {
         id: 'std-2',
         name: 'Student Two',
         email: 's2@example.com',
+        role: 'student',
+        courseIds: ['CRS-000042', 'CRS-000099'],
+        courseId: 'CRS-000042',
+      );
+
+      final switchResult = provider.switchCourse('CRS-UNENROLLED');
+      expect(switchResult, isFalse);
+    });
+
+    test('Case 6 & Case 7: Switch Course and Clear Session on Logout', () {
+      provider.clearSession();
+      expect(provider.selectedCourseId, isNull);
+      expect(provider.enrolledCourseObjects, isEmpty);
+      expect(provider.hasMultipleCourses, isFalse);
+    });
+  });
   group('Multi-Course Support - Course Test Visibility & Matching Requirements', () {
     final multiCourseExam = StudentExamModel(
       id: 'exam-mc-101',

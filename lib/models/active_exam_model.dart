@@ -137,6 +137,108 @@ Map<String, String> parseCanonicalOptions(
   return canonicalMap;
 }
 
+/// Robustly extracts canonical question/exam ID from a dynamic value (String, BSON buffer map, or ObjectId map).
+String extractCanonicalId(dynamic raw) {
+  if (raw == null) return '';
+  if (raw is String) {
+    final s = raw.trim();
+    if (s.isEmpty || s == 'null' || s == 'undefined') return '';
+    // If someone stringified a buffer map like "{buffer: {0: 106, 1: 197, ...}}"
+    if (s.startsWith('{') && s.contains('buffer')) {
+      final hex = parseDartBufferString(s);
+      if (hex != null && hex.isNotEmpty) return hex;
+    }
+    return s;
+  }
+  if (raw is num) return raw.toString();
+
+  if (raw is Map) {
+    // 1. Check for standard MongoDB extended JSON $oid
+    if (raw.containsKey(r'$oid') && raw[r'$oid'] != null) {
+      return raw[r'$oid'].toString().trim();
+    }
+    // 2. Check for BSON buffer object: { buffer: { 0: 106, 1: 197, ... } } or { buffer: [106, 197, ...] }
+    if (raw.containsKey('buffer')) {
+      final buf = raw['buffer'];
+      final bytes = <int>[];
+      if (buf is Map) {
+        final sortedKeys = buf.keys.toList()
+          ..sort((a, b) {
+            final aInt = int.tryParse(a.toString()) ?? 0;
+            final bInt = int.tryParse(b.toString()) ?? 0;
+            return aInt.compareTo(bInt);
+          });
+        for (final k in sortedKeys) {
+          final val = buf[k];
+          if (val is int) {
+            bytes.add(val);
+          } else if (val is num) {
+            bytes.add(val.toInt());
+          }
+        }
+      } else if (buf is List) {
+        for (final val in buf) {
+          if (val is int) {
+            bytes.add(val);
+          } else if (val is num) {
+            bytes.add(val.toInt());
+          }
+        }
+      }
+      if (bytes.length == 12) {
+        return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+      }
+    }
+    // 3. Check for nested _id or id as String or nested Map
+    if (raw.containsKey('_id') && raw['_id'] != null) {
+      final nested = extractCanonicalId(raw['_id']);
+      if (nested.isNotEmpty) return nested;
+    }
+    if (raw.containsKey('id') && raw['id'] != null) {
+      final nested = extractCanonicalId(raw['id']);
+      if (nested.isNotEmpty) return nested;
+    }
+    // DO NOT use raw.toString() on an unparseable Map!
+    return '';
+  }
+
+  return '';
+}
+
+/// Parses a stringified Dart map representation of a BSON buffer into a canonical hex string.
+String? parseDartBufferString(String str) {
+  final regExp = RegExp(r'\{buffer:\s*\{([^}]+)\}\}');
+  final match = regExp.firstMatch(str);
+  if (match == null) return null;
+  final entries = match.group(1)!.split(',');
+  final Map<int, int> byteMap = {};
+  for (final entry in entries) {
+    final parts = entry.split(':').map((s) => s.trim()).toList();
+    if (parts.length == 2) {
+      final k = int.tryParse(parts[0]);
+      final v = int.tryParse(parts[1]);
+      if (k != null && v != null && v >= 0 && v <= 255) {
+        byteMap[k] = v;
+      }
+    }
+  }
+  final keys = byteMap.keys.toList()..sort();
+  if (keys.length == 12) {
+    bool sequential = true;
+    for (int i = 0; i < 12; i++) {
+      if (keys[i] != i) {
+        sequential = false;
+        break;
+      }
+    }
+    if (sequential) {
+      final bytes = keys.map((k) => byteMap[k]!).toList();
+      return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    }
+  }
+  return null;
+}
+
 /// Model representing a single sanitized question (without sensitive answer key data)
 /// provided to students during an active exam session.
 class SanitizedQuestionModel {
@@ -165,15 +267,30 @@ class SanitizedQuestionModel {
     final Map<String, String> parsedOptions =
         parseCanonicalOptions(json['options'], json);
 
-    final String parsedId = json['_id']?.toString() ??
-        json['id']?.toString() ??
-        json['questionId']?.toString() ??
-        '';
+    final String parsedId = extractCanonicalId(json['_id']).isNotEmpty
+        ? extractCanonicalId(json['_id'])
+        : (extractCanonicalId(json['id']).isNotEmpty
+            ? extractCanonicalId(json['id'])
+            : extractCanonicalId(json['questionId']));
 
-    final rawImageUrl = json['imageUrl'] ?? json['image_url'] ?? json['image'];
-    final String? imageUrl = (rawImageUrl != null && rawImageUrl.toString().trim().isNotEmpty)
-        ? rawImageUrl.toString().trim()
-        : null;
+    final dynamic rawImage = json['imageUrl'] ??
+        json['image_url'] ??
+        json['image'] ??
+        json['questionImage'] ??
+        json['imagePath'] ??
+        json['diagramUrl'];
+    String? parsedImageUrl;
+    if (rawImage != null) {
+      if (rawImage is String && rawImage.trim().isNotEmpty) {
+        parsedImageUrl = rawImage.trim();
+      } else if (rawImage is Map) {
+        final urlVal = rawImage['url'] ?? rawImage['secure_url'] ?? rawImage['secureUrl'];
+        if (urlVal != null && urlVal.toString().trim().isNotEmpty) {
+          parsedImageUrl = urlVal.toString().trim();
+        }
+      }
+    }
+    final String? imageUrl = parsedImageUrl;
 
     final rawPassage = json['passage'] ?? json['passageText'] ?? json['passage_text'];
     final String? passage = (rawPassage != null && rawPassage.toString().trim().isNotEmpty)
@@ -394,7 +511,9 @@ class ActiveExamModel {
         json['questions'] as List<dynamic>? ?? [];
 
     return ActiveExamModel(
-      id: json['_id']?.toString() ?? json['id']?.toString() ?? '',
+      id: extractCanonicalId(json['_id']).isNotEmpty
+          ? extractCanonicalId(json['_id'])
+          : extractCanonicalId(json['id']),
       title: json['title']?.toString() ?? '',
       testType: json['testType']?.toString() ?? json['type']?.toString(),
       courseId: (json['courseId'] ?? json['course_id'])?.toString(),

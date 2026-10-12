@@ -9,6 +9,7 @@ class TestQuestionModel {
   final String optionD;
   final String correctAnswer; // Stored as 'A', 'B', 'C', or 'D'
   final String? explanation;
+  final String? imageUrl;
   final String? subject;
   final DateTime? createdAt;
 
@@ -21,6 +22,7 @@ class TestQuestionModel {
     required this.optionD,
     required this.correctAnswer,
     this.explanation,
+    this.imageUrl,
     this.subject,
     this.createdAt,
   });
@@ -60,7 +62,9 @@ class TestQuestionModel {
   /// Factory constructor to flexibly parse from backend responses
   factory TestQuestionModel.fromJson(Map<String, dynamic> json) {
     // 1. Parse ID
-    final String id = (json['id'] ?? json['_id'] ?? '').toString();
+    final String id = extractCanonicalId(json['id']).isNotEmpty
+        ? extractCanonicalId(json['id'])
+        : extractCanonicalId(json['_id']);
 
     // 2. Parse Question text
     final String question = (json['question'] ??
@@ -142,7 +146,26 @@ class TestQuestionModel {
         ? rawSubject.toString().trim()
         : null;
 
-    // 7. Parse Created At
+    // 7. Parse Question Image
+    final dynamic rawImage = json['imageUrl'] ??
+        json['image_url'] ??
+        json['image'] ??
+        json['questionImage'] ??
+        json['imagePath'] ??
+        json['diagramUrl'];
+    String? parsedImageUrl;
+    if (rawImage != null) {
+      if (rawImage is String && rawImage.trim().isNotEmpty) {
+        parsedImageUrl = rawImage.trim();
+      } else if (rawImage is Map) {
+        final urlVal = rawImage['url'] ?? rawImage['secure_url'] ?? rawImage['secureUrl'];
+        if (urlVal != null && urlVal.toString().trim().isNotEmpty) {
+          parsedImageUrl = urlVal.toString().trim();
+        }
+      }
+    }
+
+    // 8. Parse Created At
     DateTime? createdAt;
     final rawDate = json['createdAt'] ?? json['created_at'] ?? json['date'];
     if (rawDate != null) {
@@ -162,6 +185,7 @@ class TestQuestionModel {
       optionD: optD,
       correctAnswer: correct,
       explanation: explanation,
+      imageUrl: parsedImageUrl,
       subject: subject,
       createdAt: createdAt ?? DateTime.now(),
     );
@@ -187,6 +211,8 @@ class TestQuestionModel {
       'correctOption': correctAnswer,
       if (explanation != null && explanation!.trim().isNotEmpty)
         'explanation': explanation!.trim(),
+      if (imageUrl != null && imageUrl!.trim().isNotEmpty)
+        'imageUrl': imageUrl!.trim(),
       if (subject != null && subject!.trim().isNotEmpty)
         'subject': subject!.trim(),
       if (subject != null && subject!.trim().isNotEmpty)
@@ -206,6 +232,7 @@ class TestQuestionModel {
     String? optionD,
     String? correctAnswer,
     String? explanation,
+    String? imageUrl,
     String? subject,
     DateTime? createdAt,
   }) {
@@ -218,6 +245,7 @@ class TestQuestionModel {
       optionD: optionD ?? this.optionD,
       correctAnswer: correctAnswer ?? this.correctAnswer,
       explanation: explanation ?? this.explanation,
+      imageUrl: imageUrl ?? this.imageUrl,
       subject: subject ?? this.subject,
       createdAt: createdAt ?? this.createdAt,
     );

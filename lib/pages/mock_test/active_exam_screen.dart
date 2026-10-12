@@ -673,8 +673,18 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
     final String? selectedOption = _selectedAnswers[_currentIndex];
     final bool isFlagged = _flaggedQuestions.contains(_currentIndex);
 
-    final String? imageUrl = question.imageUrl as String?;
-    final bool hasImage = imageUrl != null && imageUrl.trim().isNotEmpty;
+    final String? imageUrl = (question is SanitizedQuestionModel
+            ? question.imageUrl
+            : (question is Map
+                ? (question['imageUrl'] ??
+                    question['image_url'] ??
+                    question['image'] ??
+                    question['questionImage'] ??
+                    question['imagePath'])
+                : null))
+        ?.toString()
+        .trim();
+    final bool hasImage = imageUrl != null && imageUrl.isNotEmpty;
 
     // Temporary debug logging
     debugPrint('\n[QUESTION UI]');
@@ -772,8 +782,43 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
                   );
                 },
                 errorBuilder: (context, error, stackTrace) {
-                  debugPrint('[QUESTION UI] Error loading network image: $error');
-                  return const SizedBox.shrink();
+                  debugPrint('[QUESTION UI] Error loading network image: $error (url: $imageUrl)');
+                  return Container(
+                    height: 120,
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.broken_image_outlined,
+                          size: 30,
+                          color: colorScheme.error,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'Unable to load question image',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Image source unavailable or storage access denied.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: colorScheme.onSurfaceVariant.withValues(alpha: 0.75),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
                 },
               ),
             ),
