@@ -120,7 +120,8 @@ class _CustomAppBarState extends State<CustomAppBar> {
       onSelected: (routePath) {
         if (currentRoute != routePath) {
           if (routePath == '/dashboard') {
-            Navigator.pushNamedAndRemoveUntil(context, '/dashboard', (route) => false);
+            Navigator.pushNamedAndRemoveUntil(
+                context, '/dashboard', (route) => false);
           } else {
             Navigator.pushNamed(context, routePath);
           }
@@ -139,21 +140,24 @@ class _CustomAppBarState extends State<CustomAppBar> {
           routePath: '/dashboard/mocktest',
           title: 'Mock Tests',
           icon: Icons.quiz_rounded,
-          isActive: currentRoute == '/dashboard/mocktest' || currentRoute == '/mocktest',
+          isActive: currentRoute == '/dashboard/mocktest' ||
+              currentRoute == '/mocktest',
         ),
         _buildNavPopupItem(
           context,
           routePath: '/dashboard/courses',
           title: 'Courses',
           icon: Icons.menu_book_rounded,
-          isActive: currentRoute == '/dashboard/courses' || currentRoute == '/courses',
+          isActive: currentRoute == '/dashboard/courses' ||
+              currentRoute == '/courses',
         ),
         _buildNavPopupItem(
           context,
           routePath: '/dashboard/faculty',
           title: 'Faculty',
           icon: Icons.people_alt_rounded,
-          isActive: currentRoute == '/dashboard/faculty' || currentRoute == '/faculty',
+          isActive: currentRoute == '/dashboard/faculty' ||
+              currentRoute == '/faculty',
         ),
       ],
     );
@@ -213,7 +217,8 @@ class _CustomAppBarState extends State<CustomAppBar> {
         children: [
           _buildLogoSection(),
           const Spacer(),
-          const _NavMenuItem(title: "Mock Tests", routePath: "/dashboard/mocktest"),
+          const _NavMenuItem(
+              title: "Mock Tests", routePath: "/dashboard/mocktest"),
           const SizedBox(width: 4),
           const _NavMenuItem(title: "Courses", routePath: "/dashboard/courses"),
           const SizedBox(width: 4),
@@ -252,11 +257,14 @@ class _CustomAppBarState extends State<CustomAppBar> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: const [
-                    _NavMenuItem(title: "Mock Tests", routePath: "/dashboard/mocktest"),
+                    _NavMenuItem(
+                        title: "Mock Tests", routePath: "/dashboard/mocktest"),
                     SizedBox(width: 8),
-                    _NavMenuItem(title: "Courses", routePath: "/dashboard/courses"),
+                    _NavMenuItem(
+                        title: "Courses", routePath: "/dashboard/courses"),
                     SizedBox(width: 8),
-                    _NavMenuItem(title: "Faculty", routePath: "/dashboard/faculty"),
+                    _NavMenuItem(
+                        title: "Faculty", routePath: "/dashboard/faculty"),
                   ],
                 ),
               ),
@@ -265,7 +273,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
         ],
       ),
       actions: [
-       // _buildSearchIcon(context),
+        // _buildSearchIcon(context),
         const SizedBox(width: 14),
         if (_isLoggedIn && _currentUser != null) ...[
           _buildUserProfileCard(context, _currentUser!),
@@ -304,9 +312,6 @@ class _CustomAppBarState extends State<CustomAppBar> {
               courseProvider.clearSession();
               await _authService.logout(context);
               CustomAppBar.authNotifier.value++;
-            } else if (value.startsWith('switch_course:')) {
-              final courseId = value.substring('switch_course:'.length);
-              courseProvider.switchCourse(courseId);
             }
           },
           itemBuilder: (context) {
@@ -340,62 +345,6 @@ class _CustomAppBarState extends State<CustomAppBar> {
                 ],
               ),
             ));
-
-            // ── Multi-course switcher section ─────────────────────────────
-            if (courseProvider.hasMultipleCourses) {
-              items.add(const PopupMenuDivider());
-              items.add(PopupMenuItem(
-                enabled: false,
-                height: 28,
-                child: Text(
-                  'Switch Course',
-                  style: GoogleFonts.inter(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textMuted,
-                    letterSpacing: 0.8,
-                  ),
-                ),
-              ));
-              for (final course in courseProvider.enrolledCourseObjects) {
-                final isSelected =
-                    courseProvider.selectedCourseId?.toLowerCase() ==
-                        course.canonicalCourseId.toLowerCase();
-                items.add(PopupMenuItem<String>(
-                  value: 'switch_course:${course.canonicalCourseId}',
-                  child: Row(
-                    children: [
-                      Icon(
-                        isSelected
-                            ? Icons.radio_button_checked_rounded
-                            : Icons.radio_button_unchecked_rounded,
-                        size: 16,
-                        color: isSelected
-                            ? AppColors.primary
-                            : AppColors.textMuted,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          course.title,
-                          style: GoogleFonts.inter(
-                            fontSize: 14,
-                            fontWeight: isSelected
-                                ? FontWeight.w600
-                                : FontWeight.w400,
-                            color: isSelected
-                                ? AppColors.primary
-                                : AppColors.textPrimary,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ));
-              }
-            }
 
             // ── Logout ────────────────────────────────────────────────────
             items.add(const PopupMenuDivider());
@@ -533,9 +482,6 @@ class _CustomAppBarState extends State<CustomAppBar> {
               courseProvider.clearSession();
               await _authService.logout(context);
               CustomAppBar.authNotifier.value++;
-            } else if (value.startsWith('switch_course:')) {
-              final courseId = value.substring('switch_course:'.length);
-              courseProvider.switchCourse(courseId);
             }
           },
           itemBuilder: (context) {
@@ -568,61 +514,6 @@ class _CustomAppBarState extends State<CustomAppBar> {
                 ],
               ),
             ));
-
-            if (courseProvider.hasMultipleCourses) {
-              items.add(const PopupMenuDivider());
-              items.add(PopupMenuItem(
-                enabled: false,
-                height: 28,
-                child: Text(
-                  'Switch Course',
-                  style: GoogleFonts.inter(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textMuted,
-                    letterSpacing: 0.8,
-                  ),
-                ),
-              ));
-              for (final course in courseProvider.enrolledCourseObjects) {
-                final isSelected =
-                    courseProvider.selectedCourseId?.toLowerCase() ==
-                        course.canonicalCourseId.toLowerCase();
-                items.add(PopupMenuItem<String>(
-                  value: 'switch_course:${course.canonicalCourseId}',
-                  child: Row(
-                    children: [
-                      Icon(
-                        isSelected
-                            ? Icons.radio_button_checked_rounded
-                            : Icons.radio_button_unchecked_rounded,
-                        size: 16,
-                        color: isSelected
-                            ? AppColors.primary
-                            : AppColors.textMuted,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          course.title,
-                          style: GoogleFonts.inter(
-                            fontSize: 14,
-                            fontWeight: isSelected
-                                ? FontWeight.w600
-                                : FontWeight.w400,
-                            color: isSelected
-                                ? AppColors.primary
-                                : AppColors.textPrimary,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
-                  ),
-                ));
-              }
-            }
 
             items.add(const PopupMenuDivider());
             items.add(PopupMenuItem<String>(
@@ -686,7 +577,8 @@ class _CustomAppBarState extends State<CustomAppBar> {
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         onTap: () {
-          Navigator.pushNamedAndRemoveUntil(context, '/dashboard', (route) => false);
+          Navigator.pushNamedAndRemoveUntil(
+              context, '/dashboard', (route) => false);
         },
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -775,7 +667,6 @@ class _CustomAppBarState extends State<CustomAppBar> {
       ),
     );
   }
-
 }
 
 // Custom Navigation link with active state highlight and Web hover scaling
@@ -835,7 +726,9 @@ class _NavMenuItemState extends State<_NavMenuItem> {
               style: GoogleFonts.inter(
                 color: isActive
                     ? AppColors.primary
-                    : (_isHovered ? AppColors.primary : AppColors.textSecondary),
+                    : (_isHovered
+                        ? AppColors.primary
+                        : AppColors.textSecondary),
                 fontSize: 18,
                 fontWeight: isActive ? FontWeight.w700 : FontWeight.w600,
               ),
