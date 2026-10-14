@@ -371,7 +371,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
     // ── Header: student name + all enrolled courses (read-only) ───
     items.add(PopupMenuItem(
       enabled: false,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -381,16 +381,16 @@ class _CustomAppBarState extends State<CustomAppBar> {
             style: GoogleFonts.inter(
               fontWeight: FontWeight.bold,
               color: AppColors.textPrimary,
-              fontSize: 18,
+              fontSize: 17,
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 8),
           if (isLoading)
             Text(
               'Loading courses...',
               style: GoogleFonts.inter(
                 color: AppColors.textSecondary,
-                fontSize: 14,
+                fontSize: 13,
                 fontStyle: FontStyle.italic,
               ),
             )
@@ -399,23 +399,50 @@ class _CustomAppBarState extends State<CustomAppBar> {
               'No program selected',
               style: GoogleFonts.inter(
                 color: AppColors.textSecondary,
-                fontSize: 14,
+                fontSize: 13,
               ),
             )
-          else
+          else ...[
+            Text(
+              'Courses:',
+              style: GoogleFonts.inter(
+                fontWeight: FontWeight.w600,
+                color: AppColors.textSecondary,
+                fontSize: 12,
+              ),
+            ),
+            const SizedBox(height: 4),
             for (final title in enrolledTitles)
               Padding(
-                padding: const EdgeInsets.only(top: 3, bottom: 1),
-                child: Text(
-                  title,
-                  style: GoogleFonts.inter(
-                    color: AppColors.textSecondary,
-                    fontSize: 14,
-                  ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                padding: const EdgeInsets.only(top: 2, bottom: 2),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '• ',
+                      style: GoogleFonts.inter(
+                        color: AppColors.textSecondary,
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Flexible(
+                      child: Text(
+                        title,
+                        style: GoogleFonts.inter(
+                          color: AppColors.textPrimary,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                        ),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
                 ),
               ),
+          ],
         ],
       ),
     ));
@@ -433,7 +460,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
             style: GoogleFonts.inter(
               color: Colors.red,
               fontWeight: FontWeight.w600,
-              fontSize: 17,
+              fontSize: 16,
             ),
           ),
         ],
@@ -451,18 +478,6 @@ class _CustomAppBarState extends State<CustomAppBar> {
   }) {
     return Consumer<CourseProvider>(
       builder: (context, courseProvider, _) {
-        final enrolledTitles = _getEnrolledCourseTitles(courseProvider, user);
-        final String triggerProgramName = enrolledTitles.isNotEmpty
-            ? (enrolledTitles.length > 1
-                ? enrolledTitles.join(', ')
-                : enrolledTitles.first)
-            : (courseProvider.selectedCourse?.title ??
-                (user.course?.trim().isNotEmpty == true
-                    ? user.course!.trim()
-                    : (user.enrolledCourse?.trim().isNotEmpty == true
-                        ? user.enrolledCourse!.trim()
-                        : 'No program selected')));
-
         return PopupMenuButton<String>(
           tooltip: 'Student Account',
           offset: const Offset(0, 50),
@@ -527,32 +542,15 @@ class _CustomAppBarState extends State<CustomAppBar> {
                   ),
                   if (!isCompact) ...[
                     const SizedBox(width: 10),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          user.name,
-                          style: GoogleFonts.inter(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15,
-                            color: AppColors.textPrimary,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        Text(
-                          triggerProgramName,
-                          style: GoogleFonts.inter(
-                            fontWeight: FontWeight.w500,
-                            fontSize: 12,
-                            color: AppColors.textSecondary,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
+                    Text(
+                      user.name,
+                      style: GoogleFonts.inter(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 14,
+                        color: AppColors.textPrimary,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ],
                   const SizedBox(width: 6),

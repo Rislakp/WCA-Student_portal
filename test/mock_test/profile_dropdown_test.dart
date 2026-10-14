@@ -111,19 +111,28 @@ void main() {
     await AuthStorage.waitForIdle();
     await tester.pump();
 
-    // Student name should be rendered on the profile button
+    // Collapsed profile trigger verification:
+    // 1. Student name should be rendered on the profile button
     expect(find.text('Dr. Test Student'), findsOneWidget);
+
+    // 2. Course names must NOT be visible on the collapsed trigger
+    expect(find.text('COMBO COURSE'), findsNothing);
+    expect(find.text('demo adding'), findsNothing);
+    expect(find.text('COMBO COURSE, demo adding'), findsNothing);
+    expect(find.text('Courses:'), findsNothing);
 
     // Tap the profile button to open PopupMenuButton
     await tester.tap(find.text('Dr. Test Student'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    // Acceptance criteria checks:
+    // Expanded dropdown verification:
     // 1. Student name appears in dropdown
-    expect(find.text('Dr. Test Student'), findsNWidgets(2)); // trigger + dropdown
+    expect(
+        find.text('Dr. Test Student'), findsNWidgets(2)); // trigger + dropdown
 
     // 2. All assigned courses appear as read-only text in dropdown
+    expect(find.text('Courses:'), findsOneWidget);
     expect(find.text('COMBO COURSE'), findsOneWidget);
     expect(find.text('demo adding'), findsOneWidget);
 
