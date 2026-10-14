@@ -78,12 +78,50 @@ class CourseService {
             s3Key)
         .toString()
         .trim();
+
+    String resolvedS3Key = s3Key;
+    String? resolvedStorageProvider =
+        (item['storageProvider'] ?? nested['storageProvider'])?.toString();
+
+    if (resolvedS3Key.isEmpty && reference.isNotEmpty) {
+      final cleanRef = reference.replaceFirst(RegExp(r'^/+'), '');
+      const s3Prefixes = [
+        'videos/',
+        'images/',
+        'pdfs/',
+        'documents/',
+        'attachments/',
+        'live_records/',
+        'reviews/',
+        'unani_ranks/',
+        'grand_mock_questions/',
+      ];
+      if (s3Prefixes.any(cleanRef.startsWith)) {
+        resolvedS3Key = cleanRef;
+        resolvedStorageProvider ??= 's3';
+      } else {
+        final uri = Uri.tryParse(reference);
+        if (uri != null &&
+            uri.host.toLowerCase().endsWith('.amazonaws.com')) {
+          final segments = uri.pathSegments;
+          final prefixIndex = segments.indexWhere(
+            (segment) =>
+                s3Prefixes.any((prefix) => prefix.startsWith('$segment/')),
+          );
+          if (prefixIndex >= 0 && prefixIndex < segments.length) {
+            resolvedS3Key = segments.skip(prefixIndex).join('/');
+            resolvedStorageProvider ??= 's3';
+          }
+        }
+      }
+    }
+
     return {
       ...item,
       if (reference.isNotEmpty) 'url': reference,
-      if (s3Key.isNotEmpty) 's3Key': s3Key,
-      if (item['storageProvider'] == null && nested['storageProvider'] != null)
-        'storageProvider': nested['storageProvider'],
+      if (resolvedS3Key.isNotEmpty) 's3Key': resolvedS3Key,
+      if (resolvedStorageProvider != null)
+        'storageProvider': resolvedStorageProvider,
     };
   }
 

@@ -68,13 +68,39 @@ class MediaAccessService {
     final query = signedUri?.queryParameters ?? const <String, String>{};
     if (signedUri == null ||
         signedUri.scheme != 'https' ||
-        !signedUri.host.contains('.s3.') ||
-        !signedUri.host.startsWith('whitecoat-media-prod.') ||
+        !_isS3Host(signedUri.host) ||
         !query.containsKey('X-Amz-Signature') ||
         !query.containsKey('X-Amz-Expires')) {
-      throw Exception('The server returned an invalid signed video URL.');
+      throw Exception('The server returned an invalid signed media URL.');
     }
     return signedUrl;
+  }
+
+  static const _s3MediaPrefixes = <String>[
+    'videos/',
+    'images/',
+    'pdfs/',
+    'documents/',
+    'attachments/',
+    'live_records/',
+    'reviews/',
+    'unani_ranks/',
+    'grand_mock_questions/',
+  ];
+
+  static bool _isS3Host(String host) {
+    final lower = host.toLowerCase();
+    return lower.endsWith('.amazonaws.com') &&
+        (lower.contains('.s3.') || lower.startsWith('s3.') || lower.contains('s3-'));
+  }
+
+  static bool _looksLikeS3Key(String value) {
+    final clean = _cleanKey(value);
+    return _s3MediaPrefixes.any(clean.startsWith) &&
+        !clean.contains('..') &&
+        !clean.contains('//') &&
+        !clean.contains('\\') &&
+        !RegExp(r'[\r\n]').hasMatch(clean);
   }
 
   static String? _resolveS3Key(
@@ -88,18 +114,33 @@ class MediaAccessService {
       return _cleanKey(explicitKey);
     }
 
-    final uri = Uri.tryParse(reference);
+    final trimmedRef = reference.trim();
+    if (trimmedRef.isEmpty) return null;
+
+    final uri = Uri.tryParse(trimmedRef);
     final isS3Uri = uri?.scheme == 's3';
-    final isS3Host = uri != null &&
-        uri.host.contains('.s3.') &&
-        uri.host.startsWith('whitecoat-media-prod.');
+    final isS3Host = uri != null && _isS3Host(uri.host);
     if (isS3Uri || isS3Host) {
+      final segments = uri!.pathSegments;
+      final prefixIndex = segments.indexWhere(
+        (segment) => _s3MediaPrefixes.any(
+          (prefix) => prefix.startsWith('$segment/'),
+        ),
+      );
+      if (prefixIndex >= 0 && prefixIndex < segments.length) {
+        return _cleanKey(segments.skip(prefixIndex).join('/'));
+      }
       return _cleanKey(
-        Uri.decodeComponent(uri!.path.replaceFirst(RegExp(r'^/'), '')),
+        Uri.decodeComponent(uri.path.replaceFirst(RegExp(r'^/'), '')),
       );
     }
-    if (provider == 's3' && reference.isNotEmpty) {
-      return _cleanKey(reference);
+
+    if (_looksLikeS3Key(trimmedRef)) {
+      return _cleanKey(trimmedRef);
+    }
+
+    if (provider == 's3' && trimmedRef.isNotEmpty) {
+      return _cleanKey(trimmedRef);
     }
     return null;
   }

@@ -3033,6 +3033,40 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               ),
             ),
           ),
+          if (isEnrolled) ...[
+            const SizedBox(width: 8),
+            IconButton(
+              icon: const Icon(Icons.download_rounded, size: 18),
+              tooltip: 'Download PDF',
+              style: IconButton.styleFrom(
+                foregroundColor: AppColors.primary,
+                backgroundColor: AppColors.primaryLight,
+                padding: const EdgeInsets.all(8),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              onPressed: () async {
+                _recordActivity(
+                  type: 'download',
+                  title: 'Downloaded Study Notes',
+                  subtitle: title,
+                );
+                _recordLessonProgress(
+                  moduleId: moduleId,
+                  lessonId: lessonId,
+                  pdfDownloaded: true,
+                );
+                await FileDownloadHelper.downloadFromUrl(
+                  context,
+                  pdfUrl,
+                  fileName: title.toLowerCase().endsWith('.pdf') ? title : '$title.pdf',
+                  s3Key: s3Key,
+                  storageProvider: storageProvider,
+                );
+              },
+            ),
+          ],
         ],
       ),
     );
@@ -3195,6 +3229,40 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               ),
             ),
           ),
+          if (isEnrolled) ...[
+            const SizedBox(width: 8),
+            IconButton(
+              icon: const Icon(Icons.download_rounded, size: 18),
+              tooltip: 'Download $fileType',
+              style: IconButton.styleFrom(
+                foregroundColor: AppColors.primary,
+                backgroundColor: AppColors.primaryLight,
+                padding: const EdgeInsets.all(8),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              onPressed: () async {
+                _recordActivity(
+                  type: 'download',
+                  title: 'Downloaded Resource Material',
+                  subtitle: title,
+                );
+                _recordLessonProgress(
+                  moduleId: moduleId,
+                  lessonId: lessonId,
+                  pdfDownloaded: true,
+                );
+                await FileDownloadHelper.downloadFromUrl(
+                  context,
+                  fileUrl,
+                  fileName: title,
+                  s3Key: s3Key,
+                  storageProvider: storageProvider,
+                );
+              },
+            ),
+          ],
         ],
       ),
     );

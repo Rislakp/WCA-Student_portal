@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:http/http.dart' as http;
 import '../../utils/document_viewer_utils.dart';
 import '../../pages/courses/widgets/pdf_viewer_modal.dart';
+import '../../services/media_access_service.dart';
 
 /// Utility helper for cross-platform and web-compatible binary file downloading.
 class FileDownloadHelper {
@@ -41,8 +42,20 @@ class FileDownloadHelper {
     BuildContext context,
     String rawUrl, {
     String? fileName,
+    String? s3Key,
+    String? storageProvider,
   }) async {
-    final resolvedUrl = DocumentViewerUtils.resolveUrl(rawUrl);
+    String resolvedUrl = '';
+    try {
+      resolvedUrl = await MediaAccessService().resolveMediaUrl(
+        rawUrl,
+        s3Key: s3Key,
+        storageProvider: storageProvider,
+      );
+    } catch (_) {
+      resolvedUrl = DocumentViewerUtils.resolveUrl(rawUrl);
+    }
+    if (!context.mounted) return;
     if (resolvedUrl.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -127,8 +140,20 @@ class FileDownloadHelper {
     BuildContext context,
     String rawUrl, {
     String? title,
+    String? s3Key,
+    String? storageProvider,
   }) async {
-    final resolvedUrl = DocumentViewerUtils.resolveUrl(rawUrl);
+    String resolvedUrl = '';
+    try {
+      resolvedUrl = await MediaAccessService().resolveMediaUrl(
+        rawUrl,
+        s3Key: s3Key,
+        storageProvider: storageProvider,
+      );
+    } catch (_) {
+      resolvedUrl = DocumentViewerUtils.resolveUrl(rawUrl);
+    }
+    if (!context.mounted) return;
     if (resolvedUrl.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
