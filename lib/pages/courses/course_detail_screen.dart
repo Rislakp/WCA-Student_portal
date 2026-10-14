@@ -2572,7 +2572,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
-  // Action Tiles: Video (Play), PDF & Attachments (Preview + Download), Meeting
+  // Action Tiles: Video (Play), PDF & Attachments (Preview), Meeting
   // ─────────────────────────────────────────────────────────────────────────────
   Widget _buildSectionHeader({
     required IconData icon,

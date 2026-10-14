@@ -273,13 +273,79 @@ void main() {
       expect(find.text('Worksheet.pdf'), findsOneWidget);
       expect(find.widgetWithText(OutlinedButton, 'View'), findsNWidgets(2));
       expect(find.byIcon(Icons.download_rounded), findsNothing);
-      expect(find.byTooltip(RegExp('Download')), findsNothing);
       final viewButtons = tester
           .widgetList<OutlinedButton>(
             find.widgetWithText(OutlinedButton, 'View'),
           )
           .toList();
       expect(viewButtons.every((button) => button.onPressed != null), isTrue);
+    });
+
+    testWidgets(
+        'document sections preserve Play button for video while omitting Download buttons',
+        (tester) async {
+      final course = CourseModel.fromJson({
+        'id': 'c-video-and-docs',
+        'courseId': 'c-video-and-docs',
+        'title': 'Video and Documents Course',
+        'modules': [
+          {
+            'id': 'm1',
+            'title': 'Module 1',
+            'lessons': [
+              {
+                '_id': 'l-mixed',
+                'id': 'l-mixed',
+                'lessonTitle': 'Comprehensive Lecture',
+                'lessonType': 'Video',
+                'videoParts': [
+                  {
+                    'title': 'Lecture Video Part 1',
+                    'url': 'https://example.com/video1.mp4',
+                    'duration': '15:00',
+                  }
+                ],
+                'pdfNotes': [
+                  {
+                    'title': 'Lecture Notes.pdf',
+                    'url': 'https://example.com/notes.pdf',
+                  }
+                ],
+                'attachments': [
+                  {
+                    'title': 'Practice Sheet.pdf',
+                    'url': 'https://example.com/sheet.pdf',
+                    'type': 'PDF',
+                  }
+                ],
+              }
+            ],
+          }
+        ],
+      });
+
+      await tester.binding.setSurfaceSize(const Size(1280, 1000));
+      await tester.pumpWidget(buildTestWidget(course: course));
+      await tester.pumpAndSettle();
+
+      // Video play button must exist and be visible
+      expect(find.text('RECORDED VIDEO PARTS'), findsOneWidget);
+      expect(find.text('Lecture Video Part 1'), findsOneWidget);
+      expect(find.widgetWithText(ElevatedButton, 'Play'), findsOneWidget);
+
+      // Document view buttons must exist and be visible
+      expect(find.text('PDF NOTES & STUDY DOCUMENTS'), findsOneWidget);
+      expect(find.text('ATTACHMENTS & TASK WORKSHEETS'), findsOneWidget);
+      expect(find.text('Lecture Notes.pdf'), findsOneWidget);
+      expect(find.text('Practice Sheet.pdf'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'View'), findsNWidgets(2));
+
+      // No download buttons should be rendered
+      expect(find.byIcon(Icons.download_rounded), findsNothing);
+      expect(find.byIcon(Icons.file_download), findsNothing);
+      expect(find.byIcon(Icons.download), findsNothing);
+      expect(find.byTooltip(RegExp('Download', caseSensitive: false)),
+          findsNothing);
     });
 
     testWidgets(

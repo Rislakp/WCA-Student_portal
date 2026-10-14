@@ -106,6 +106,74 @@ void main() {
       expect(sentRequest.url.queryParameters['s3Key'], expectedKey);
     });
 
+    test('resolves legacy /uploads/ URL through backend when verified S3 object is returned', () async {
+      const legacyUrl = 'https://homeopathybackend-1.onrender.com/uploads/Pharmacy OCT 6.pdf';
+      late http.Request sentRequest;
+
+      final service = MediaAccessService(
+        authService: _FakeAuthService(),
+        client: MockClient((request) async {
+          sentRequest = request;
+          return http.Response(
+            '{"success":true,"url":"$freshSignedUrl","s3Key":"pdfs/verified-pharmacy.pdf"}',
+            200,
+          );
+        }),
+      );
+
+      final result = await service.resolveMediaUrl(legacyUrl);
+      expect(result, freshSignedUrl);
+      expect(sentRequest.url.queryParameters['s3Key'], legacyUrl);
+    });
+
+    test('throws clear exception for unverified legacy /uploads/ URL when backend returns 404', () async {
+      const unverifiedUrl = 'https://homeopathybackend-1.onrender.com/uploads/unverified.pdf';
+
+      final service = MediaAccessService(
+        authService: _FakeAuthService(),
+        client: MockClient((request) async {
+          return http.Response(
+            '{"success":false,"message":"This legacy document is no longer available on the server and has no verified S3 backup."}',
+            404,
+          );
+        }),
+      );
+
+      expect(
+        () => service.resolveMediaUrl(unverifiedUrl),
+        throwsA(
+          predicate(
+            (e) => e.toString().contains('no longer available on the server'),
+          ),
+        ),
+      );
+    });
+
+    test('throws clear exception for unauthorized student attempting to access media', () async {
+      final service = MediaAccessService(
+        authService: _FakeAuthService(),
+        client: MockClient((request) async {
+          return http.Response(
+            '{"success":false,"message":"You do not have access to this course."}',
+            403,
+          );
+        }),
+      );
+
+      expect(
+        () => service.resolveMediaUrl(
+          '',
+          s3Key: 'pdfs/private.pdf',
+          storageProvider: 's3',
+        ),
+        throwsA(
+          predicate(
+            (e) => e.toString().contains('You do not have access to this course media'),
+          ),
+        ),
+      );
+    });
+
     test('falls back safely for non-S3 external URLs without breaking', () async {
       final service = MediaAccessService(
         authService: _FakeAuthService(),

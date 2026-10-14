@@ -36,7 +36,33 @@ class MediaAccessService {
       storageProvider: storageProvider,
       s3Key: s3Key,
     );
-    if (key == null) return DocumentViewerUtils.resolveUrl(reference);
+    if (key == null) {
+      if (reference.toLowerCase().endsWith('.pdf') && reference.contains('/uploads/')) {
+        final token = await _authService.getToken();
+        final response = await _client.get(
+          Uri.parse(ApiConstants.mediaAccessUrl)
+              .replace(queryParameters: {'s3Key': reference}),
+          headers: {
+            if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+          },
+        );
+        if (response.statusCode == 200) {
+          final decoded = jsonDecode(response.body);
+          if (decoded is Map<String, dynamic> &&
+              decoded['success'] == true &&
+              decoded['url'] != null) {
+            final resolvedUrl = decoded['url'].toString().trim();
+            if (!resolvedUrl.contains('/uploads/')) {
+              return resolvedUrl;
+            }
+          }
+        } else if (response.statusCode == 403) {
+          throw Exception('You do not have access to this course media.');
+        }
+        throw Exception('This legacy document is no longer available on the server.');
+      }
+      return DocumentViewerUtils.resolveUrl(reference);
+    }
 
     final token = await _authService.getToken();
     final response = await _client.get(
@@ -61,7 +87,7 @@ class MediaAccessService {
 
     final decoded = jsonDecode(response.body);
     if (decoded is! Map<String, dynamic> || decoded['success'] != true) {
-      throw Exception('The server could not authorize this video.');
+      throw Exception('The server could not authorize this media.');
     }
     final signedUrl = (decoded['url'] ?? '').toString().trim();
     final signedUri = Uri.tryParse(signedUrl);

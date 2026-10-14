@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:universal_html/html.dart' as html;
 import 'package:url_launcher/url_launcher.dart';
 import 'package:http/http.dart' as http;
-import '../../utils/document_viewer_utils.dart';
 import '../../pages/courses/widgets/pdf_viewer_modal.dart';
 import '../../services/media_access_service.dart';
 
@@ -52,8 +51,15 @@ class FileDownloadHelper {
         s3Key: s3Key,
         storageProvider: storageProvider,
       );
-    } catch (_) {
-      resolvedUrl = DocumentViewerUtils.resolveUrl(rawUrl);
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Unable to download: ${e.toString().replaceFirst("Exception: ", "")}'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
     }
     if (!context.mounted) return;
     if (resolvedUrl.isEmpty) {
@@ -150,8 +156,15 @@ class FileDownloadHelper {
         s3Key: s3Key,
         storageProvider: storageProvider,
       );
-    } catch (_) {
-      resolvedUrl = DocumentViewerUtils.resolveUrl(rawUrl);
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Unable to preview: ${e.toString().replaceFirst("Exception: ", "")}'),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
     }
     if (!context.mounted) return;
     if (resolvedUrl.isEmpty) {
