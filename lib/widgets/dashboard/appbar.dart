@@ -285,6 +285,164 @@ class _CustomAppBarState extends State<CustomAppBar> {
     );
   }
 
+  /// Extracts all unique assigned/enrolled course titles for the student
+  List<String> _getEnrolledCourseTitles(
+    CourseProvider courseProvider,
+    UserModel user,
+  ) {
+    final List<String> titles = [];
+    final Set<String> seen = {};
+
+    void addTitle(String? title) {
+      if (title == null) return;
+      final trimmed = title.trim();
+      if (trimmed.isNotEmpty && seen.add(trimmed.toLowerCase())) {
+        titles.add(trimmed);
+      }
+    }
+
+    // 1. Primary source: enrolled CourseModel objects from CourseProvider
+    for (final course in courseProvider.enrolledCourseObjects) {
+      addTitle(course.title);
+    }
+
+    // 2. If enrolledCourseObjects has fewer items than student's enrolledCourseIds, match against allCourses
+    if (titles.length < user.enrolledCourseIds.length &&
+        courseProvider.allCourses.isNotEmpty) {
+      final userIds =
+          user.enrolledCourseIds.map((id) => id.trim().toLowerCase()).toSet();
+      for (final course in courseProvider.allCourses) {
+        if (userIds.contains(course.canonicalCourseId.trim().toLowerCase()) ||
+            userIds.contains(course.id.trim().toLowerCase())) {
+          addTitle(course.title);
+        }
+      }
+    }
+
+    // 3. Fallback: selectedCourse title
+    if (titles.isEmpty) {
+      addTitle(courseProvider.selectedCourse?.title);
+    }
+
+    // 4. Fallback: subscriptions in UserModel
+    if (titles.isEmpty) {
+      for (final sub in user.subscriptions) {
+        if (sub is Map) {
+          for (final key in [
+            'title',
+            'courseTitle',
+            'course_title',
+            'name',
+            'courseName',
+            'course_name',
+            'packageName',
+            'planName',
+          ]) {
+            final val = sub[key]?.toString();
+            if (val != null && val.isNotEmpty && val != '[object Object]') {
+              addTitle(val);
+            }
+          }
+        } else if (sub is String) {
+          addTitle(sub);
+        }
+      }
+    }
+
+    // 5. Fallback: user.course and user.enrolledCourse
+    if (titles.isEmpty) {
+      addTitle(user.course);
+      addTitle(user.enrolledCourse);
+    }
+
+    return titles;
+  }
+
+  /// Builds profile dropdown items: student name, all enrolled courses (read-only), and Logout
+  List<PopupMenuEntry<String>> _buildProfileDropdownItems(
+    BuildContext context,
+    CourseProvider courseProvider,
+    UserModel user,
+  ) {
+    final items = <PopupMenuEntry<String>>[];
+    final enrolledTitles = _getEnrolledCourseTitles(courseProvider, user);
+    final bool isLoading = courseProvider.isLoading && enrolledTitles.isEmpty;
+
+    // ── Header: student name + all enrolled courses (read-only) ───
+    items.add(PopupMenuItem(
+      enabled: false,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            user.name,
+            style: GoogleFonts.inter(
+              fontWeight: FontWeight.bold,
+              color: AppColors.textPrimary,
+              fontSize: 18,
+            ),
+          ),
+          const SizedBox(height: 4),
+          if (isLoading)
+            Text(
+              'Loading courses...',
+              style: GoogleFonts.inter(
+                color: AppColors.textSecondary,
+                fontSize: 14,
+                fontStyle: FontStyle.italic,
+              ),
+            )
+          else if (enrolledTitles.isEmpty)
+            Text(
+              'No program selected',
+              style: GoogleFonts.inter(
+                color: AppColors.textSecondary,
+                fontSize: 14,
+              ),
+            )
+          else
+            for (final title in enrolledTitles)
+              Padding(
+                padding: const EdgeInsets.only(top: 3, bottom: 1),
+                child: Text(
+                  title,
+                  style: GoogleFonts.inter(
+                    color: AppColors.textSecondary,
+                    fontSize: 14,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+        ],
+      ),
+    ));
+
+    // ── Logout ────────────────────────────────────────────────────
+    items.add(const PopupMenuDivider());
+    items.add(PopupMenuItem<String>(
+      value: 'logout',
+      child: Row(
+        children: [
+          const Icon(Icons.logout_rounded, size: 18, color: Colors.red),
+          const SizedBox(width: 10),
+          Text(
+            'Logout',
+            style: GoogleFonts.inter(
+              color: Colors.red,
+              fontWeight: FontWeight.w600,
+              fontSize: 17,
+            ),
+          ),
+        ],
+      ),
+    ));
+
+    return items;
+  }
+
   // Widget: Clean Logged-in User Profile Card (desktop / tablet)
   Widget _buildUserProfileCard(
     BuildContext context,
@@ -293,12 +451,17 @@ class _CustomAppBarState extends State<CustomAppBar> {
   }) {
     return Consumer<CourseProvider>(
       builder: (context, courseProvider, _) {
-        final String programName = courseProvider.selectedCourse?.title ??
-            (user.course?.trim().isNotEmpty == true
-                ? user.course!.trim()
-                : (user.enrolledCourse?.trim().isNotEmpty == true
-                    ? user.enrolledCourse!.trim()
-                    : 'No program selected'));
+        final enrolledTitles = _getEnrolledCourseTitles(courseProvider, user);
+        final String triggerProgramName = enrolledTitles.isNotEmpty
+            ? (enrolledTitles.length > 1
+                ? enrolledTitles.join(', ')
+                : enrolledTitles.first)
+            : (courseProvider.selectedCourse?.title ??
+                (user.course?.trim().isNotEmpty == true
+                    ? user.course!.trim()
+                    : (user.enrolledCourse?.trim().isNotEmpty == true
+                        ? user.enrolledCourse!.trim()
+                        : 'No program selected')));
 
         return PopupMenuButton<String>(
           tooltip: 'Student Account',
@@ -314,60 +477,8 @@ class _CustomAppBarState extends State<CustomAppBar> {
               CustomAppBar.authNotifier.value++;
             }
           },
-          itemBuilder: (context) {
-            final items = <PopupMenuEntry<String>>[];
-
-            // ── Header: student name + current program ────────────────────
-            items.add(PopupMenuItem(
-              enabled: false,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    user.name,
-                    style: GoogleFonts.inter(
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimary,
-                      fontSize: 18,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    programName,
-                    style: GoogleFonts.inter(
-                      color: AppColors.textSecondary,
-                      fontSize: 14,
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ));
-
-            // ── Logout ────────────────────────────────────────────────────
-            items.add(const PopupMenuDivider());
-            items.add(PopupMenuItem<String>(
-              value: 'logout',
-              child: Row(
-                children: [
-                  const Icon(Icons.logout_rounded, size: 18, color: Colors.red),
-                  const SizedBox(width: 10),
-                  Text(
-                    'Logout',
-                    style: GoogleFonts.inter(
-                      color: Colors.red,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 17,
-                    ),
-                  ),
-                ],
-              ),
-            ));
-
-            return items;
-          },
+          itemBuilder: (context) =>
+              _buildProfileDropdownItems(context, courseProvider, user),
           child: MouseRegion(
             cursor: SystemMouseCursors.click,
             child: Container(
@@ -432,7 +543,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
                           overflow: TextOverflow.ellipsis,
                         ),
                         Text(
-                          programName,
+                          triggerProgramName,
                           style: GoogleFonts.inter(
                             fontWeight: FontWeight.w500,
                             fontSize: 12,
@@ -463,13 +574,6 @@ class _CustomAppBarState extends State<CustomAppBar> {
   Widget _buildUserAvatarOnly(BuildContext context, UserModel user) {
     return Consumer<CourseProvider>(
       builder: (context, courseProvider, _) {
-        final String programName = courseProvider.selectedCourse?.title ??
-            (user.course?.trim().isNotEmpty == true
-                ? user.course!.trim()
-                : (user.enrolledCourse?.trim().isNotEmpty == true
-                    ? user.enrolledCourse!.trim()
-                    : 'No program selected'));
-
         return PopupMenuButton<String>(
           tooltip: 'Student Account',
           offset: const Offset(0, 44),
@@ -484,58 +588,8 @@ class _CustomAppBarState extends State<CustomAppBar> {
               CustomAppBar.authNotifier.value++;
             }
           },
-          itemBuilder: (context) {
-            final items = <PopupMenuEntry<String>>[];
-
-            items.add(PopupMenuItem(
-              enabled: false,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    user.name,
-                    style: GoogleFonts.inter(
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.textPrimary,
-                      fontSize: 18,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    programName,
-                    style: GoogleFonts.inter(
-                      color: AppColors.textSecondary,
-                      fontSize: 14,
-                    ),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ));
-
-            items.add(const PopupMenuDivider());
-            items.add(PopupMenuItem<String>(
-              value: 'logout',
-              child: Row(
-                children: [
-                  const Icon(Icons.logout_rounded, size: 18, color: Colors.red),
-                  const SizedBox(width: 10),
-                  Text(
-                    'Logout',
-                    style: GoogleFonts.inter(
-                      color: Colors.red,
-                      fontWeight: FontWeight.w600,
-                      fontSize: 17,
-                    ),
-                  ),
-                ],
-              ),
-            ));
-
-            return items;
-          },
+          itemBuilder: (context) =>
+              _buildProfileDropdownItems(context, courseProvider, user),
           child: MouseRegion(
             cursor: SystemMouseCursors.click,
             child: Container(
