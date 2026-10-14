@@ -228,6 +228,61 @@ void main() {
     });
 
     testWidgets(
+        'document sections retain functional View buttons without Download controls',
+        (tester) async {
+      final course = CourseModel.fromJson({
+        'id': 'c-document-actions',
+        'courseId': 'c-document-actions',
+        'title': 'Document Actions',
+        'modules': [
+          {
+            'id': 'm1',
+            'title': 'Module 1',
+            'lessons': [
+              {
+                '_id': 'l-documents',
+                'id': 'l-documents',
+                'lessonTitle': 'Study Materials',
+                'lessonType': 'Document',
+                'pdfNotes': [
+                  {
+                    'title': 'Study Notes.pdf',
+                    'url': 'https://example.com/study-notes.pdf',
+                  }
+                ],
+                'attachments': [
+                  {
+                    'title': 'Worksheet.pdf',
+                    'url': 'https://example.com/worksheet.pdf',
+                    'type': 'PDF',
+                  }
+                ],
+              }
+            ],
+          }
+        ],
+      });
+
+      await tester.binding.setSurfaceSize(const Size(1280, 1000));
+      await tester.pumpWidget(buildTestWidget(course: course));
+      await tester.pumpAndSettle();
+
+      expect(find.text('PDF NOTES & STUDY DOCUMENTS'), findsOneWidget);
+      expect(find.text('ATTACHMENTS & TASK WORKSHEETS'), findsOneWidget);
+      expect(find.text('Study Notes.pdf'), findsOneWidget);
+      expect(find.text('Worksheet.pdf'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'View'), findsNWidgets(2));
+      expect(find.byIcon(Icons.download_rounded), findsNothing);
+      expect(find.byTooltip(RegExp('Download')), findsNothing);
+      final viewButtons = tester
+          .widgetList<OutlinedButton>(
+            find.widgetWithText(OutlinedButton, 'View'),
+          )
+          .toList();
+      expect(viewButtons.every((button) => button.onPressed != null), isTrue);
+    });
+
+    testWidgets(
         '4. A legacy or fallback field containing only a meeting URL -> do not render a PDF',
         (tester) async {
       final course = CourseModel.fromJson({
