@@ -205,12 +205,25 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             lMap['notes'] ??
             lMap['studyNotes'];
         if (pdfs is List) {
-          pCount = pdfs.length;
-        } else if ((lMap['pdfUrl'] ?? lMap['documentUrl'] ?? '')
-            .toString()
-            .trim()
-            .isNotEmpty) {
-          pCount = 1;
+          pCount = pdfs.where((doc) {
+            final u = (doc is Map ? (doc['url'] ?? doc['path'] ?? '') : doc)
+                .toString()
+                .trim();
+            final k =
+                (doc is Map ? (doc['s3Key'] ?? '') : '').toString().trim();
+            if (u.isEmpty && k.isEmpty) return false;
+            if (_isValidMeetingUrl(u)) return false;
+            return true;
+          }).length;
+        } else {
+          final directPdf =
+              (lMap['pdfUrl'] ?? lMap['documentUrl'] ?? '').toString().trim();
+          if (directPdf.isNotEmpty &&
+              !_isValidMeetingUrl(directPdf) &&
+              _isDocumentResource(directPdf,
+                  s3Key: (lMap['s3Key'] ?? '').toString())) {
+            pCount = 1;
+          }
         }
         totalPdfs += pCount;
 
@@ -226,7 +239,18 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             lMap['materials'] ??
             lMap['files'] ??
             lMap['resources'];
-        if (atts is List) atCount = atts.length;
+        if (atts is List) {
+          atCount = atts.where((att) {
+            final u = (att is Map ? (att['url'] ?? att['path'] ?? '') : att)
+                .toString()
+                .trim();
+            final k =
+                (att is Map ? (att['s3Key'] ?? '') : '').toString().trim();
+            if (u.isEmpty && k.isEmpty) return false;
+            if (_isValidMeetingUrl(u)) return false;
+            return true;
+          }).length;
+        }
         totalAttachments += atCount;
 
         final lessonTotal = vCount + pCount + asCount + atCount;
@@ -1458,6 +1482,17 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       return 0;
     }
 
+    final rawMeetingUrl = (lesson['meetingUrl'] ??
+            lesson['liveLink'] ??
+            lesson['meetingLink'] ??
+            lesson['zoomLink'] ??
+            lesson['googleMeetLink'] ??
+            lesson['liveUrl'] ??
+            '')
+        .toString()
+        .trim();
+    final meetingUrl = _isValidMeetingUrl(rawMeetingUrl) ? rawMeetingUrl : '';
+
     final materialKeys = <String>{};
 
     bool isVideo(String type, String url) {
@@ -1471,6 +1506,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     void addMaterial(dynamic item) {
       if (item == null) return;
       final itemMap = item is Map ? item : null;
+      final s3Key =
+          itemMap == null ? '' : (itemMap['s3Key'] ?? '').toString().trim();
       final url = itemMap == null
           ? item.toString().trim()
           : (itemMap['url'] ??
@@ -1480,8 +1517,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   itemMap['pdfUrl'] ??
                   itemMap['mediaUrl'] ??
                   itemMap['path'] ??
-                  itemMap['s3Key'] ??
-                  '')
+                  s3Key)
               .toString()
               .trim();
       final type = itemMap == null
@@ -1495,7 +1531,13 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   '')
               .toString()
               .toLowerCase();
-      if (url.isEmpty || isVideo(type, url)) return;
+      if (url.isEmpty && s3Key.isEmpty) return;
+      if (isVideo(type, url)) return;
+      if (_isValidMeetingUrl(url) ||
+          (meetingUrl.isNotEmpty && url == meetingUrl) ||
+          (rawMeetingUrl.isNotEmpty && url == rawMeetingUrl)) {
+        return;
+      }
 
       materialKeys.add(_studyMaterialKey(itemMap, url));
     }
@@ -1533,7 +1575,15 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       addList(key);
     }
 
-    addMaterial(lesson['pdfUrl'] ?? lesson['documentUrl']);
+    final directPdf =
+        (lesson['pdfUrl'] ?? lesson['documentUrl'] ?? '').toString().trim();
+    if (directPdf.isNotEmpty &&
+        !_isValidMeetingUrl(directPdf) &&
+        (meetingUrl.isEmpty || directPdf != meetingUrl) &&
+        _isDocumentResource(directPdf,
+            s3Key: (lesson['s3Key'] ?? '').toString())) {
+      addMaterial(directPdf);
+    }
 
     final rawType =
         (lesson['lessonType'] ?? lesson['type'] ?? '').toString().toLowerCase();
@@ -1541,21 +1591,22 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         rawType.contains('lecture') ||
         rawType.contains('stream') ||
         rawType.contains('live');
-    final hasMeeting = (lesson['meetingUrl'] ??
-            lesson['liveLink'] ??
-            lesson['meetingLink'] ??
-            lesson['zoomLink'] ??
-            lesson['googleMeetLink'] ??
-            lesson['liveUrl'] ??
-            '')
-        .toString()
-        .trim()
-        .isNotEmpty;
+    final hasMeeting = meetingUrl.isNotEmpty || rawMeetingUrl.isNotEmpty;
     if (materialKeys.isEmpty && !isVideoOrLive && !hasMeeting) {
-      addMaterial(lesson['mediaUrlOrPath'] ??
-          lesson['mediaUrl'] ??
-          lesson['fileUrl'] ??
-          lesson['fileOrLink']);
+      final fallbackDoc = (lesson['mediaUrlOrPath'] ??
+              lesson['mediaUrl'] ??
+              lesson['fileUrl'] ??
+              lesson['fileOrLink'] ??
+              '')
+          .toString()
+          .trim();
+      if (fallbackDoc.isNotEmpty &&
+          !_isValidMeetingUrl(fallbackDoc) &&
+          fallbackDoc != meetingUrl &&
+          _isDocumentResource(fallbackDoc,
+              s3Key: (lesson['s3Key'] ?? '').toString())) {
+        addMaterial(fallbackDoc);
+      }
     }
 
     return materialKeys.length;
@@ -1736,22 +1787,24 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   /// return false even if stored in a "meetingUrl" field.
   bool _isValidMeetingUrl(String url) {
     if (url.isEmpty) return false;
-    final lower = url.toLowerCase();
+    final lower = url.toLowerCase().trim();
     // Must be an http(s) URL pointing to a known conferencing platform.
     if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
       return false;
     }
     const meetingDomains = [
       'meet.google.com',
+      'tel.meet',
+      'meet.google',
       'zoom.us',
       'teams.microsoft.com',
+      'teams.live.com',
       'meet.jit.si',
       'whereby.com',
       'webex.com',
       'gotomeeting.com',
       'bluejeans.com',
       'skype.com',
-      'meet.google', // catches meet.google.com subpaths
     ];
     return meetingDomains.any((d) => lower.contains(d));
   }
@@ -1764,8 +1817,72 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     if (videoExtensions.any((ext) => lower.endsWith(ext))) return true;
     // Cloudinary video URLs (contain /video/upload/)
     if (lower.contains('/video/upload/')) return true;
-    // AWS/S3 video keys stored without extension \u2013 treat as video if the lesson
+    // AWS/S3 video keys stored without extension – treat as video if the lesson
     // type already determined it is a video; caller guards this independently.
+    return false;
+  }
+
+  /// Returns true ONLY when [url] or [s3Key] points to a genuine document/PDF resource.
+  /// A meeting URL, video URL, or arbitrary text is never considered a document resource.
+  bool _isDocumentResource(
+    String url, {
+    String? s3Key,
+    String? mimeType,
+    String? resourceType,
+  }) {
+    final cleanUrl = url.trim();
+    final cleanKey = (s3Key ?? '').trim();
+    if (cleanUrl.isEmpty && cleanKey.isEmpty) return false;
+    if (_isValidMeetingUrl(cleanUrl)) return false;
+    if (_isVideoUrl(cleanUrl)) return false;
+
+    final lowerUrl = cleanUrl.toLowerCase().split('?').first;
+    final lowerKey = cleanKey.toLowerCase();
+    final lowerMime = (mimeType ?? '').toLowerCase().trim();
+    final lowerType = (resourceType ?? '').toLowerCase().trim();
+
+    if (lowerMime.contains('pdf') ||
+        lowerMime.contains('document') ||
+        lowerMime.contains('msword') ||
+        lowerMime.contains('officedocument') ||
+        lowerType.contains('pdf') ||
+        lowerType.contains('document')) {
+      return true;
+    }
+
+    const docExtensions = [
+      '.pdf',
+      '.doc',
+      '.docx',
+      '.xls',
+      '.xlsx',
+      '.ppt',
+      '.pptx',
+      '.txt',
+      '.rtf',
+      '.csv',
+      '.odt',
+    ];
+    if (docExtensions
+        .any((ext) => lowerUrl.endsWith(ext) || lowerKey.endsWith(ext))) {
+      return true;
+    }
+
+    if (lowerKey.startsWith('pdfs/') ||
+        lowerKey.startsWith('documents/') ||
+        lowerKey.startsWith('docs/') ||
+        lowerUrl.contains('/pdfs/') ||
+        lowerUrl.contains('/documents/') ||
+        lowerUrl.contains('/docs/')) {
+      return true;
+    }
+
+    if (cleanUrl
+        .toLowerCase()
+        .contains('response-content-type=application%2fpdf')) {
+      return true;
+    }
+
     return false;
   }
 
@@ -1907,6 +2024,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         for (var doc in key) {
           if (doc is Map) {
             final normalized = Map<String, dynamic>.from(doc);
+            final s3Key = (doc['s3Key'] ?? '').toString().trim();
             final docUrl = (doc['url'] ??
                     doc['secure_url'] ??
                     doc['secureUrl'] ??
@@ -1914,10 +2032,14 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     doc['pdfUrl'] ??
                     doc['mediaUrl'] ??
                     doc['path'] ??
-                    doc['s3Key'] ??
-                    '')
+                    s3Key)
                 .toString()
                 .trim();
+            if (docUrl.isEmpty && s3Key.isEmpty) continue;
+            if (_isValidMeetingUrl(docUrl) ||
+                (meetingUrl.isNotEmpty && docUrl == meetingUrl)) {
+              continue;
+            }
             final docType = (doc['mediaType'] ??
                     doc['type'] ??
                     doc['fileType'] ??
@@ -1950,7 +2072,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   'storageProvider': doc['storageProvider'],
                 });
               }
-            } else if (docUrl.isNotEmpty &&
+            } else if ((docUrl.isNotEmpty || s3Key.isNotEmpty) &&
                 !_containsStudyMaterial(pdfNotes, doc, docUrl)) {
               normalized['url'] = docUrl;
               normalized['title'] = docTitle;
@@ -1959,6 +2081,10 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             }
           } else if (doc is String && doc.trim().isNotEmpty) {
             final s = doc.trim();
+            if (_isValidMeetingUrl(s) ||
+                (meetingUrl.isNotEmpty && s == meetingUrl)) {
+              continue;
+            }
             if (s.toLowerCase().endsWith('.mp4') ||
                 s.toLowerCase().endsWith('.webm') ||
                 s.toLowerCase().endsWith('.mov')) {
@@ -1987,12 +2113,24 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     final directPdfUrl =
         (lesson['pdfUrl'] ?? lesson['documentUrl'] ?? '').toString().trim();
     if (directPdfUrl.isNotEmpty &&
+        !_isValidMeetingUrl(directPdfUrl) &&
+        (meetingUrl.isEmpty || directPdfUrl != meetingUrl) &&
+        !_isVideoUrl(directPdfUrl) &&
+        _isDocumentResource(directPdfUrl,
+            s3Key: (lesson['s3Key'] ?? '').toString()) &&
         !_containsStudyMaterial(pdfNotes, null, directPdfUrl)) {
+      final fallbackTitle = directPdfUrl.contains('/')
+          ? directPdfUrl.split('/').last.split('?').first
+          : '${lessonTitle}_Notes.pdf';
       pdfNotes.add({
-        'title': '${lessonTitle}_Notes.pdf',
+        'title': fallbackTitle.isNotEmpty
+            ? fallbackTitle
+            : '${lessonTitle}_Notes.pdf',
         'subtitle':
             durationOrPages.isNotEmpty ? durationOrPages : 'PDF Document',
         'url': directPdfUrl,
+        's3Key': (lesson['s3Key'] ?? '').toString(),
+        'storageProvider': lesson['storageProvider'],
       });
     }
 
@@ -2026,6 +2164,12 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     '')
                 .toString()
                 .trim();
+            final s3Key = (att['s3Key'] ?? '').toString().trim();
+            if (attUrl.isEmpty && s3Key.isEmpty) continue;
+            if (_isValidMeetingUrl(attUrl) ||
+                (meetingUrl.isNotEmpty && attUrl == meetingUrl)) {
+              continue;
+            }
             final attType = (att['mediaType'] ??
                     att['type'] ??
                     att['fileType'] ??
@@ -2042,8 +2186,6 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     att['pages'] ??
                     'Resource Material')
                 .toString();
-
-            if (attUrl.isEmpty) continue;
 
             // Route videos to videoParts
             if (attType.contains('video') ||
@@ -2083,6 +2225,10 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             }
           } else if (att is String && att.trim().isNotEmpty) {
             final s = att.trim();
+            if (_isValidMeetingUrl(s) ||
+                (meetingUrl.isNotEmpty && s == meetingUrl)) {
+              continue;
+            }
             if (s.toLowerCase().endsWith('.mp4') ||
                 s.toLowerCase().endsWith('.webm') ||
                 s.toLowerCase().endsWith('.mov')) {
@@ -2125,6 +2271,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       final trimmed = fallbackUrl.trim();
       if (trimmed.isNotEmpty &&
           !_isValidMeetingUrl(trimmed) &&
+          trimmed != meetingUrl &&
           _isVideoUrl(trimmed)) {
         videoParts.add({
           'title': lessonTitle,
@@ -2146,7 +2293,12 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       final fallbackUrl =
           mediaUrlOrPath.isNotEmpty ? mediaUrlOrPath : fileOrLink;
       final trimmed = fallbackUrl.trim();
-      if (trimmed.isNotEmpty && !_isValidMeetingUrl(trimmed)) {
+      if (trimmed.isNotEmpty &&
+          !_isValidMeetingUrl(trimmed) &&
+          trimmed != meetingUrl &&
+          !_isVideoUrl(trimmed) &&
+          _isDocumentResource(trimmed,
+              s3Key: (lesson['s3Key'] ?? '').toString())) {
         final fileName = fileOrLink.isNotEmpty
             ? fileOrLink
             : (mediaUrlOrPath.isNotEmpty
@@ -2159,6 +2311,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
           'subtitle':
               durationOrPages.isNotEmpty ? durationOrPages : 'PDF Document',
           'url': trimmed,
+          's3Key': (lesson['s3Key'] ?? '').toString(),
+          'storageProvider': lesson['storageProvider'],
         });
       }
     }
@@ -2385,19 +2539,33 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             else if (!isTimeLesson &&
                 !isVideoType &&
                 !isLiveType &&
-                (mediaUrlOrPath.isNotEmpty || fileOrLink.isNotEmpty))
-              _buildPdfActionTile(
-                context: context,
-                title: lessonTitle,
-                subtitle: durationOrPages.isNotEmpty
-                    ? durationOrPages
-                    : 'PDF Document',
-                pdfUrl: mediaUrlOrPath.isNotEmpty ? mediaUrlOrPath : fileOrLink,
-                isEnrolled: isEnrolled,
-                moduleId: moduleId,
-                lessonId: lessonId,
-                itemId: lessonId,
-              ),
+                meetingUrl.isEmpty &&
+                (mediaUrlOrPath.isNotEmpty || fileOrLink.isNotEmpty)) ...[
+              if (!_isValidMeetingUrl(mediaUrlOrPath.isNotEmpty
+                      ? mediaUrlOrPath
+                      : fileOrLink) &&
+                  (mediaUrlOrPath.isNotEmpty ? mediaUrlOrPath : fileOrLink) !=
+                      meetingUrl &&
+                  !_isVideoUrl(mediaUrlOrPath.isNotEmpty
+                      ? mediaUrlOrPath
+                      : fileOrLink) &&
+                  _isDocumentResource(
+                      mediaUrlOrPath.isNotEmpty ? mediaUrlOrPath : fileOrLink,
+                      s3Key: (lesson['s3Key'] ?? '').toString()))
+                _buildPdfActionTile(
+                  context: context,
+                  title: lessonTitle,
+                  subtitle: durationOrPages.isNotEmpty
+                      ? durationOrPages
+                      : 'PDF Document',
+                  pdfUrl:
+                      mediaUrlOrPath.isNotEmpty ? mediaUrlOrPath : fileOrLink,
+                  isEnrolled: isEnrolled,
+                  moduleId: moduleId,
+                  lessonId: lessonId,
+                  itemId: lessonId,
+                ),
+            ],
           ],
         ],
       ),

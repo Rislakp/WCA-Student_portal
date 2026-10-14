@@ -87,24 +87,76 @@ class CourseService {
     };
   }
 
+  static bool _isMeetingUrl(String url) {
+    if (url.isEmpty) return false;
+    final lower = url.toLowerCase().trim();
+    if (!lower.startsWith('http://') && !lower.startsWith('https://')) {
+      return false;
+    }
+    const meetingDomains = [
+      'meet.google.com',
+      'tel.meet',
+      'meet.google',
+      'zoom.us',
+      'teams.microsoft.com',
+      'teams.live.com',
+      'meet.jit.si',
+      'whereby.com',
+      'webex.com',
+      'gotomeeting.com',
+      'bluejeans.com',
+      'skype.com',
+    ];
+    return meetingDomains.any((d) => lower.contains(d));
+  }
+
   static Map<String, dynamic> _normalizeLessonMedia(
     Map<String, dynamic> lesson,
   ) {
     final normalized = Map<String, dynamic>.from(lesson);
     final lessonStorageProvider = normalized['storageProvider'];
 
-    List<Map<String, dynamic>> normalizedList(dynamic source) => _asList(source)
-        .map(_normalizeMediaItem)
-        .map((item) => {
-              ...item,
-              if (item['storageProvider'] == null &&
-                  lessonStorageProvider != null)
-                'storageProvider': lessonStorageProvider,
-            })
-        .where((item) =>
-            (item['url'] ?? '').toString().trim().isNotEmpty ||
-            (item['s3Key'] ?? '').toString().trim().isNotEmpty)
-        .toList();
+    final rawMeetingUrl = (normalized['meetingUrl'] ??
+            normalized['liveLink'] ??
+            normalized['meetingLink'] ??
+            normalized['zoomLink'] ??
+            normalized['googleMeetLink'] ??
+            normalized['liveUrl'] ??
+            '')
+        .toString()
+        .trim();
+    final meetingUrl = _isMeetingUrl(rawMeetingUrl) ? rawMeetingUrl : '';
+    if (meetingUrl.isNotEmpty &&
+        (normalized['meetingUrl'] == null ||
+            normalized['meetingUrl'].toString().trim().isEmpty)) {
+      normalized['meetingUrl'] = meetingUrl;
+    }
+
+    List<Map<String, dynamic>> normalizedList(
+      dynamic source, {
+      bool isVideo = false,
+      bool isDocument = false,
+    }) =>
+        _asList(source)
+            .map(_normalizeMediaItem)
+            .map((item) => {
+                  ...item,
+                  if (item['storageProvider'] == null &&
+                      lessonStorageProvider != null)
+                    'storageProvider': lessonStorageProvider,
+                })
+            .where((item) {
+          final url = (item['url'] ?? '').toString().trim();
+          final s3Key = (item['s3Key'] ?? '').toString().trim();
+          if (url.isEmpty && s3Key.isEmpty) return false;
+          if (isVideo || isDocument) {
+            if (_isMeetingUrl(url) ||
+                (meetingUrl.isNotEmpty && url == meetingUrl)) {
+              return false;
+            }
+          }
+          return true;
+        }).toList();
 
     final videoKeys = [
       'videoParts',
@@ -116,7 +168,7 @@ class CourseService {
     ];
     for (final key in videoKeys) {
       if (normalized[key] is List) {
-        normalized[key] = normalizedList(normalized[key]);
+        normalized[key] = normalizedList(normalized[key], isVideo: true);
       }
     }
     final documentKeys = [
@@ -142,16 +194,23 @@ class CourseService {
     ];
     for (final key in documentKeys) {
       if (normalized[key] is List) {
-        normalized[key] = normalizedList(normalized[key]);
+        normalized[key] = normalizedList(normalized[key], isDocument: true);
       }
     }
 
     final contentItems = normalizedList(normalized['contentItems']);
     if (contentItems.isNotEmpty) {
-      final videos = normalizedList(normalized['videoParts']);
-      final documents = normalizedList(normalized['studyMaterials']);
-      final attachments = normalizedList(normalized['attachments']);
+      final videos = normalizedList(normalized['videoParts'], isVideo: true);
+      final documents =
+          normalizedList(normalized['studyMaterials'], isDocument: true);
+      final attachments =
+          normalizedList(normalized['attachments'], isDocument: true);
       for (final item in contentItems) {
+        final url = (item['url'] ?? '').toString().toLowerCase();
+        if (_isMeetingUrl(url) ||
+            (meetingUrl.isNotEmpty && url == meetingUrl.toLowerCase())) {
+          continue;
+        }
         final type = (item['mediaType'] ??
                 item['resourceType'] ??
                 item['resource_type'] ??
@@ -161,7 +220,6 @@ class CourseService {
                 '')
             .toString()
             .toLowerCase();
-        final url = (item['url'] ?? '').toString().toLowerCase();
         if (type.contains('video') ||
             type.contains('lecture') ||
             url.endsWith('.mp4') ||
@@ -180,6 +238,19 @@ class CourseService {
       if (videos.isNotEmpty) normalized['videoParts'] = videos;
       if (documents.isNotEmpty) normalized['studyMaterials'] = documents;
       if (attachments.isNotEmpty) normalized['attachments'] = attachments;
+    }
+
+    final pdfUrlStr = (normalized['pdfUrl'] ?? '').toString().trim();
+    if (pdfUrlStr.isNotEmpty &&
+        (_isMeetingUrl(pdfUrlStr) ||
+            (meetingUrl.isNotEmpty && pdfUrlStr == meetingUrl))) {
+      normalized.remove('pdfUrl');
+    }
+    final docUrlStr = (normalized['documentUrl'] ?? '').toString().trim();
+    if (docUrlStr.isNotEmpty &&
+        (_isMeetingUrl(docUrlStr) ||
+            (meetingUrl.isNotEmpty && docUrlStr == meetingUrl))) {
+      normalized.remove('documentUrl');
     }
 
     for (final key in ['videoMedia', 'documentMedia']) {
@@ -662,7 +733,9 @@ class CourseService {
     final cleanCourseId = courseId.trim();
     final cleanModuleId = moduleId.trim();
     final cleanLessonId = lessonId.trim();
-    if (cleanCourseId.isEmpty || cleanModuleId.isEmpty || cleanLessonId.isEmpty) {
+    if (cleanCourseId.isEmpty ||
+        cleanModuleId.isEmpty ||
+        cleanLessonId.isEmpty) {
       return false;
     }
 
