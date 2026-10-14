@@ -179,7 +179,61 @@ void main() {
     }
 
     testWidgets(
-        'Requirement 1 & 2: Renders 1.0 hrs for course with 10m + 20m + 30m lessons',
+        'Requirement 3: Renders 30 mins for 30-minute course (not 0.5 hrs)',
+        (tester) async {
+      final course = CourseModel.fromJson({
+        'id': 'c-30min',
+        'courseId': 'c-30min',
+        'title': 'Case Taking Essentials',
+        'instructor': 'Dr. Kent',
+        'price': 0,
+        'students': 20,
+        'totalDurationMinutes': 30,
+      });
+
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      await tester.pumpWidget(buildTestWidget(course: course));
+      await tester.pumpAndSettle();
+
+      // Check duration metric value displays as 30 mins
+      expect(find.text('30 mins'), findsOneWidget);
+      expect(find.text('0.5 hrs'), findsNothing);
+
+      // Check that metric label exists (Course Duration and Study Time alias)
+      expect(find.text('Course Duration'), findsOneWidget);
+      expect(find.text('Study Time'), findsOneWidget);
+    });
+
+    testWidgets('Renders 30 mins when summed from lessons (10m + 20m = 30m)',
+        (tester) async {
+      final course = CourseModel.fromJson({
+        'id': 'c-sum-30min',
+        'courseId': 'c-sum-30min',
+        'title': 'Remedy Basics',
+        'instructor': 'Dr. Kent',
+        'price': 0,
+        'students': 15,
+        'modules': [
+          {
+            'id': 'm1',
+            'title': 'Module 1',
+            'lessons': [
+              {'id': 'l1', 'title': 'Lesson 1', 'durationMinutes': 10},
+              {'id': 'l2', 'title': 'Lesson 2', 'durationMinutes': 20},
+            ],
+          }
+        ],
+      });
+
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      await tester.pumpWidget(buildTestWidget(course: course));
+      await tester.pumpAndSettle();
+
+      expect(find.text('30 mins'), findsOneWidget);
+      expect(find.text('0.5 hrs'), findsNothing);
+    });
+
+    testWidgets('Renders 60 mins for course with 10m + 20m + 30m lessons',
         (tester) async {
       final course = CourseModel.fromJson({
         'id': 'c-prompt-example',
@@ -206,11 +260,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Check duration metric value
-      expect(find.text('1.0 hrs'), findsOneWidget);
-
-      // Check that metric label exists (Course Duration and Study Time alias)
-      expect(find.text('Course Duration'), findsOneWidget);
-      expect(find.text('Study Time'), findsOneWidget);
+      expect(find.text('60 mins'), findsOneWidget);
+      expect(find.text('1.0 hrs'), findsNothing);
 
       // Check other Progress History elements are preserved
       expect(find.text('Progress History'), findsOneWidget);
@@ -219,7 +270,8 @@ void main() {
       expect(find.text('Recent Activity'), findsOneWidget);
     });
 
-    testWidgets('Requirement 3: Renders 1.5 hrs for totalDurationMinutes = 90',
+    testWidgets(
+        'Longer durations: Renders 90 mins for totalDurationMinutes = 90',
         (tester) async {
       final course = CourseModel.fromJson({
         'id': 'c-90min',
@@ -235,11 +287,45 @@ void main() {
       await tester.pumpWidget(buildTestWidget(course: course));
       await tester.pumpAndSettle();
 
-      expect(find.text('1.5 hrs'), findsOneWidget);
+      expect(find.text('90 mins'), findsOneWidget);
+      expect(find.text('1.5 hrs'), findsNothing);
     });
 
-    testWidgets(
-        'Requirement 5: Safely renders 0.0 hrs when duration is missing or zero',
+    testWidgets('Longer durations: Renders 120 mins and 180 mins correctly',
+        (tester) async {
+      final course120 = CourseModel.fromJson({
+        'id': 'c-120min',
+        'courseId': 'c-120min',
+        'title': 'Advanced Repertory',
+        'instructor': 'Dr. Hahnemann',
+        'price': 0,
+        'students': 30,
+        'totalDurationMinutes': 120,
+      });
+
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      await tester.pumpWidget(buildTestWidget(course: course120));
+      await tester.pumpAndSettle();
+
+      expect(find.text('120 mins'), findsOneWidget);
+
+      final course180 = CourseModel.fromJson({
+        'id': 'c-180min',
+        'courseId': 'c-180min',
+        'title': 'Complete Materia Medica',
+        'instructor': 'Dr. Hahnemann',
+        'price': 0,
+        'students': 40,
+        'totalDurationMinutes': 180,
+      });
+
+      await tester.pumpWidget(buildTestWidget(course: course180));
+      await tester.pumpAndSettle();
+
+      expect(find.text('180 mins'), findsOneWidget);
+    });
+
+    testWidgets('Safely renders 0 mins when duration is missing or zero',
         (tester) async {
       final course = CourseModel.fromJson({
         'id': 'c-zero',
@@ -254,12 +340,11 @@ void main() {
       await tester.pumpWidget(buildTestWidget(course: course));
       await tester.pumpAndSettle();
 
-      expect(find.text('0.0 hrs'), findsOneWidget);
+      expect(find.text('0 mins'), findsOneWidget);
       expect(find.text('Course Duration'), findsOneWidget);
     });
 
-    testWidgets('Requirement 4: Updates duration when course widget updates',
-        (tester) async {
+    testWidgets('Updates duration when course widget updates', (tester) async {
       final courseA = CourseModel.fromJson({
         'id': 'c-update-1',
         'courseId': 'c-update-1',
@@ -284,13 +369,13 @@ void main() {
       await tester.pumpWidget(buildTestWidget(course: courseA));
       await tester.pumpAndSettle();
 
-      expect(find.text('1.0 hrs'), findsOneWidget);
+      expect(find.text('60 mins'), findsOneWidget);
 
-      // Update widget with courseB (120 minutes -> 2.0 hrs)
+      // Update widget with courseB (120 minutes -> 120 mins)
       await tester.pumpWidget(buildTestWidget(course: courseB));
       await tester.pumpAndSettle();
 
-      expect(find.text('2.0 hrs'), findsOneWidget);
+      expect(find.text('120 mins'), findsOneWidget);
     });
   });
 }

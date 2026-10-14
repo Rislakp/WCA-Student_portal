@@ -1434,7 +1434,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
 
       if (id.isNotEmpty && mId.isNotEmpty && id == mId) return true;
       if (s3Key.isNotEmpty && mS3Key.isNotEmpty && s3Key == mS3Key) return true;
-      if (normalizedUrl.isNotEmpty && mUrl.isNotEmpty && normalizedUrl == mUrl) {
+      if (normalizedUrl.isNotEmpty &&
+          mUrl.isNotEmpty &&
+          normalizedUrl == mUrl) {
         return true;
       }
     }
@@ -3534,13 +3536,16 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         ? 0.0
         : configuredDurationMinutes;
 
-    final double totalDurationHours =
-        safeDurationMinutes > 0 ? safeDurationMinutes / 60.0 : 0.0;
+    final String formattedCourseDuration = safeDurationMinutes > 0
+        ? (safeDurationMinutes == safeDurationMinutes.roundToDouble()
+            ? '${safeDurationMinutes.toInt()} mins'
+            : '${safeDurationMinutes.toStringAsFixed(1)} mins')
+        : '0 mins';
 
     debugPrint(
       '[PROGRESS CARD] totalItems=$totalItems, '
       'completedItems=$completedItems, progressPercent=$progressPercent%, '
-      'totalDurationHours=${totalDurationHours.toStringAsFixed(2)}, '
+      'totalDuration=$formattedCourseDuration, '
       'studyHours=${effectiveStudyHours.toStringAsFixed(2)}, '
       'status=$effectiveStatus, fromApi=${_apiProgress != null}',
     );
@@ -3653,7 +3658,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   key: const Key('course_duration_metric'),
                   label: 'Course Duration',
                   aliasLabel: 'Study Time',
-                  value: '${totalDurationHours.toStringAsFixed(1)} hrs',
+                  value: formattedCourseDuration,
                   icon: Icons.access_time_rounded,
                   color: AppColors.primaryHover,
                 ),
