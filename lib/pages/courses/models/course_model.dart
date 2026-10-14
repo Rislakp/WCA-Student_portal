@@ -118,6 +118,42 @@ class CourseModel {
     return 0.0;
   }
 
+  /// Formats a duration in minutes into a human-readable string:
+  /// - Under 60 minutes: '0 mins', '1 min', '30 mins', '45 mins'
+  /// - 60 minutes and above: '1 hr', '1 hr 30 mins', '2 hrs', '2 hrs 30 mins', '3 hrs 50 mins'
+  /// Uses singular 'hr' / 'min' for 1 and plural 'hrs' / 'mins' for other values.
+  static String formatDurationMinutes(dynamic val) {
+    if (val == null) return '0 mins';
+    final double mins = val is num
+        ? val.toDouble()
+        : (val is String ? parseDurationToMinutes(val) : 0.0);
+    if (mins.isNaN || mins.isInfinite || mins <= 0) {
+      return '0 mins';
+    }
+
+    final int totalMinutes = mins.round();
+    if (totalMinutes <= 0) return '0 mins';
+
+    if (totalMinutes < 60) {
+      return totalMinutes == 1 ? '1 min' : '$totalMinutes mins';
+    }
+
+    final int hours = totalMinutes ~/ 60;
+    final int remainingMins = totalMinutes % 60;
+
+    final String hoursStr = hours == 1 ? '1 hr' : '$hours hrs';
+    if (remainingMins == 0) {
+      return hoursStr;
+    }
+
+    final String minsStr = remainingMins == 1 ? '1 min' : '$remainingMins mins';
+    return '$hoursStr $minsStr';
+  }
+
+  /// Human-readable configured course duration based on `effectiveDurationMinutes`.
+  String get formattedDuration =>
+      formatDurationMinutes(effectiveDurationMinutes);
+
   /// Calculates total configured duration in minutes, either from `totalDurationMinutes`
   /// or summed across all lessons/modules in the course curriculum.
   double get effectiveDurationMinutes {
@@ -463,3 +499,7 @@ class CourseModel {
     );
   }
 }
+
+/// Convenience helper to format course duration minutes following project conventions.
+String formatCourseDuration(dynamic val) =>
+    CourseModel.formatDurationMinutes(val);

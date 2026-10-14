@@ -133,6 +133,72 @@ void main() {
 
       expect(progress.totalDurationMinutes, 120.0);
     });
+
+    test(
+        'formatDurationMinutes formats 0, 1, 30, 45, 60, 90, 120, 150, 230 minutes correctly',
+        () {
+      // 0 minutes -> 0 mins
+      expect(CourseModel.formatDurationMinutes(0), '0 mins');
+      expect(CourseModel.formatDurationMinutes(0.0), '0 mins');
+      expect(CourseModel.formatDurationMinutes(null), '0 mins');
+      expect(CourseModel.formatDurationMinutes(-10), '0 mins');
+
+      // 1 minute -> 1 min (singular)
+      expect(CourseModel.formatDurationMinutes(1), '1 min');
+      expect(CourseModel.formatDurationMinutes(1.0), '1 min');
+
+      // 30 minutes -> 30 mins
+      expect(CourseModel.formatDurationMinutes(30), '30 mins');
+      expect(CourseModel.formatDurationMinutes(30.0), '30 mins');
+
+      // 45 minutes -> 45 mins
+      expect(CourseModel.formatDurationMinutes(45), '45 mins');
+
+      // 60 minutes -> 1 hr (singular hr)
+      expect(CourseModel.formatDurationMinutes(60), '1 hr');
+
+      // 90 minutes -> 1 hr 30 mins (singular hr, plural mins)
+      expect(CourseModel.formatDurationMinutes(90), '1 hr 30 mins');
+
+      // 120 minutes -> 2 hrs (plural hrs)
+      expect(CourseModel.formatDurationMinutes(120), '2 hrs');
+
+      // 150 minutes -> 2 hrs 30 mins
+      expect(CourseModel.formatDurationMinutes(150), '2 hrs 30 mins');
+
+      // 230 minutes -> 3 hrs 50 mins
+      expect(CourseModel.formatDurationMinutes(230), '3 hrs 50 mins');
+    });
+
+    test('formatDurationMinutes handles singular and plural labels accurately',
+        () {
+      // Singular hr and singular min
+      expect(CourseModel.formatDurationMinutes(61), '1 hr 1 min');
+
+      // Singular hr and plural mins
+      expect(CourseModel.formatDurationMinutes(62), '1 hr 2 mins');
+
+      // Plural hrs and singular min
+      expect(CourseModel.formatDurationMinutes(121), '2 hrs 1 min');
+
+      // Plural hrs and plural mins
+      expect(CourseModel.formatDurationMinutes(122), '2 hrs 2 mins');
+
+      // Top-level helper formatCourseDuration
+      expect(formatCourseDuration(90), '1 hr 30 mins');
+    });
+
+    test('CourseModel.formattedDuration getter uses formatDurationMinutes', () {
+      final course = CourseModel.fromJson({
+        'id': 'c-getter',
+        'title': 'Repertory',
+        'instructor': 'Dr. Kent',
+        'price': 0,
+        'totalDurationMinutes': 150,
+      });
+
+      expect(course.formattedDuration, '2 hrs 30 mins');
+    });
   });
 
   group('Course Detail Screen - Total Duration Display Widget Tests', () {
@@ -179,7 +245,7 @@ void main() {
     }
 
     testWidgets(
-        'Requirement 3: Renders 30 mins for 30-minute course (not 0.5 hrs)',
+        'Requirement: Renders 30 mins for 30-minute course (not 0.5 hrs)',
         (tester) async {
       final course = CourseModel.fromJson({
         'id': 'c-30min',
@@ -202,6 +268,24 @@ void main() {
       // Check that metric label exists (Course Duration and Study Time alias)
       expect(find.text('Course Duration'), findsOneWidget);
       expect(find.text('Study Time'), findsOneWidget);
+    });
+
+    testWidgets('Renders 45 mins for 45-minute course', (tester) async {
+      final course = CourseModel.fromJson({
+        'id': 'c-45min',
+        'courseId': 'c-45min',
+        'title': 'Miasms Overview',
+        'instructor': 'Dr. Kent',
+        'price': 0,
+        'students': 10,
+        'totalDurationMinutes': 45,
+      });
+
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      await tester.pumpWidget(buildTestWidget(course: course));
+      await tester.pumpAndSettle();
+
+      expect(find.text('45 mins'), findsOneWidget);
     });
 
     testWidgets('Renders 30 mins when summed from lessons (10m + 20m = 30m)',
@@ -233,7 +317,7 @@ void main() {
       expect(find.text('0.5 hrs'), findsNothing);
     });
 
-    testWidgets('Renders 60 mins for course with 10m + 20m + 30m lessons',
+    testWidgets('Renders 1 hr for 60-minute course (10m + 20m + 30m lessons)',
         (tester) async {
       final course = CourseModel.fromJson({
         'id': 'c-prompt-example',
@@ -259,8 +343,9 @@ void main() {
       await tester.pumpWidget(buildTestWidget(course: course));
       await tester.pumpAndSettle();
 
-      // Check duration metric value
-      expect(find.text('60 mins'), findsOneWidget);
+      // 60 minutes displays as 1 hr
+      expect(find.text('1 hr'), findsOneWidget);
+      expect(find.text('60 mins'), findsNothing);
       expect(find.text('1.0 hrs'), findsNothing);
 
       // Check other Progress History elements are preserved
@@ -270,8 +355,7 @@ void main() {
       expect(find.text('Recent Activity'), findsOneWidget);
     });
 
-    testWidgets(
-        'Longer durations: Renders 90 mins for totalDurationMinutes = 90',
+    testWidgets('Renders 1 hr 30 mins for totalDurationMinutes = 90',
         (tester) async {
       final course = CourseModel.fromJson({
         'id': 'c-90min',
@@ -287,11 +371,12 @@ void main() {
       await tester.pumpWidget(buildTestWidget(course: course));
       await tester.pumpAndSettle();
 
-      expect(find.text('90 mins'), findsOneWidget);
+      expect(find.text('1 hr 30 mins'), findsOneWidget);
+      expect(find.text('90 mins'), findsNothing);
       expect(find.text('1.5 hrs'), findsNothing);
     });
 
-    testWidgets('Longer durations: Renders 120 mins and 180 mins correctly',
+    testWidgets('Renders 2 hrs and 2 hrs 30 mins correctly for 120m and 150m',
         (tester) async {
       final course120 = CourseModel.fromJson({
         'id': 'c-120min',
@@ -307,22 +392,59 @@ void main() {
       await tester.pumpWidget(buildTestWidget(course: course120));
       await tester.pumpAndSettle();
 
-      expect(find.text('120 mins'), findsOneWidget);
+      expect(find.text('2 hrs'), findsOneWidget);
+      expect(find.text('120 mins'), findsNothing);
 
-      final course180 = CourseModel.fromJson({
-        'id': 'c-180min',
-        'courseId': 'c-180min',
+      final course150 = CourseModel.fromJson({
+        'id': 'c-150min',
+        'courseId': 'c-150min',
         'title': 'Complete Materia Medica',
         'instructor': 'Dr. Hahnemann',
         'price': 0,
         'students': 40,
-        'totalDurationMinutes': 180,
+        'totalDurationMinutes': 150,
       });
 
-      await tester.pumpWidget(buildTestWidget(course: course180));
+      await tester.pumpWidget(buildTestWidget(course: course150));
       await tester.pumpAndSettle();
 
-      expect(find.text('180 mins'), findsOneWidget);
+      expect(find.text('2 hrs 30 mins'), findsOneWidget);
+    });
+
+    testWidgets('Renders 3 hrs 50 mins for 230 minutes', (tester) async {
+      final course230 = CourseModel.fromJson({
+        'id': 'c-230min',
+        'courseId': 'c-230min',
+        'title': 'Chronic Diseases In-Depth',
+        'instructor': 'Dr. Hahnemann',
+        'price': 0,
+        'students': 50,
+        'totalDurationMinutes': 230,
+      });
+
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      await tester.pumpWidget(buildTestWidget(course: course230));
+      await tester.pumpAndSettle();
+
+      expect(find.text('3 hrs 50 mins'), findsOneWidget);
+    });
+
+    testWidgets('Renders 1 min for 1-minute course', (tester) async {
+      final course1 = CourseModel.fromJson({
+        'id': 'c-1min',
+        'courseId': 'c-1min',
+        'title': 'Quick Intro',
+        'instructor': 'Dr. Allen',
+        'price': 0,
+        'students': 2,
+        'totalDurationMinutes': 1,
+      });
+
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      await tester.pumpWidget(buildTestWidget(course: course1));
+      await tester.pumpAndSettle();
+
+      expect(find.text('1 min'), findsOneWidget);
     });
 
     testWidgets('Safely renders 0 mins when duration is missing or zero',
@@ -369,13 +491,13 @@ void main() {
       await tester.pumpWidget(buildTestWidget(course: courseA));
       await tester.pumpAndSettle();
 
-      expect(find.text('60 mins'), findsOneWidget);
+      expect(find.text('1 hr'), findsOneWidget);
 
-      // Update widget with courseB (120 minutes -> 120 mins)
+      // Update widget with courseB (120 minutes -> 2 hrs)
       await tester.pumpWidget(buildTestWidget(course: courseB));
       await tester.pumpAndSettle();
 
-      expect(find.text('120 mins'), findsOneWidget);
+      expect(find.text('2 hrs'), findsOneWidget);
     });
   });
 }

@@ -3536,11 +3536,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         ? 0.0
         : configuredDurationMinutes;
 
-    final String formattedCourseDuration = safeDurationMinutes > 0
-        ? (safeDurationMinutes == safeDurationMinutes.roundToDouble()
-            ? '${safeDurationMinutes.toInt()} mins'
-            : '${safeDurationMinutes.toStringAsFixed(1)} mins')
-        : '0 mins';
+    final String formattedCourseDuration =
+        CourseModel.formatDurationMinutes(safeDurationMinutes);
 
     debugPrint(
       '[PROGRESS CARD] totalItems=$totalItems, '
