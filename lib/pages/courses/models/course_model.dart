@@ -24,6 +24,7 @@ class CourseModel {
   final List<Map<String, dynamic>> modules;
   final int? totalModules;
   final bool isEnrolledFromApi;
+  final double? totalDurationMinutes;
 
   int get moduleCount =>
       (modules.isNotEmpty ? modules.length : null) ?? totalModules ?? 0;
@@ -56,6 +57,115 @@ class CourseModel {
       status.trim().toLowerCase() == 'active' ||
       status.trim().isEmpty;
 
+  /// Parses duration input from backend (numeric minutes, string formats like '10 mins',
+  /// '1.5 hrs', 'HH:MM:SS', etc.) into total minutes.
+  static double parseDurationToMinutes(dynamic val) {
+    if (val == null) return 0.0;
+    if (val is num) {
+      final d = val.toDouble();
+      return (d.isNaN || d.isInfinite || d < 0) ? 0.0 : d;
+    }
+    if (val is String) {
+      final s = val.trim();
+      if (s.isEmpty) return 0.0;
+
+      // Handle HH:MM:SS or MM:SS (e.g. 01:30:00 or 15:30)
+      final colonParts = s.split(':');
+      if (colonParts.length == 3) {
+        final h = double.tryParse(colonParts[0].trim()) ?? 0.0;
+        final m = double.tryParse(colonParts[1].trim()) ?? 0.0;
+        final sec = double.tryParse(colonParts[2].trim()) ?? 0.0;
+        final total = (h * 60.0) + m + (sec / 60.0);
+        return total >= 0 ? total : 0.0;
+      } else if (colonParts.length == 2 &&
+          !s.contains(' ') &&
+          double.tryParse(colonParts[0].trim()) != null &&
+          double.tryParse(colonParts[1].trim()) != null) {
+        final m = double.tryParse(colonParts[0].trim()) ?? 0.0;
+        final sec = double.tryParse(colonParts[1].trim()) ?? 0.0;
+        final total = m + (sec / 60.0);
+        return total >= 0 ? total : 0.0;
+      }
+
+      // Check for combined/units e.g. "1 hr 30 mins", "2 hours", "10 mins", "1.5 hrs"
+      final hrMatch = RegExp(
+        r'(\d+(?:\.\d+)?)\s*(?:hours?|hrs?|h)\b',
+        caseSensitive: false,
+      ).firstMatch(s);
+      final minMatch = RegExp(
+        r'(\d+(?:\.\d+)?)\s*(?:minutes?|mins?|m)\b',
+        caseSensitive: false,
+      ).firstMatch(s);
+
+      if (hrMatch != null || minMatch != null) {
+        double mins = 0.0;
+        if (hrMatch != null) {
+          mins += (double.tryParse(hrMatch.group(1)!) ?? 0.0) * 60.0;
+        }
+        if (minMatch != null) {
+          mins += double.tryParse(minMatch.group(1)!) ?? 0.0;
+        }
+        return mins >= 0 ? mins : 0.0;
+      }
+
+      // Check for plain numeric string e.g. "60", "15.5"
+      final numMatch = RegExp(r'^\s*(\d+(?:\.\d+)?)\s*$').firstMatch(s);
+      if (numMatch != null) {
+        final parsed = double.tryParse(numMatch.group(1)!) ?? 0.0;
+        return parsed >= 0 ? parsed : 0.0;
+      }
+    }
+    return 0.0;
+  }
+
+  /// Calculates total configured duration in minutes, either from `totalDurationMinutes`
+  /// or summed across all lessons/modules in the course curriculum.
+  double get effectiveDurationMinutes {
+    if (totalDurationMinutes != null && totalDurationMinutes! > 0) {
+      return totalDurationMinutes!;
+    }
+    double total = 0.0;
+    for (final module in modules) {
+      final rawLessons = module['lessons'] ?? module['courseLessons'];
+      if (rawLessons is List && rawLessons.isNotEmpty) {
+        for (final lesson in rawLessons) {
+          if (lesson is Map) {
+            final rawDur = lesson['durationMinutes'] ??
+                lesson['duration_minutes'] ??
+                lesson['totalDurationMinutes'] ??
+                lesson['total_duration_minutes'] ??
+                lesson['duration'] ??
+                lesson['durationOrPages'] ??
+                lesson['approximateDuration'] ??
+                lesson['videoDuration'];
+            final parsed = parseDurationToMinutes(rawDur);
+            if (parsed > 0) {
+              total += parsed;
+            }
+          }
+        }
+      } else {
+        final rawModDur = module['durationMinutes'] ??
+            module['duration_minutes'] ??
+            module['totalDurationMinutes'] ??
+            module['total_duration_minutes'] ??
+            module['duration'];
+        final parsed = parseDurationToMinutes(rawModDur);
+        if (parsed > 0) {
+          total += parsed;
+        }
+      }
+    }
+    if (total > 0) {
+      return total;
+    }
+    if (duration.isNotEmpty) {
+      final parsed = parseDurationToMinutes(duration);
+      if (parsed > 0) return parsed;
+    }
+    return 0.0;
+  }
+
   const CourseModel({
     required this.id,
     this.enrollmentId = '',
@@ -76,6 +186,7 @@ class CourseModel {
     this.modules = const [],
     this.totalModules,
     this.isEnrolledFromApi = false,
+    this.totalDurationMinutes,
   }) : _courseBanner = courseBanner;
 
   CourseModel copyWith({
@@ -98,6 +209,7 @@ class CourseModel {
     List<Map<String, dynamic>>? modules,
     int? totalModules,
     bool? isEnrolledFromApi,
+    double? totalDurationMinutes,
   }) {
     return CourseModel(
       id: id ?? this.id,
@@ -119,6 +231,7 @@ class CourseModel {
       modules: modules ?? this.modules,
       totalModules: totalModules ?? this.totalModules,
       isEnrolledFromApi: isEnrolledFromApi ?? this.isEnrolledFromApi,
+      totalDurationMinutes: totalDurationMinutes ?? this.totalDurationMinutes,
     );
   }
 
@@ -145,6 +258,7 @@ class CourseModel {
       'banner': courseBanner,
       'modules': modules,
       'totalModules': moduleCount,
+      'totalDurationMinutes': totalDurationMinutes ?? effectiveDurationMinutes,
     };
   }
 
@@ -304,6 +418,15 @@ class CourseModel {
           json['is_subscribed'],
     );
 
+    final rawTotalDuration = json['totalDurationMinutes'] ??
+        json['total_duration_minutes'] ??
+        json['durationMinutes'] ??
+        json['duration_minutes'] ??
+        (json['totalDuration'] is num ? json['totalDuration'] : null);
+    final double? parsedTotalDurationMinutes = rawTotalDuration != null
+        ? parseDurationToMinutes(rawTotalDuration)
+        : null;
+
     return CourseModel(
       // Student profiles use the Mongo/ObjectId reference. Keep the course
       // document identifier here as well; `courseId` can be a business code.
@@ -336,6 +459,7 @@ class CourseModel {
       modules: parsedModules,
       totalModules: rawTotalModules,
       isEnrolledFromApi: apiEnrolled,
+      totalDurationMinutes: parsedTotalDurationMinutes,
     );
   }
 }

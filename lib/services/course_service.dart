@@ -17,7 +17,8 @@ class CourseService {
   /// Fetches the complete authenticated enrollment list from `/api/student/courses`.
   /// This endpoint is already scoped to the student; never narrow it to the
   /// legacy single-course profile field.
-  static final Map<String, Future<List<CourseModel>>> _inFlightActiveCourses = {};
+  static final Map<String, Future<List<CourseModel>>> _inFlightActiveCourses =
+      {};
 
   @visibleForTesting
   static Map<String, dynamic>? extractCoursePayload(dynamic decoded) {
@@ -43,7 +44,8 @@ class CourseService {
     return payloadMap;
   }
 
-  static List<dynamic> _asList(dynamic value) => value is List ? value : const [];
+  static List<dynamic> _asList(dynamic value) =>
+      value is List ? value : const [];
 
   static Map<String, dynamic> _normalizeMediaItem(dynamic value) {
     if (value is! Map) {
@@ -91,19 +93,18 @@ class CourseService {
     final normalized = Map<String, dynamic>.from(lesson);
     final lessonStorageProvider = normalized['storageProvider'];
 
-    List<Map<String, dynamic>> normalizedList(dynamic source) =>
-        _asList(source)
-            .map(_normalizeMediaItem)
-            .map((item) => {
-                  ...item,
-                  if (item['storageProvider'] == null &&
-                      lessonStorageProvider != null)
-                    'storageProvider': lessonStorageProvider,
-                })
-            .where((item) =>
-              (item['url'] ?? '').toString().trim().isNotEmpty ||
-              (item['s3Key'] ?? '').toString().trim().isNotEmpty)
-            .toList();
+    List<Map<String, dynamic>> normalizedList(dynamic source) => _asList(source)
+        .map(_normalizeMediaItem)
+        .map((item) => {
+              ...item,
+              if (item['storageProvider'] == null &&
+                  lessonStorageProvider != null)
+                'storageProvider': lessonStorageProvider,
+            })
+        .where((item) =>
+            (item['url'] ?? '').toString().trim().isNotEmpty ||
+            (item['s3Key'] ?? '').toString().trim().isNotEmpty)
+        .toList();
 
     final videoKeys = [
       'videoParts',
@@ -152,9 +153,9 @@ class CourseService {
       final attachments = normalizedList(normalized['attachments']);
       for (final item in contentItems) {
         final type = (item['mediaType'] ??
-          item['resourceType'] ??
-          item['resource_type'] ??
-          item['type'] ??
+                item['resourceType'] ??
+                item['resource_type'] ??
+                item['type'] ??
                 item['fileType'] ??
                 item['mimeType'] ??
                 '')
@@ -162,7 +163,7 @@ class CourseService {
             .toLowerCase();
         final url = (item['url'] ?? '').toString().toLowerCase();
         if (type.contains('video') ||
-          type.contains('lecture') ||
+            type.contains('lecture') ||
             url.endsWith('.mp4') ||
             url.endsWith('.webm') ||
             url.endsWith('.mov')) {
@@ -184,10 +185,13 @@ class CourseService {
     for (final key in ['videoMedia', 'documentMedia']) {
       final source = normalized[key];
       if (source == null) continue;
-      final items = source is List ? normalizedList(source) : [_normalizeMediaItem(source)];
+      final items = source is List
+          ? normalizedList(source)
+          : [_normalizeMediaItem(source)];
       if (key == 'videoMedia' && normalized['videoParts'] == null) {
         normalized['videoParts'] = items;
-      } else if (key == 'documentMedia' && normalized['studyMaterials'] == null) {
+      } else if (key == 'documentMedia' &&
+          normalized['studyMaterials'] == null) {
         normalized['studyMaterials'] = items;
       }
     }
@@ -210,7 +214,13 @@ class CourseService {
         normalized['media'];
     if (directMedia is Map) {
       final item = _normalizeMediaItem(directMedia);
-      for (final key in ['mediaUrlOrPath', 'mediaUrl', 'videoUrl', 'fileUrl', 'pdfUrl']) {
+      for (final key in [
+        'mediaUrlOrPath',
+        'mediaUrl',
+        'videoUrl',
+        'fileUrl',
+        'pdfUrl'
+      ]) {
         if (normalized[key] == directMedia) normalized[key] = item['url'] ?? '';
       }
       if (item['s3Key'] != null) normalized['s3Key'] = item['s3Key'];
@@ -244,7 +254,8 @@ class CourseService {
     final token = await _authService.getToken();
     final cacheKey = token?.hashCode.toString() ?? 'unauthenticated';
     if (_inFlightActiveCourses.containsKey(cacheKey)) {
-      debugPrint('CourseService: Deduplicating in-flight getActiveCourses: $cacheKey');
+      debugPrint(
+          'CourseService: Deduplicating in-flight getActiveCourses: $cacheKey');
       return _inFlightActiveCourses[cacheKey]!;
     }
 
@@ -275,7 +286,8 @@ class CourseService {
     debugPrint('x-user-id present: ${headers.containsKey('x-user-id')}');
 
     if (!hasAuth) {
-      debugPrint('CourseService.getActiveCourses: Token is missing or null. Unauthorized.');
+      debugPrint(
+          'CourseService.getActiveCourses: Token is missing or null. Unauthorized.');
       throw Exception('Session expired. Please log in again.');
     }
 
@@ -293,7 +305,8 @@ class CourseService {
             .where((course) => course.title.trim().isNotEmpty)
             .toList();
         debugPrint('[COURSE DEBUG] Student courses count: ${courses.length}');
-        debugPrint('[COURSE DEBUG] Student courses: ${courses.map((c) => '${c.canonicalCourseId}/${c.title}').toList()}');
+        debugPrint(
+            '[COURSE DEBUG] Student courses: ${courses.map((c) => '${c.canonicalCourseId}/${c.title}').toList()}');
         return courses;
       } else if (response.statusCode == 401) {
         debugPrint('CourseService.getActiveCourses HTTP 401');
@@ -302,19 +315,24 @@ class CourseService {
         debugPrint('CourseService.getActiveCourses HTTP 403');
         throw Exception('Access denied while loading your course.');
       } else if (response.statusCode >= 500 && response.statusCode < 600) {
-        debugPrint('CourseService.getActiveCourses HTTP ${response.statusCode}');
+        debugPrint(
+            'CourseService.getActiveCourses HTTP ${response.statusCode}');
         throw Exception('Unable to load course. Please try again.');
       } else {
         final errorMsg = _responseMessage(
           response.body,
           'Unable to load course. Please try again.',
         );
-        debugPrint('CourseService.getActiveCourses HTTP ${response.statusCode}: $errorMsg');
+        debugPrint(
+            'CourseService.getActiveCourses HTTP ${response.statusCode}: $errorMsg');
         throw Exception(errorMsg);
       }
     } catch (e) {
       final errStr = e.toString().toLowerCase();
-      if (errStr.contains('socket') || errStr.contains('network') || errStr.contains('clientexception') || errStr.contains('timeout')) {
+      if (errStr.contains('socket') ||
+          errStr.contains('network') ||
+          errStr.contains('clientexception') ||
+          errStr.contains('timeout')) {
         throw Exception('Network connection error.');
       }
       rethrow;
@@ -328,7 +346,8 @@ class CourseService {
       data = root['data'] ?? root['courses'] ?? root['course'] ?? root;
       if (data is Map) {
         final nested = Map<String, dynamic>.from(data);
-        data = nested['courses'] ?? nested['course'] ?? nested['data'] ?? nested;
+        data =
+            nested['courses'] ?? nested['course'] ?? nested['data'] ?? nested;
       }
     }
 
@@ -362,14 +381,17 @@ class CourseService {
     if (cleanId.isEmpty) return null;
 
     UserModel? currentUser = await _authService.getCurrentUser();
-    if (currentUser == null || (currentUser.registeredCourseId == null && currentUser.course == null)) {
+    if (currentUser == null ||
+        (currentUser.registeredCourseId == null &&
+            currentUser.course == null)) {
       try {
         currentUser = await _authService.fetchUserProfile();
       } catch (_) {}
     }
 
     final registeredCourseId = currentUser?.registeredCourseId ?? cleanId;
-    final registeredCourseName = currentUser?.registeredCourseName ?? currentUser?.name ?? "Student";
+    final registeredCourseName =
+        currentUser?.registeredCourseName ?? currentUser?.name ?? "Student";
 
     debugPrint('[COURSE DETAIL]');
     debugPrint('registeredCourseId: $registeredCourseId');
@@ -391,8 +413,8 @@ class CourseService {
       try {
         debugPrint('CourseService.getCourseById -> GET $url');
         final response = await _client
-          .get(url, headers: headers)
-          .timeout(const Duration(seconds: 12));
+            .get(url, headers: headers)
+            .timeout(const Duration(seconds: 12));
 
         debugPrint('[LEARNING API]');
         debugPrint('GET $url');
@@ -400,10 +422,12 @@ class CourseService {
 
         if (response.statusCode == 200 || response.statusCode == 201) {
           final decoded = json.decode(response.body);
-          debugPrint('success: ${decoded is Map ? (decoded["success"] ?? true) : true}');
+          debugPrint(
+              'success: ${decoded is Map ? (decoded["success"] ?? true) : true}');
           if (decoded is Map && decoded['success'] == false) {
             throw Exception(
-              _responseMessage(response.body, 'Unable to load course curriculum.'),
+              _responseMessage(
+                  response.body, 'Unable to load course curriculum.'),
             );
           }
 
@@ -433,11 +457,31 @@ class CourseService {
                 courseData['modules'] = curriculum['modules'];
               }
             }
+            if (dataMap is Map && courseData != null) {
+              courseData['totalDurationMinutes'] ??=
+                  dataMap['totalDurationMinutes'] ??
+                      dataMap['total_duration_minutes'] ??
+                      dataMap['durationMinutes'];
+            }
+            if (courseData != null) {
+              courseData['totalDurationMinutes'] ??=
+                  decoded['totalDurationMinutes'] ??
+                      decoded['total_duration_minutes'] ??
+                      decoded['durationMinutes'];
+            }
           }
 
           if (courseData != null) {
-            final courseIdVal = (courseData['_id'] ?? courseData['id'] ?? courseData['courseId'] ?? cleanId).toString();
-            final courseTitleVal = (courseData['courseTitle'] ?? courseData['title'] ?? courseData['name'] ?? '').toString();
+            final courseIdVal = (courseData['_id'] ??
+                    courseData['id'] ??
+                    courseData['courseId'] ??
+                    cleanId)
+                .toString();
+            final courseTitleVal = (courseData['courseTitle'] ??
+                    courseData['title'] ??
+                    courseData['name'] ??
+                    '')
+                .toString();
 
             debugPrint('[COURSE]');
             debugPrint('courseId: $courseIdVal');
@@ -454,7 +498,8 @@ class CourseService {
               if (mod is! Map) continue;
               final modMap = Map<String, dynamic>.from(mod);
 
-              final modId = (modMap['_id'] ?? modMap['id'] ?? 'mod_$i').toString();
+              final modId =
+                  (modMap['_id'] ?? modMap['id'] ?? 'mod_$i').toString();
               final modTitle = (modMap['title'] ??
                       modMap['moduleTitle'] ??
                       modMap['moduleName'] ??
@@ -467,7 +512,8 @@ class CourseService {
               modMap['moduleTitle'] = modTitle;
               modMap['moduleName'] = modTitle;
 
-              final rawLessons = _asList(modMap['lessons'] ?? modMap['courseLessons']);
+              final rawLessons =
+                  _asList(modMap['lessons'] ?? modMap['courseLessons']);
               final List<Map<String, dynamic>> normalizedLessons = [];
 
               debugPrint('moduleId: $modId');
@@ -481,7 +527,8 @@ class CourseService {
                   Map<String, dynamic>.from(les),
                 );
 
-                final lesId = (lesMap['_id'] ?? lesMap['id'] ?? 'les_${i}_$j').toString();
+                final lesId =
+                    (lesMap['_id'] ?? lesMap['id'] ?? 'les_${i}_$j').toString();
                 final lesTitle = (lesMap['title'] ??
                         lesMap['lessonTitle'] ??
                         lesMap['name'] ??
@@ -498,7 +545,8 @@ class CourseService {
                 debugPrint('lessonId: $lesId');
                 debugPrint('lessonTitle: $lesTitle');
                 debugPrint('videoUrl: $videoUrlVal');
-                final videoItems = _asList(lesMap['videoParts'] ?? lesMap['videos']);
+                final videoItems =
+                    _asList(lesMap['videoParts'] ?? lesMap['videos']);
                 final pdfItems = _asList(
                   lesMap['pdfNotes'] ?? lesMap['studyMaterials'],
                 );
@@ -528,7 +576,9 @@ class CourseService {
             debugPrint('progress records: $progressMap');
 
             courseData['modules'] = normalizedModules;
-            courseData['title'] = courseTitleVal.isNotEmpty ? courseTitleVal : (courseData['title'] ?? '');
+            courseData['title'] = courseTitleVal.isNotEmpty
+                ? courseTitleVal
+                : (courseData['title'] ?? '');
             courseData['id'] = courseIdVal;
             courseData['isEnrolled'] = true;
             debugPrint(
@@ -582,7 +632,9 @@ class CourseService {
 
     for (final url in candidateUrls) {
       try {
-        final response = await http.get(url, headers: headers).timeout(const Duration(seconds: 10));
+        final response = await http
+            .get(url, headers: headers)
+            .timeout(const Duration(seconds: 10));
         if (response.statusCode == 200 || response.statusCode == 201) {
           final decoded = json.decode(response.body);
           if (decoded is Map<String, dynamic>) {
@@ -610,7 +662,9 @@ class CourseService {
     final cleanCourseId = courseId.trim();
     final cleanModuleId = moduleId.trim();
     final cleanLessonId = lessonId.trim();
-    if (cleanCourseId.isEmpty || cleanModuleId.isEmpty || cleanLessonId.isEmpty) return false;
+    if (cleanCourseId.isEmpty || cleanModuleId.isEmpty || cleanLessonId.isEmpty) {
+      return false;
+    }
 
     final token = await _authService.getToken();
     final headers = {
@@ -626,19 +680,25 @@ class CourseService {
     if (pdfDownloaded != null) body['pdfDownloaded'] = pdfDownloaded;
 
     final candidateUrls = [
-      Uri.parse(ApiConstants.studentPatchLessonProgress(cleanCourseId, cleanModuleId, cleanLessonId)),
-      Uri.parse(ApiConstants.patchLessonProgress(cleanCourseId, cleanModuleId, cleanLessonId)),
-      Uri.parse('${ApiConstants.baseUrl}/student/courses/$cleanCourseId/lessons/$cleanLessonId/progress'),
-      Uri.parse('${ApiConstants.baseUrl}/v1/student/courses/$cleanCourseId/modules/$cleanModuleId/lessons/$cleanLessonId/progress'),
+      Uri.parse(ApiConstants.studentPatchLessonProgress(
+          cleanCourseId, cleanModuleId, cleanLessonId)),
+      Uri.parse(ApiConstants.patchLessonProgress(
+          cleanCourseId, cleanModuleId, cleanLessonId)),
+      Uri.parse(
+          '${ApiConstants.baseUrl}/student/courses/$cleanCourseId/lessons/$cleanLessonId/progress'),
+      Uri.parse(
+          '${ApiConstants.baseUrl}/v1/student/courses/$cleanCourseId/modules/$cleanModuleId/lessons/$cleanLessonId/progress'),
     ];
 
     for (final url in candidateUrls) {
       try {
-        final response = await http.patch(
-          url,
-          headers: headers,
-          body: json.encode(body),
-        ).timeout(const Duration(seconds: 10));
+        final response = await http
+            .patch(
+              url,
+              headers: headers,
+              body: json.encode(body),
+            )
+            .timeout(const Duration(seconds: 10));
 
         if (response.statusCode == 200 || response.statusCode == 201) {
           debugPrint('Lesson progress updated successfully via $url');
@@ -738,7 +798,8 @@ class CourseService {
           return {'success': true};
         }
       } catch (e) {
-        debugPrint('CourseService.updateContentItemProgress error for $url: $e');
+        debugPrint(
+            'CourseService.updateContentItemProgress error for $url: $e');
       }
     }
     return null;
@@ -776,7 +837,8 @@ class CourseService {
     final candidateUrls = [
       Uri.parse(ApiConstants.studentCourseStudyTime(cleanCourseId)),
       Uri.parse(ApiConstants.courseStudyTime(cleanCourseId)),
-      Uri.parse('${ApiConstants.baseUrl}/student/courses/$cleanCourseId/study-time'),
+      Uri.parse(
+          '${ApiConstants.baseUrl}/student/courses/$cleanCourseId/study-time'),
       Uri.parse('${ApiConstants.baseUrl}/courses/$cleanCourseId/study-time'),
     ];
 

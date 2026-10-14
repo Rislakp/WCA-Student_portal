@@ -1,3 +1,5 @@
+import 'course_model.dart';
+
 class CourseProgressModel {
   final String courseId;
   final int totalItems;
@@ -11,6 +13,7 @@ class CourseProgressModel {
   final String status;
   final double studyTimeSeconds;
   final double studyTimeHours;
+  final double? totalDurationMinutes;
 
   const CourseProgressModel({
     this.courseId = '',
@@ -25,6 +28,7 @@ class CourseProgressModel {
     this.status = 'Not Started',
     this.studyTimeSeconds = 0.0,
     this.studyTimeHours = 0.0,
+    this.totalDurationMinutes,
   });
 
   factory CourseProgressModel.fromJson(Map<String, dynamic> json) {
@@ -71,9 +75,10 @@ class CourseProgressModel {
         map['completedItemsList'];
     if (rawItemIds is List) {
       itemIds = rawItemIds
-          .map((e) => (e is Map ? (e['itemId'] ?? e['id'] ?? e['_id']) : e)
-              ?.toString()
-              .trim() ??
+          .map((e) =>
+              (e is Map ? (e['itemId'] ?? e['id'] ?? e['_id']) : e)
+                  ?.toString()
+                  .trim() ??
               '')
           .where((id) => id.isNotEmpty)
           .toList();
@@ -100,9 +105,10 @@ class CourseProgressModel {
         map['completedLessonsList'];
     if (rawIds is List) {
       lessonIds = rawIds
-          .map((e) => (e is Map ? (e['lessonId'] ?? e['id'] ?? e['_id']) : e)
-              ?.toString()
-              .trim() ??
+          .map((e) =>
+              (e is Map ? (e['lessonId'] ?? e['id'] ?? e['_id']) : e)
+                  ?.toString()
+                  .trim() ??
               '')
           .where((id) => id.isNotEmpty)
           .toList();
@@ -144,7 +150,9 @@ class CourseProgressModel {
           (totalItems > 0 && completedItems >= totalItems) ||
           (totalLessons > 0 && completedLessons >= totalLessons)) {
         rawStatus = 'Completed';
-      } else if (completedItems > 0 || completedLessons > 0 || progressVal > 0) {
+      } else if (completedItems > 0 ||
+          completedLessons > 0 ||
+          progressVal > 0) {
         rawStatus = 'In Progress';
       } else {
         rawStatus = 'Not Started';
@@ -171,6 +179,15 @@ class CourseProgressModel {
         ? rawStudyHours
         : (studyTime > 0 ? studyTime / 3600.0 : 0.0);
 
+    final rawTotalDuration = map['totalDurationMinutes'] ??
+        map['total_duration_minutes'] ??
+        map['durationMinutes'] ??
+        map['duration_minutes'] ??
+        (map['totalDuration'] is num ? map['totalDuration'] : null);
+    final double? parsedTotalDurationMinutes = rawTotalDuration != null
+        ? CourseModel.parseDurationToMinutes(rawTotalDuration)
+        : null;
+
     return CourseProgressModel(
       courseId: (map['courseId'] ?? map['course_id'] ?? '').toString(),
       totalItems: totalItems,
@@ -184,6 +201,7 @@ class CourseProgressModel {
       status: rawStatus,
       studyTimeSeconds: studyTime,
       studyTimeHours: studyHours,
+      totalDurationMinutes: parsedTotalDurationMinutes,
     );
   }
 }

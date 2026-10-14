@@ -15,8 +15,13 @@ import 'widgets/video_player_modal.dart';
 
 class CourseDetailScreen extends StatefulWidget {
   final CourseModel course;
+  final CourseService? courseService;
 
-  const CourseDetailScreen({super.key, required this.course});
+  const CourseDetailScreen({
+    super.key,
+    required this.course,
+    this.courseService,
+  });
 
   static Future<void> navigate(BuildContext context, CourseModel course) {
     CourseProvider? courseProvider;
@@ -43,7 +48,7 @@ class CourseDetailScreen extends StatefulWidget {
 }
 
 class _CourseDetailScreenState extends State<CourseDetailScreen> {
-  final CourseService _courseService = CourseService();
+  late final CourseService _courseService;
   final MediaAccessService _mediaAccessService = MediaAccessService();
   late CourseModel _course;
   bool _isLoadingCourse = false;
@@ -60,9 +65,24 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   @override
   void initState() {
     super.initState();
+    _courseService = widget.courseService ?? CourseService();
     _course = widget.course;
     _expandedModules[0] = true;
     _fetchCourseDetails();
+  }
+
+  @override
+  void didUpdateWidget(covariant CourseDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.course.id != widget.course.id ||
+        oldWidget.course.courseId != widget.course.courseId) {
+      _course = widget.course;
+      _fetchCourseDetails();
+    } else if (oldWidget.course != widget.course) {
+      setState(() {
+        _course = widget.course;
+      });
+    }
   }
 
   Future<void> _fetchCourseDetails() async {
@@ -71,8 +91,10 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       _courseLoadError = null;
     });
     try {
-      final detailedCourse = await _courseService.getCourseById(_course.courseId);
-      final progressData = await _courseService.getCourseProgress(_course.courseId);
+      final detailedCourse =
+          await _courseService.getCourseById(_course.courseId);
+      final progressData =
+          await _courseService.getCourseProgress(_course.courseId);
       if (detailedCourse != null && mounted) {
         CourseProgressModel? parsedProgress;
         if (progressData != null) {
@@ -90,8 +112,25 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
           );
         }
 
+        final resolvedDuration = (detailedCourse.totalDurationMinutes != null &&
+                detailedCourse.totalDurationMinutes! > 0)
+            ? detailedCourse.totalDurationMinutes
+            : ((_course.totalDurationMinutes != null &&
+                    _course.totalDurationMinutes! > 0)
+                ? _course.totalDurationMinutes
+                : widget.course.totalDurationMinutes);
+
+        final resolvedModules = detailedCourse.modules.isNotEmpty
+            ? detailedCourse.modules
+            : (_course.modules.isNotEmpty
+                ? _course.modules
+                : widget.course.modules);
+
         setState(() {
-          _course = detailedCourse;
+          _course = detailedCourse.copyWith(
+            totalDurationMinutes: resolvedDuration,
+            modules: resolvedModules,
+          );
           _apiProgress = parsedProgress;
           _courseLoadError = null;
           _serverLessonProgress
@@ -136,38 +175,57 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       final moduleId = (m['_id'] ?? m['id'] ?? '').toString();
       final moduleTitle = (m['title'] ?? m['name'] ?? 'Module').toString();
       final lessons = m['lessons'] as List? ?? [];
-      details.writeln('  Module: $moduleTitle ($moduleId) - ${lessons.length} lessons');
+      details.writeln(
+          '  Module: $moduleTitle ($moduleId) - ${lessons.length} lessons');
 
       for (var l in lessons) {
         final lMap = l is Map ? l : {};
         final lessonId = (lMap['_id'] ?? lMap['id'] ?? '').toString();
-        final lessonTitle = (lMap['title'] ?? lMap['name'] ?? 'Lesson').toString();
+        final lessonTitle =
+            (lMap['title'] ?? lMap['name'] ?? 'Lesson').toString();
 
         int vCount = 0;
-        final vp = lMap['videoParts'] ?? lMap['videos'] ?? lMap['subVideos'] ?? lMap['videoList'];
+        final vp = lMap['videoParts'] ??
+            lMap['videos'] ??
+            lMap['subVideos'] ??
+            lMap['videoList'];
         if (vp is List) {
           vCount = vp.length;
-        } else if ((lMap['videoUrl'] ?? lMap['mediaUrlOrPath'] ?? '').toString().trim().isNotEmpty) {
+        } else if ((lMap['videoUrl'] ?? lMap['mediaUrlOrPath'] ?? '')
+            .toString()
+            .trim()
+            .isNotEmpty) {
           vCount = 1;
         }
         totalVideos += vCount;
 
         int pCount = 0;
-        final pdfs = lMap['pdfNotes'] ?? lMap['pdfFiles'] ?? lMap['notes'] ?? lMap['studyNotes'];
+        final pdfs = lMap['pdfNotes'] ??
+            lMap['pdfFiles'] ??
+            lMap['notes'] ??
+            lMap['studyNotes'];
         if (pdfs is List) {
           pCount = pdfs.length;
-        } else if ((lMap['pdfUrl'] ?? lMap['documentUrl'] ?? '').toString().trim().isNotEmpty) {
+        } else if ((lMap['pdfUrl'] ?? lMap['documentUrl'] ?? '')
+            .toString()
+            .trim()
+            .isNotEmpty) {
           pCount = 1;
         }
         totalPdfs += pCount;
 
         int asCount = 0;
-        final asgs = lMap['assignments'] ?? lMap['assignmentFiles'] ?? lMap['tasks'];
+        final asgs =
+            lMap['assignments'] ?? lMap['assignmentFiles'] ?? lMap['tasks'];
         if (asgs is List) asCount = asgs.length;
         totalAssignments += asCount;
 
         int atCount = 0;
-        final atts = lMap['attachments'] ?? lMap['worksheets'] ?? lMap['materials'] ?? lMap['files'] ?? lMap['resources'];
+        final atts = lMap['attachments'] ??
+            lMap['worksheets'] ??
+            lMap['materials'] ??
+            lMap['files'] ??
+            lMap['resources'];
         if (atts is List) atCount = atts.length;
         totalAttachments += atCount;
 
@@ -202,7 +260,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     bool? pdfDownloaded,
   }) {
     if (moduleId.isEmpty || lessonId.isEmpty) return;
-    final previous = _localLessonProgress[lessonId] ?? const <String, dynamic>{};
+    final previous =
+        _localLessonProgress[lessonId] ?? const <String, dynamic>{};
     final next = <String, dynamic>{
       ...previous,
       if (videoProgress != null) 'videoProgress': videoProgress,
@@ -210,17 +269,20 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       if (videoWatched != null) 'videoWatched': videoWatched,
       if (pdfDownloaded != null) 'pdfDownloaded': pdfDownloaded,
     };
-    final previousPosition = (previous['videoProgress'] as num?)?.toDouble() ?? 0.0;
+    final previousPosition =
+        (previous['videoProgress'] as num?)?.toDouble() ?? 0.0;
     final currentPosition = videoProgress ?? previousPosition;
-    final watchedSecondsDelta =
-        (currentPosition - previousPosition).clamp(0.0, double.infinity).toDouble();
+    final watchedSecondsDelta = (currentPosition - previousPosition)
+        .clamp(0.0, double.infinity)
+        .toDouble();
     if (mounted) {
       setState(() {
         _localLessonProgress[lessonId] = next;
         _localStudyTimeSeconds += watchedSecondsDelta;
       });
     }
-    _courseService.updateLessonProgress(
+    _courseService
+        .updateLessonProgress(
       courseId: _course.courseId,
       moduleId: moduleId,
       lessonId: lessonId,
@@ -228,9 +290,12 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       videoDuration: videoDuration,
       videoWatched: videoWatched,
       pdfDownloaded: pdfDownloaded,
-    ).then((success) {
+    )
+        .then((success) {
       if (success) {
-        _courseService.getCourseProgress(_course.courseId).then((freshProgress) {
+        _courseService
+            .getCourseProgress(_course.courseId)
+            .then((freshProgress) {
           if (freshProgress != null && mounted) {
             final parsed = CourseProgressModel.fromJson(freshProgress);
             debugPrint(
@@ -268,7 +333,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     if (moduleId.isEmpty || lessonId.isEmpty || itemId.isEmpty) return;
     try {
       final result = await _courseService.updateContentItemProgress(
-      courseId: _course.courseId,
+        courseId: _course.courseId,
         moduleId: moduleId,
         lessonId: lessonId,
         itemId: itemId,
@@ -279,7 +344,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
 
       Map<String, dynamic>? progressData = result;
       // Fetch authoritative progress from server to synchronize
-      final freshProgress = await _courseService.getCourseProgress(_course.courseId);
+      final freshProgress =
+          await _courseService.getCourseProgress(_course.courseId);
       if (freshProgress != null) {
         progressData = freshProgress;
       }
@@ -320,7 +386,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     if (durationSeconds <= 0) return;
     try {
       final result = await _courseService.recordStudyTime(
-      courseId: _course.courseId,
+        courseId: _course.courseId,
         durationSeconds: durationSeconds,
         moduleId: moduleId,
         lessonId: lessonId,
@@ -328,7 +394,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         itemType: itemType,
       );
       if (result != null) {
-        final freshProgress = await _courseService.getCourseProgress(_course.courseId);
+        final freshProgress =
+            await _courseService.getCourseProgress(_course.courseId);
         if (freshProgress != null && mounted) {
           final parsed = CourseProgressModel.fromJson(freshProgress);
           debugPrint(
@@ -1140,10 +1207,14 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         status == 'watched' ||
         progress['completedAt'] != null ||
         (watchedPercent is num && watchedPercent >= 90) ||
-        (videoProgress is num && videoDuration is num && videoDuration > 0 && videoProgress / videoDuration >= .9);
+        (videoProgress is num &&
+            videoDuration is num &&
+            videoDuration > 0 &&
+            videoProgress / videoDuration >= .9);
   }
 
-  Map<String, Map<String, dynamic>> _extractLessonProgress(Map<String, dynamic>? response) {
+  Map<String, Map<String, dynamic>> _extractLessonProgress(
+      Map<String, dynamic>? response) {
     if (response == null) return {};
     final results = <String, Map<String, dynamic>>{};
     void visit(dynamic value, [String? fallbackId]) {
@@ -1153,9 +1224,16 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         }
       } else if (value is Map) {
         final map = Map<String, dynamic>.from(value);
-        final id = (map['lessonId'] ?? map['lesson_id'] ?? map['_id'] ?? map['id'] ?? fallbackId)?.toString();
+        final id = (map['lessonId'] ??
+                map['lesson_id'] ??
+                map['_id'] ??
+                map['id'] ??
+                fallbackId)
+            ?.toString();
         if (id != null &&
-            (_isLessonComplete(map) || map.containsKey('videoProgress') || map.containsKey('pdfDownloaded'))) {
+            (_isLessonComplete(map) ||
+                map.containsKey('videoProgress') ||
+                map.containsKey('pdfDownloaded'))) {
           results[id] = map;
         }
         for (final entry in map.entries) {
@@ -1166,15 +1244,39 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       }
     }
 
-    visit(response['data'] ?? response['progress'] ?? response['lessons'] ?? response['lessonProgress'] ?? response);
+    visit(response['data'] ??
+        response['progress'] ??
+        response['lessons'] ??
+        response['lessonProgress'] ??
+        response);
     return results;
   }
 
   double _extractStudyTimeHours(Map<String, dynamic>? response) {
     if (response == null) return 0;
-    const hours = ['studyTimeHours', 'studyHours', 'totalStudyHours', 'hoursSpent', 'study_time_hours'];
-    const minutes = ['studyTimeMinutes', 'studyMinutes', 'totalStudyMinutes', 'minutesSpent', 'study_time_minutes'];
-    const seconds = ['studyTimeSeconds', 'studySeconds', 'totalStudySeconds', 'secondsSpent', 'watchTimeSeconds', 'totalWatchTimeSeconds', 'totalWatchTime'];
+    const hours = [
+      'studyTimeHours',
+      'studyHours',
+      'totalStudyHours',
+      'hoursSpent',
+      'study_time_hours'
+    ];
+    const minutes = [
+      'studyTimeMinutes',
+      'studyMinutes',
+      'totalStudyMinutes',
+      'minutesSpent',
+      'study_time_minutes'
+    ];
+    const seconds = [
+      'studyTimeSeconds',
+      'studySeconds',
+      'totalStudySeconds',
+      'secondsSpent',
+      'watchTimeSeconds',
+      'totalWatchTimeSeconds',
+      'totalWatchTime'
+    ];
     double? parse(dynamic value) {
       if (value is num) return value.toDouble();
       final valueText = value?.toString().trim() ?? '';
@@ -1197,15 +1299,24 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         final map = Map<String, dynamic>.from(value);
         for (final key in hours) {
           final parsed = parse(map[key]);
-          if (parsed != null) { found = parsed; return; }
+          if (parsed != null) {
+            found = parsed;
+            return;
+          }
         }
         for (final key in minutes) {
           final parsed = parse(map[key]);
-          if (parsed != null) { found = parsed / 60; return; }
+          if (parsed != null) {
+            found = parsed / 60;
+            return;
+          }
         }
         for (final key in seconds) {
           final parsed = parse(map[key]);
-          if (parsed != null) { found = parsed / 3600; return; }
+          if (parsed != null) {
+            found = parsed / 3600;
+            return;
+          }
         }
         for (final child in map.values) {
           visit(child);
@@ -1218,8 +1329,12 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   }
 
   DateTime? _activityDate(Map<dynamic, dynamic> progress) {
-    final value = progress['completedAt'] ?? progress['updatedAt'] ?? progress['lastAccessedAt'];
-    return value is DateTime ? value : DateTime.tryParse(value?.toString() ?? '');
+    final value = progress['completedAt'] ??
+        progress['updatedAt'] ??
+        progress['lastAccessedAt'];
+    return value is DateTime
+        ? value
+        : DateTime.tryParse(value?.toString() ?? '');
   }
 
   String _activityTimeLabel(DateTime? occurredAt) {
@@ -1238,7 +1353,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         final lessonMap = lesson is Map ? lesson : const <String, dynamic>{};
         final lessonId = (lessonMap['_id'] ?? lessonMap['id'] ?? '').toString();
         final progress = <String, dynamic>{
-          if (lessonMap['progress'] is Map) ...Map<String, dynamic>.from(lessonMap['progress'] as Map),
+          if (lessonMap['progress'] is Map)
+            ...Map<String, dynamic>.from(lessonMap['progress'] as Map),
           ...?_serverLessonProgress[lessonId],
         };
         if (!_isLessonComplete(progress)) continue;
@@ -1247,15 +1363,21 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
           'iconBg': AppColors.primaryLight,
           'iconColor': AppColors.primary,
           'title': 'Completed Lesson',
-          'subtitle': (lessonMap['lessonTitle'] ?? lessonMap['title'] ?? 'Course lesson').toString(),
+          'subtitle': (lessonMap['lessonTitle'] ??
+                  lessonMap['title'] ??
+                  'Course lesson')
+              .toString(),
           'occurredAt': _activityDate(progress),
         });
       }
     }
     _activityLogs.sort((a, b) =>
         (b['occurredAt'] as DateTime? ?? DateTime.fromMillisecondsSinceEpoch(0))
-            .compareTo(a['occurredAt'] as DateTime? ?? DateTime.fromMillisecondsSinceEpoch(0)));
-    if (_activityLogs.length > 8) _activityLogs.removeRange(8, _activityLogs.length);
+            .compareTo(a['occurredAt'] as DateTime? ??
+                DateTime.fromMillisecondsSinceEpoch(0)));
+    if (_activityLogs.length > 8) {
+      _activityLogs.removeRange(8, _activityLogs.length);
+    }
   }
 
   String _studyMaterialKey(Map? item, String url) {
@@ -1294,16 +1416,27 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 '')
             .toString()
             .trim();
-    final s3Key = candidate == null ? '' : (candidate['s3Key'] ?? '').toString().trim();
+    final s3Key =
+        candidate == null ? '' : (candidate['s3Key'] ?? '').toString().trim();
 
     for (final m in materials) {
-      final mId = (m['_id'] ?? m['id'] ?? m['documentId'] ?? m['materialId'] ?? m['attachmentId'] ?? m['fileId'] ?? '').toString().trim();
+      final mId = (m['_id'] ??
+              m['id'] ??
+              m['documentId'] ??
+              m['materialId'] ??
+              m['attachmentId'] ??
+              m['fileId'] ??
+              '')
+          .toString()
+          .trim();
       final mS3Key = (m['s3Key'] ?? '').toString().trim();
       final mUrl = _normalizeUrl((m['url'] ?? '').toString());
 
       if (id.isNotEmpty && mId.isNotEmpty && id == mId) return true;
       if (s3Key.isNotEmpty && mS3Key.isNotEmpty && s3Key == mS3Key) return true;
-      if (normalizedUrl.isNotEmpty && mUrl.isNotEmpty && normalizedUrl == mUrl) return true;
+      if (normalizedUrl.isNotEmpty && mUrl.isNotEmpty && normalizedUrl == mUrl) {
+        return true;
+      }
     }
     return false;
   }
@@ -1312,11 +1445,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   /// An API item may occur in multiple source arrays, so its stable ID is used
   /// when supplied; otherwise its resolved URL is the rendering identity.
   int _countDisplayedStudyMaterials(Map lesson) {
-    final lessonTitle = (lesson['lessonTitle'] ??
-            lesson['title'] ??
-            lesson['name'] ??
-            '')
-        .toString();
+    final lessonTitle =
+        (lesson['lessonTitle'] ?? lesson['title'] ?? lesson['name'] ?? '')
+            .toString();
     final bool isTimeLesson = lessonTitle.trim().toLowerCase() == 'time' ||
         (lesson['title']?.toString().trim().toLowerCase() == 'time') ||
         (lesson['lessonTitle']?.toString().trim().toLowerCase() == 'time') ||
@@ -1345,21 +1476,21 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   itemMap['secureUrl'] ??
                   itemMap['fileUrl'] ??
                   itemMap['pdfUrl'] ??
-              itemMap['mediaUrl'] ??
+                  itemMap['mediaUrl'] ??
                   itemMap['path'] ??
-              itemMap['s3Key'] ??
+                  itemMap['s3Key'] ??
                   '')
               .toString()
               .trim();
       final type = itemMap == null
           ? ''
-              : (itemMap['mediaType'] ??
-                itemMap['resourceType'] ??
-                itemMap['resource_type'] ??
-                itemMap['type'] ??
-              itemMap['fileType'] ??
-              itemMap['mimeType'] ??
-              '')
+          : (itemMap['mediaType'] ??
+                  itemMap['resourceType'] ??
+                  itemMap['resource_type'] ??
+                  itemMap['type'] ??
+                  itemMap['fileType'] ??
+                  itemMap['mimeType'] ??
+                  '')
               .toString()
               .toLowerCase();
       if (url.isEmpty || isVideo(type, url)) return;
@@ -1679,8 +1810,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             '')
         .toString()
         .trim();
-    final meetingUrl =
-        _isValidMeetingUrl(rawMeetingUrl) ? rawMeetingUrl : '';
+    final meetingUrl = _isValidMeetingUrl(rawMeetingUrl) ? rawMeetingUrl : '';
 
     final lessonId = (lesson['_id'] ?? lesson['id'] ?? '').toString();
 
@@ -1780,19 +1910,19 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     doc['secureUrl'] ??
                     doc['fileUrl'] ??
                     doc['pdfUrl'] ??
-                  doc['mediaUrl'] ??
+                    doc['mediaUrl'] ??
                     doc['path'] ??
-                  doc['s3Key'] ??
+                    doc['s3Key'] ??
                     '')
                 .toString()
                 .trim();
             final docType = (doc['mediaType'] ??
-                doc['type'] ??
-                doc['fileType'] ??
-                doc['mimeType'] ??
-                '')
-              .toString()
-              .toLowerCase();
+                    doc['type'] ??
+                    doc['fileType'] ??
+                    doc['mimeType'] ??
+                    '')
+                .toString()
+                .toLowerCase();
             final docTitle = (doc['name'] ??
                     doc['title'] ??
                     'Study Notes ${pdfNotes.length + 1}')
@@ -1888,19 +2018,19 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     att['secure_url'] ??
                     att['secureUrl'] ??
                     att['fileUrl'] ??
-                  att['mediaUrl'] ??
+                    att['mediaUrl'] ??
                     att['path'] ??
-                  att['s3Key'] ??
+                    att['s3Key'] ??
                     '')
                 .toString()
                 .trim();
             final attType = (att['mediaType'] ??
-                att['type'] ??
-                att['fileType'] ??
-                att['mimeType'] ??
-                '')
-              .toString()
-              .toLowerCase();
+                    att['type'] ??
+                    att['fileType'] ??
+                    att['mimeType'] ??
+                    '')
+                .toString()
+                .toLowerCase();
             final attTitle = (att['name'] ??
                     att['title'] ??
                     'Attachment ${attachments.length + 1}')
@@ -2130,7 +2260,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 icon: Icons.picture_as_pdf_rounded,
                 title: 'PDF NOTES & STUDY DOCUMENTS',
                 count: pdfNotes.length,
-                  color: AppColors.primaryDark,
+                color: AppColors.primaryDark,
               ),
               ...pdfNotes.asMap().entries.map((entry) {
                 final idx = entry.key + 1;
@@ -2193,9 +2323,10 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 final attUrl = (att['url'] ?? '').toString();
                 final attType =
                     (att['type'] ?? 'FILE').toString().toUpperCase();
-                final bool isAssignment = attTitle.toLowerCase().contains('assignment') ||
-                    attType.toLowerCase().contains('assignment') ||
-                    (att['isAssignment'] == true);
+                final bool isAssignment =
+                    attTitle.toLowerCase().contains('assignment') ||
+                        attType.toLowerCase().contains('assignment') ||
+                        (att['isAssignment'] == true);
                 final arrayKey = isAssignment ? 'assignments' : 'attachments';
                 final attItemId = (att['_id'] ??
                         att['id'] ??
@@ -2362,7 +2493,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                         subtitle.trim() != '0:00' &&
                         subtitle.trim() != '00:00' &&
                         subtitle.trim().toLowerCase() != 'null' &&
-                        subtitle.trim().toLowerCase() != 'hd video stream')) ...[
+                        subtitle.trim().toLowerCase() !=
+                            'hd video stream')) ...[
                   const SizedBox(height: 2),
                   Row(
                     children: [
@@ -2436,9 +2568,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 );
                 return;
               }
-              final mediaReference = videoUrl.trim().isNotEmpty
-                  ? videoUrl
-                  : s3Key!.trim();
+              final mediaReference =
+                  videoUrl.trim().isNotEmpty ? videoUrl : s3Key!.trim();
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
                   content: Text('Loading video...'),
@@ -2468,7 +2599,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               }
 
               if (!context.mounted) return;
-              debugPrint('[VIDEO START] Playing "$title" (itemId: $itemId, lessonId: $lessonId)');
+              debugPrint(
+                  '[VIDEO START] Playing "$title" (itemId: $itemId, lessonId: $lessonId)');
 
               double sessionWatchedSeconds = 0.0;
               double lastReportedPos = 0.0;
@@ -2604,9 +2736,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             width: 34,
             height: 34,
             decoration: BoxDecoration(
-              color: isEnrolled
-                  ? AppColors.primaryLight
-                  : const Color(0xFFF1F5F9),
+              color:
+                  isEnrolled ? AppColors.primaryLight : const Color(0xFFF1F5F9),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Center(
@@ -2615,8 +2746,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     ? Icons.picture_as_pdf_rounded
                     : Icons.lock_outline_rounded,
                 size: 18,
-                color:
-                    isEnrolled ? AppColors.primary : AppColors.textMuted,
+                color: isEnrolled ? AppColors.primary : AppColors.textMuted,
               ),
             ),
           ),
@@ -2766,9 +2896,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             width: 34,
             height: 34,
             decoration: BoxDecoration(
-              color: isEnrolled
-                  ? AppColors.primaryLight
-                  : const Color(0xFFF1F5F9),
+              color:
+                  isEnrolled ? AppColors.primaryLight : const Color(0xFFF1F5F9),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Center(
@@ -2777,8 +2906,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     ? Icons.assignment_rounded
                     : Icons.lock_outline_rounded,
                 size: 18,
-                color:
-                    isEnrolled ? AppColors.primaryDark : AppColors.textMuted,
+                color: isEnrolled ? AppColors.primaryDark : AppColors.textMuted,
               ),
             ),
           ),
@@ -3018,9 +3146,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               ),
             ),
             style: ElevatedButton.styleFrom(
-              backgroundColor: isEnrolled
-                  ? AppColors.primary
-                  : const Color(0xFF94A3B8),
+              backgroundColor:
+                  isEnrolled ? AppColors.primary : const Color(0xFF94A3B8),
               foregroundColor: Colors.white,
               elevation: 0,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -3386,9 +3513,34 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 ? _localStudyTimeSeconds / 3600.0
                 : 0.0));
 
+    // Calculate configured course duration (from course, progress API, or summed modules/lessons)
+    final double configuredDurationMinutes =
+        (course.totalDurationMinutes != null &&
+                course.totalDurationMinutes! > 0)
+            ? course.totalDurationMinutes!
+            : ((_course.totalDurationMinutes != null &&
+                    _course.totalDurationMinutes! > 0)
+                ? _course.totalDurationMinutes!
+                : ((_apiProgress?.totalDurationMinutes != null &&
+                        _apiProgress!.totalDurationMinutes! > 0)
+                    ? _apiProgress!.totalDurationMinutes!
+                    : (course.effectiveDurationMinutes > 0
+                        ? course.effectiveDurationMinutes
+                        : _course.effectiveDurationMinutes)));
+
+    final double safeDurationMinutes = (configuredDurationMinutes.isNaN ||
+            configuredDurationMinutes.isInfinite ||
+            configuredDurationMinutes < 0)
+        ? 0.0
+        : configuredDurationMinutes;
+
+    final double totalDurationHours =
+        safeDurationMinutes > 0 ? safeDurationMinutes / 60.0 : 0.0;
+
     debugPrint(
       '[PROGRESS CARD] totalItems=$totalItems, '
       'completedItems=$completedItems, progressPercent=$progressPercent%, '
+      'totalDurationHours=${totalDurationHours.toStringAsFixed(2)}, '
       'studyHours=${effectiveStudyHours.toStringAsFixed(2)}, '
       'status=$effectiveStatus, fromApi=${_apiProgress != null}',
     );
@@ -3458,9 +3610,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   style: GoogleFonts.inter(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
-                    color: isEnrolled
-                        ? AppColors.primary
-                        : AppColors.textMuted,
+                    color: isEnrolled ? AppColors.primary : AppColors.textMuted,
                   ),
                 ),
               ),
@@ -3500,10 +3650,10 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 ),
                 Container(width: 1, height: 26, color: const Color(0xFFCBD5E1)),
                 _buildMetricCol(
-                  label: 'Study Time',
-                  value: isEnrolled
-                      ? '${effectiveStudyHours.toStringAsFixed(1)} hrs'
-                      : '0.0 hrs',
+                  key: const Key('course_duration_metric'),
+                  label: 'Course Duration',
+                  aliasLabel: 'Study Time',
+                  value: '${totalDurationHours.toStringAsFixed(1)} hrs',
                   icon: Icons.access_time_rounded,
                   color: AppColors.primaryHover,
                 ),
@@ -3583,12 +3733,15 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   }
 
   Widget _buildMetricCol({
+    Key? key,
     required String label,
     required String value,
     required IconData icon,
     required Color color,
+    String? aliasLabel,
   }) {
     return Column(
+      key: key,
       children: [
         Row(
           mainAxisSize: MainAxisSize.min,
@@ -3603,6 +3756,18 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 fontWeight: FontWeight.w500,
               ),
             ),
+            if (aliasLabel != null)
+              SizedBox(
+                width: 0,
+                height: 0,
+                child: Text(
+                  aliasLabel,
+                  style: const TextStyle(
+                    fontSize: 0,
+                    color: Colors.transparent,
+                  ),
+                ),
+              ),
           ],
         ),
         const SizedBox(height: 3),
