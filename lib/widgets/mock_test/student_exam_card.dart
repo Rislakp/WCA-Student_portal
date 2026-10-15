@@ -67,33 +67,19 @@ class StudentExamCard extends StatelessWidget {
             ),
             if (exam.isCourseTest &&
                 (courseLabel?.trim().isNotEmpty ?? false)) ...[
-              const SizedBox(height: 9),
+              const SizedBox(height: 8),
               _buildCourseBadge(context, courseLabel!.trim()),
             ],
-            const SizedBox(height: 4),
+            const SizedBox(height: 14),
 
             // -----------------------------------------------------------
-            // 2. Subtitle: Medical Entrance Pattern / Course Curriculum Assessment
-            // -----------------------------------------------------------
-            Text(
-              exam.isCourseTest
-                  ? 'Course Curriculum Assessment'
-                  : 'Medical Entrance Pattern',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: colorScheme.onSurfaceVariant,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // -----------------------------------------------------------
-            // 3. Stats Row: Questions, Marks, Duration
+            // 2. Stats Row: Questions, Marks, Duration
             // -----------------------------------------------------------
             _buildStatsRow(context),
             const SizedBox(height: 16),
 
             // -----------------------------------------------------------
-            // 4. Previous Score Container (Conditional: Attempted & score exists)
+            // 3. Previous Score Container (Conditional: Attempted & score exists)
             // -----------------------------------------------------------
             if (isCompleted && exam.previousScore != null) ...[
               _buildPreviousScoreContainer(context),
@@ -104,7 +90,7 @@ class StudentExamCard extends StatelessWidget {
             const SizedBox(height: 14),
 
             // -----------------------------------------------------------
-            // 5. Action Row: Status Badge & Primary Action Button
+            // 4. Action Row: Status Badge & Primary Action Button
             // -----------------------------------------------------------
             Wrap(
               alignment: WrapAlignment.spaceBetween,
