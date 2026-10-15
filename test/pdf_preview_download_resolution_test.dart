@@ -184,6 +184,60 @@ void main() {
       final result = await service.resolveMediaUrl(externalUrl);
       expect(result, externalUrl);
     });
+
+    test('resolves course attachment with explicit courseId query parameter', () async {
+      const attKey = 'pdfs/1791375394654-55f4eb12-7b22-4f11-b31a-b7e8f63c2f98-Pharmacy-OCT-6.pdf';
+      const courseId = 'CRS-000070';
+      late http.Request sentRequest;
+
+      final service = MediaAccessService(
+        authService: _FakeAuthService(),
+        client: MockClient((request) async {
+          sentRequest = request;
+          return http.Response(
+            '{"success":true,"url":"$freshSignedUrl"}',
+            200,
+          );
+        }),
+      );
+
+      final result = await service.resolveMediaUrl(
+        '',
+        s3Key: attKey,
+        storageProvider: 's3',
+        courseId: courseId,
+      );
+
+      expect(result, freshSignedUrl);
+      expect(sentRequest.url.queryParameters['s3Key'], attKey);
+      expect(sentRequest.url.queryParameters['courseId'], courseId);
+    });
+
+    test('resolves legacy course attachment /uploads/ with courseId query parameter', () async {
+      const legacyAttUrl = 'https://api.whitecoat.academy/uploads/Pharmacy OCT 6.docx.pdf';
+      const courseId = 'CRS-000070';
+      late http.Request sentRequest;
+
+      final service = MediaAccessService(
+        authService: _FakeAuthService(),
+        client: MockClient((request) async {
+          sentRequest = request;
+          return http.Response(
+            '{"success":true,"url":"$freshSignedUrl","s3Key":"pdfs/1791375394654-55f4eb12-7b22-4f11-b31a-b7e8f63c2f98-Pharmacy-OCT-6.pdf"}',
+            200,
+          );
+        }),
+      );
+
+      final result = await service.resolveMediaUrl(
+        legacyAttUrl,
+        courseId: courseId,
+      );
+
+      expect(result, freshSignedUrl);
+      expect(sentRequest.url.queryParameters['s3Key'], legacyAttUrl);
+      expect(sentRequest.url.queryParameters['courseId'], courseId);
+    });
   });
 
   group('CourseService - Media Normalization for Legacy Data', () {

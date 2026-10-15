@@ -19,16 +19,19 @@ class MediaAccessService {
     String mediaReference, {
     String? storageProvider,
     String? s3Key,
+    String? courseId,
   }) => resolveMediaUrl(
         mediaReference,
         storageProvider: storageProvider,
         s3Key: s3Key,
+        courseId: courseId,
       );
 
   Future<String> resolveMediaUrl(
     String mediaReference, {
     String? storageProvider,
     String? s3Key,
+    String? courseId,
   }) async {
     final reference = mediaReference.trim();
     final key = _resolveS3Key(
@@ -47,9 +50,14 @@ class MediaAccessService {
       final isCloudinary = reference.contains('cloudinary.com');
       if (!isVideoFile && !isCloudinary && reference.contains('/uploads/')) {
         final token = await _authService.getToken();
+        final queryParams = <String, String>{
+          's3Key': reference,
+          if (courseId != null && courseId.trim().isNotEmpty)
+            'courseId': courseId.trim(),
+        };
         final response = await _client.get(
           Uri.parse(ApiConstants.mediaAccessUrl)
-              .replace(queryParameters: {'s3Key': reference}),
+              .replace(queryParameters: queryParams),
           headers: {
             if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
           },
@@ -73,9 +81,14 @@ class MediaAccessService {
     }
 
     final token = await _authService.getToken();
+    final queryParams = <String, String>{
+      's3Key': key,
+      if (courseId != null && courseId.trim().isNotEmpty)
+        'courseId': courseId.trim(),
+    };
     final response = await _client.get(
       Uri.parse(ApiConstants.mediaAccessUrl)
-          .replace(queryParameters: {'s3Key': key}),
+          .replace(queryParameters: queryParams),
       headers: {
         if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
       },

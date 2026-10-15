@@ -43,6 +43,7 @@ class FileDownloadHelper {
     String? fileName,
     String? s3Key,
     String? storageProvider,
+    String? courseId,
   }) async {
     String resolvedUrl = '';
     try {
@@ -50,6 +51,7 @@ class FileDownloadHelper {
         rawUrl,
         s3Key: s3Key,
         storageProvider: storageProvider,
+        courseId: courseId,
       );
     } catch (e) {
       if (!context.mounted) return;
@@ -148,6 +150,7 @@ class FileDownloadHelper {
     String? title,
     String? s3Key,
     String? storageProvider,
+    String? courseId,
   }) async {
     String resolvedUrl = '';
     try {
@@ -155,6 +158,7 @@ class FileDownloadHelper {
         rawUrl,
         s3Key: s3Key,
         storageProvider: storageProvider,
+        courseId: courseId,
       );
     } catch (e) {
       if (!context.mounted) return;

@@ -2775,12 +2775,15 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   duration: Duration(seconds: 15),
                 ),
               );
+              final effectiveCourseId =
+                  _course.courseId.isNotEmpty ? _course.courseId : _course.id;
               late final String resolvedUrl;
               try {
                 resolvedUrl = await _mediaAccessService.resolveMediaUrl(
                   mediaReference,
                   s3Key: s3Key,
                   storageProvider: storageProvider,
+                  courseId: effectiveCourseId,
                 );
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -2823,6 +2826,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   mediaReference,
                   s3Key: s3Key,
                   storageProvider: storageProvider,
+                  courseId: effectiveCourseId,
                 ),
                 onProgress: (pos, dur) {
                   final double delta = pos - lastReportedPos;
@@ -2993,12 +2997,15 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 );
                 return;
               }
+              final effectiveCourseId =
+                  _course.courseId.isNotEmpty ? _course.courseId : _course.id;
               late final String resolvedUrl;
               try {
                 resolvedUrl = await _mediaAccessService.resolveMediaUrl(
                   pdfUrl,
                   s3Key: s3Key,
                   storageProvider: storageProvider,
+                  courseId: effectiveCourseId,
                 );
               } catch (error) {
                 if (context.mounted) {
@@ -3034,6 +3041,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 context,
                 resolvedUrl,
                 title: title,
+                courseId: effectiveCourseId,
               );
               final endTime = DateTime.now();
               final durationSeconds = endTime.difference(startTime).inSeconds;
@@ -3152,12 +3160,15 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 );
                 return;
               }
+              final effectiveCourseId =
+                  _course.courseId.isNotEmpty ? _course.courseId : _course.id;
               late final String resolvedUrl;
               try {
                 resolvedUrl = await _mediaAccessService.resolveMediaUrl(
                   fileUrl,
                   s3Key: s3Key,
                   storageProvider: storageProvider,
+                  courseId: effectiveCourseId,
                 );
               } catch (error) {
                 if (context.mounted) {
@@ -3195,6 +3206,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 context,
                 resolvedUrl,
                 title: title,
+                courseId: effectiveCourseId,
               );
               final endTime = DateTime.now();
               final durationSeconds = endTime.difference(startTime).inSeconds;
