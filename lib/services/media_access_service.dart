@@ -37,7 +37,15 @@ class MediaAccessService {
       s3Key: s3Key,
     );
     if (key == null) {
-      if (reference.toLowerCase().endsWith('.pdf') && reference.contains('/uploads/')) {
+      final cleanRef = reference.split('?').first.toLowerCase();
+      final isVideoFile = cleanRef.endsWith('.mp4') ||
+          cleanRef.endsWith('.webm') ||
+          cleanRef.endsWith('.mov') ||
+          cleanRef.endsWith('.m4v') ||
+          cleanRef.endsWith('.m3u8') ||
+          cleanRef.endsWith('.ts');
+      final isCloudinary = reference.contains('cloudinary.com');
+      if (!isVideoFile && !isCloudinary && reference.contains('/uploads/')) {
         final token = await _authService.getToken();
         final response = await _client.get(
           Uri.parse(ApiConstants.mediaAccessUrl)
