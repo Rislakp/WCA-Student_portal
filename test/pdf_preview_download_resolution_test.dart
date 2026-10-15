@@ -184,6 +184,60 @@ void main() {
       final result = await service.resolveMediaUrl(externalUrl);
       expect(result, externalUrl);
     });
+
+    test('resolves course attachment with explicit courseId query parameter', () async {
+      const attKey = 'pdfs/1791375394654-55f4eb12-7b22-4f11-b31a-b7e8f63c2f98-Pharmacy-OCT-6.pdf';
+      const courseId = 'CRS-000070';
+      late http.Request sentRequest;
+
+      final service = MediaAccessService(
+        authService: _FakeAuthService(),
+        client: MockClient((request) async {
+          sentRequest = request;
+          return http.Response(
+            '{"success":true,"url":"$freshSignedUrl"}',
+            200,
+          );
+        }),
+      );
+
+      final result = await service.resolveMediaUrl(
+        '',
+        s3Key: attKey,
+        storageProvider: 's3',
+        courseId: courseId,
+      );
+
+      expect(result, freshSignedUrl);
+      expect(sentRequest.url.queryParameters['s3Key'], attKey);
+      expect(sentRequest.url.queryParameters['courseId'], courseId);
+    });
+
+    test('resolves legacy course attachment /uploads/ with courseId query parameter', () async {
+      const legacyAttUrl = 'https://api.whitecoat.academy/uploads/Pharmacy OCT 6.docx.pdf';
+      const courseId = 'CRS-000070';
+      late http.Request sentRequest;
+
+      final service = MediaAccessService(
+        authService: _FakeAuthService(),
+        client: MockClient((request) async {
+          sentRequest = request;
+          return http.Response(
+            '{"success":true,"url":"$freshSignedUrl","s3Key":"pdfs/1791375394654-55f4eb12-7b22-4f11-b31a-b7e8f63c2f98-Pharmacy-OCT-6.pdf"}',
+            200,
+          );
+        }),
+      );
+
+      final result = await service.resolveMediaUrl(
+        legacyAttUrl,
+        courseId: courseId,
+      );
+
+      expect(result, freshSignedUrl);
+      expect(sentRequest.url.queryParameters['s3Key'], legacyAttUrl);
+      expect(sentRequest.url.queryParameters['courseId'], courseId);
+    });
   });
 
   group('CourseService - Media Normalization for Legacy Data', () {
@@ -233,6 +287,53 @@ void main() {
 
       expect(item['s3Key'], 'pdfs/expired-lesson.pdf');
       expect(item['storageProvider'], 's3');
+    });
+  });
+
+  group('MediaAccessService - Performance & De-duplication Tests', () {
+    test('isSignedUrlActive returns true for freshly generated S3 signed URL with future expiry', () {
+      final now = DateTime.now().toUtc();
+      final year = now.year.toString().padLeft(4, '0');
+      final month = now.month.toString().padLeft(2, '0');
+      final day = now.day.toString().padLeft(2, '0');
+      final hour = now.hour.toString().padLeft(2, '0');
+      final minute = now.minute.toString().padLeft(2, '0');
+      final second = now.second.toString().padLeft(2, '0');
+      final amzDate = '${year}${month}${day}T${hour}${minute}${second}Z';
+
+      final activeUrl =
+          'https://whitecoat-media-prod.s3.us-east-1.amazonaws.com/pdfs/sample.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIA/20261015/us-east-1/s3/aws4_request&X-Amz-Date=$amzDate&X-Amz-Expires=3600&X-Amz-Signature=123456';
+
+      expect(MediaAccessService.isSignedUrlActive(activeUrl), isTrue);
+    });
+
+    test('isSignedUrlActive returns false for expired S3 signed URL', () {
+      const expiredUrl =
+          'https://whitecoat-media-prod.s3.us-east-1.amazonaws.com/pdfs/sample.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIA/20261015/us-east-1/s3/aws4_request&X-Amz-Date=20200101T000000Z&X-Amz-Expires=900&X-Amz-Signature=123456';
+
+      expect(MediaAccessService.isSignedUrlActive(expiredUrl), isFalse);
+    });
+
+    test('resolveMediaUrl skips backend API call when URL is already an active signed S3 URL', () async {
+      final now = DateTime.now().toUtc();
+      final amzDate =
+          '${now.year.toString().padLeft(4, '0')}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}T${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}${now.second.toString().padLeft(2, '0')}Z';
+      final activeSignedUrl =
+          'https://whitecoat-media-prod.s3.us-east-1.amazonaws.com/pdfs/fast.pdf?X-Amz-Date=$amzDate&X-Amz-Expires=3600&X-Amz-Signature=fresh';
+
+      var networkCallMade = false;
+      final service = MediaAccessService(
+        authService: _FakeAuthService(),
+        client: MockClient((_) async {
+          networkCallMade = true;
+          return http.Response('{"success":true,"url":"unused"}', 200);
+        }),
+      );
+
+      final result = await service.resolveMediaUrl(activeSignedUrl);
+
+      expect(result, activeSignedUrl);
+      expect(networkCallMade, isFalse, reason: 'Must not call API if URL is already actively signed');
     });
   });
 }

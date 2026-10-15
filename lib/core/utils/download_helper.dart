@@ -43,6 +43,7 @@ class FileDownloadHelper {
     String? fileName,
     String? s3Key,
     String? storageProvider,
+    String? courseId,
   }) async {
     String resolvedUrl = '';
     try {
@@ -50,6 +51,7 @@ class FileDownloadHelper {
         rawUrl,
         s3Key: s3Key,
         storageProvider: storageProvider,
+        courseId: courseId,
       );
     } catch (e) {
       if (!context.mounted) return;
@@ -148,23 +150,29 @@ class FileDownloadHelper {
     String? title,
     String? s3Key,
     String? storageProvider,
+    String? courseId,
   }) async {
     String resolvedUrl = '';
-    try {
-      resolvedUrl = await MediaAccessService().resolveMediaUrl(
-        rawUrl,
-        s3Key: s3Key,
-        storageProvider: storageProvider,
-      );
-    } catch (e) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Unable to preview: ${e.toString().replaceFirst("Exception: ", "")}'),
-          backgroundColor: Colors.redAccent,
-        ),
-      );
-      return;
+    if (MediaAccessService.isSignedUrlActive(rawUrl)) {
+      resolvedUrl = rawUrl;
+    } else {
+      try {
+        resolvedUrl = await MediaAccessService().resolveMediaUrl(
+          rawUrl,
+          s3Key: s3Key,
+          storageProvider: storageProvider,
+          courseId: courseId,
+        );
+      } catch (e) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Unable to preview: ${e.toString().replaceFirst("Exception: ", "")}'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+        return;
+      }
     }
     if (!context.mounted) return;
     if (resolvedUrl.isEmpty) {

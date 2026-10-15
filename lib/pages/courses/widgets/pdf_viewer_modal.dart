@@ -40,8 +40,9 @@ class PdfViewerModal extends StatefulWidget {
 }
 
 class _PdfViewerModalState extends State<PdfViewerModal> {
-  late final String _viewerUrl;
-  late final String _iframeId;
+  late String _viewerUrl;
+  late String _iframeId;
+  bool _useGoogleDocs = false;
   bool _frameRegistered = false;
   bool _isFullScreen = false;
   StreamSubscription<html.Event>? _fullscreenSubscription;
@@ -49,21 +50,7 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
   @override
   void initState() {
     super.initState();
-
-    // Build the Google Docs Viewer embed URL so the PDF renders inside the
-    // iframe without Chrome's native PDF viewer toolbar.
-    final encoded = Uri.encodeComponent(widget.pdfUrl);
-    _viewerUrl =
-        'https://docs.google.com/viewer?url=$encoded&embedded=true';
-
-    // Unique identifier for the HtmlElementView factory so multiple modals
-    // opened in the same session each get their own iframe.
-    _iframeId =
-        'pdf-viewer-${widget.pdfUrl.hashCode}-${DateTime.now().microsecondsSinceEpoch}';
-
-    // Register the iframe factory once per unique ID.
-    registerPdfIframe(iframeId: _iframeId, viewerUrl: _viewerUrl);
-    _frameRegistered = true;
+    _registerCurrentViewer();
 
     if (kIsWeb) {
       _fullscreenSubscription = html.document.onFullscreenChange.listen((_) {
@@ -76,6 +63,33 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
         }
       });
     }
+  }
+
+  void _registerCurrentViewer() {
+    if (_useGoogleDocs) {
+      final encoded = Uri.encodeComponent(widget.pdfUrl);
+      _viewerUrl = 'https://docs.google.com/viewer?url=$encoded&embedded=true';
+    } else {
+      final raw = widget.pdfUrl;
+      _viewerUrl = raw.contains('#') ? raw : '$raw#toolbar=0&navpanes=0&view=FitH';
+    }
+
+    _iframeId =
+        'pdf-viewer-${widget.pdfUrl.hashCode}-${_useGoogleDocs ? "gdocs" : "direct"}-${DateTime.now().microsecondsSinceEpoch}';
+
+    registerPdfIframe(
+      iframeId: _iframeId,
+      viewerUrl: _viewerUrl,
+      isGoogleDocs: _useGoogleDocs,
+    );
+    _frameRegistered = true;
+  }
+
+  void _toggleViewerMode() {
+    setState(() {
+      _useGoogleDocs = !_useGoogleDocs;
+      _registerCurrentViewer();
+    });
   }
 
   @override
@@ -166,6 +180,17 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
                     ),
                     IconButton(
                       icon: Icon(
+                        _useGoogleDocs ? Icons.speed_rounded : Icons.menu_book_rounded,
+                        color: Colors.white70,
+                        size: 20,
+                      ),
+                      tooltip: _useGoogleDocs
+                          ? 'Switch to Fast Direct Viewer'
+                          : 'Switch to Alternate Viewer',
+                      onPressed: _toggleViewerMode,
+                    ),
+                    IconButton(
+                      icon: Icon(
                         _isFullScreen
                             ? Icons.fullscreen_exit_rounded
                             : Icons.fullscreen_rounded,
@@ -194,7 +219,7 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
                       ? Stack(
                           children: [
                             // Loading indicator shown behind the iframe while
-                            // Google Docs Viewer fetches and renders the PDF.
+                            // the browser or fallback viewer initializes.
                             Center(
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
@@ -209,7 +234,9 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
                                   ),
                                   const SizedBox(height: 16),
                                   Text(
-                                    'Loading document...',
+                                    _useGoogleDocs
+                                        ? 'Loading document via Google Docs Viewer...'
+                                        : 'Loading document directly from S3...',
                                     style: GoogleFonts.inter(
                                       color: Colors.white70,
                                       fontSize: 13,
@@ -219,22 +246,26 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
                                 ],
                               ),
                             ),
-                            // The iframe sits on top and covers the shimmer.
-                            HtmlElementView(viewType: _iframeId),
-                            // Overlay to block and hide the Google Docs Viewer popout button
-                            Positioned(
-                              top: 0,
-                              right: 0,
-                              width: 56,
-                              height: 48,
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () {},
-                                child: Container(
-                                  color: const Color(0xFF323639),
+                            // The iframe sits on top and renders the PDF.
+                            HtmlElementView(
+                              key: ValueKey(_iframeId),
+                              viewType: _iframeId,
+                            ),
+                            // Overlay to block and hide the Google Docs Viewer popout button (Google Docs mode only)
+                            if (_useGoogleDocs)
+                              Positioned(
+                                top: 0,
+                                right: 0,
+                                width: 56,
+                                height: 48,
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: () {},
+                                  child: Container(
+                                    color: const Color(0xFF323639),
+                                  ),
                                 ),
                               ),
-                            ),
                           ],
                         )
                       : const SizedBox.shrink(),
