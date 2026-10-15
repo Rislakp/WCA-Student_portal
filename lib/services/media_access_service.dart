@@ -5,13 +5,60 @@ import 'package:student_frontend/core/constants/api_constants.dart';
 import 'package:student_frontend/services/auth_service.dart';
 import 'package:student_frontend/utils/document_viewer_utils.dart';
 
+class _CachedMediaUrl {
+  final String url;
+  final DateTime expiresAt;
+  _CachedMediaUrl(this.url, this.expiresAt);
+}
+
 class MediaAccessService {
   MediaAccessService({http.Client? client, AuthService? authService})
       : _client = client ?? http.Client(),
-        _authService = authService ?? AuthService();
+        _authService = authService ?? AuthService(),
+        _isMockClient = client != null;
 
   final http.Client _client;
   final AuthService _authService;
+  final bool _isMockClient;
+
+  static final Map<String, _CachedMediaUrl> _cache = {};
+
+  static void clearCache() => _cache.clear();
+
+  /// Checks if a given S3 URL is already signed with active (unexpired) SigV4 credentials.
+  static bool isSignedUrlActive(String url, {Duration buffer = const Duration(seconds: 30)}) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return false;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || uri.scheme != 'https' || !_isS3Host(uri.host)) {
+      return false;
+    }
+    final q = uri.queryParameters;
+    if (!q.containsKey('X-Amz-Signature') || !q.containsKey('X-Amz-Expires')) {
+      return false;
+    }
+    final dateStr = q['X-Amz-Date'];
+    final expiresSecStr = q['X-Amz-Expires'];
+    if (dateStr == null || expiresSecStr == null) return false;
+
+    final expiresSec = int.tryParse(expiresSecStr);
+    if (expiresSec == null) return false;
+
+    try {
+      if (dateStr.length < 15) return false;
+      final year = int.parse(dateStr.substring(0, 4));
+      final month = int.parse(dateStr.substring(4, 6));
+      final day = int.parse(dateStr.substring(6, 8));
+      final hour = int.parse(dateStr.substring(9, 11));
+      final minute = int.parse(dateStr.substring(11, 13));
+      final second = int.parse(dateStr.substring(13, 15));
+      final signedAt = DateTime.utc(year, month, day, hour, minute, second);
+      final expiresAt = signedAt.add(Duration(seconds: expiresSec)).subtract(buffer);
+      return DateTime.now().toUtc().isBefore(expiresAt);
+    } catch (_) {
+      return false;
+    }
+  }
 
   /// Resolves private S3 media through the backend; other supported media stays
   /// on its existing direct URL path.
@@ -34,6 +81,11 @@ class MediaAccessService {
     String? courseId,
   }) async {
     final reference = mediaReference.trim();
+    // If the reference is already an active, non-expired signed S3 URL, return it immediately
+    if (isSignedUrlActive(reference)) {
+      return reference;
+    }
+
     final key = _resolveS3Key(
       reference,
       storageProvider: storageProvider,
@@ -80,6 +132,14 @@ class MediaAccessService {
       return DocumentViewerUtils.resolveUrl(reference);
     }
 
+    final cacheKey = '${key.toLowerCase()}::${(courseId ?? '').trim().toLowerCase()}';
+    if (!_isMockClient) {
+      final cached = _cache[cacheKey];
+      if (cached != null && DateTime.now().isBefore(cached.expiresAt)) {
+        return cached.url;
+      }
+    }
+
     final token = await _authService.getToken();
     final queryParams = <String, String>{
       's3Key': key,
@@ -119,6 +179,13 @@ class MediaAccessService {
         !query.containsKey('X-Amz-Signature') ||
         !query.containsKey('X-Amz-Expires')) {
       throw Exception('The server returned an invalid signed media URL.');
+    }
+    // Cache verified signed URL for 10 minutes (S3 signed URLs are valid for 1 hour)
+    if (!_isMockClient) {
+      _cache[cacheKey] = _CachedMediaUrl(
+        signedUrl,
+        DateTime.now().add(const Duration(minutes: 10)),
+      );
     }
     return signedUrl;
   }
@@ -163,6 +230,7 @@ class MediaAccessService {
 
     final trimmedRef = reference.trim();
     if (trimmedRef.isEmpty) return null;
+    if (isSignedUrlActive(trimmedRef)) return null;
 
     final uri = Uri.tryParse(trimmedRef);
     final isS3Uri = uri?.scheme == 's3';

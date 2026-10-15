@@ -5,6 +5,7 @@ import 'package:universal_html/html.dart' as html;
 void registerPdfIframe({
   required String iframeId,
   required String viewerUrl,
+  bool isGoogleDocs = false,
 }) {
   ui_web.platformViewRegistry.registerViewFactory(
     iframeId,
@@ -20,27 +21,33 @@ void registerPdfIframe({
         ..style.border = 'none'
         ..style.width = '100%'
         ..style.height = '100%'
-        ..setAttribute('allowfullscreen', 'true')
-        ..setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
+        ..setAttribute('allowfullscreen', 'true');
 
-      // Overlay mask placed exactly over the top-right "Pop-out" button of Google Docs Viewer
-      final popoutMask = html.DivElement()
-        ..style.position = 'absolute'
-        ..style.top = '0'
-        ..style.right = '0'
-        ..style.width = '56px'
-        ..style.height = '48px'
-        ..style.backgroundColor = '#323639'
-        ..style.zIndex = '9999'
-        ..style.pointerEvents = 'all'
-        ..style.cursor = 'default';
+      if (isGoogleDocs) {
+        iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
 
-      popoutMask.onClick.listen((e) {
-        e.stopPropagation();
-        e.preventDefault();
-      });
+        // Overlay mask placed exactly over the top-right "Pop-out" button of Google Docs Viewer
+        final popoutMask = html.DivElement()
+          ..style.position = 'absolute'
+          ..style.top = '0'
+          ..style.right = '0'
+          ..style.width = '56px'
+          ..style.height = '48px'
+          ..style.backgroundColor = '#323639'
+          ..style.zIndex = '9999'
+          ..style.pointerEvents = 'all'
+          ..style.cursor = 'default';
 
-      container.children = [iframe, popoutMask];
+        popoutMask.onClick.listen((e) {
+          e.stopPropagation();
+          e.preventDefault();
+        });
+
+        container.children = [iframe, popoutMask];
+      } else {
+        container.children = [iframe];
+      }
+
       return container;
     },
   );

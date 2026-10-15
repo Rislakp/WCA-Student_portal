@@ -153,22 +153,26 @@ class FileDownloadHelper {
     String? courseId,
   }) async {
     String resolvedUrl = '';
-    try {
-      resolvedUrl = await MediaAccessService().resolveMediaUrl(
-        rawUrl,
-        s3Key: s3Key,
-        storageProvider: storageProvider,
-        courseId: courseId,
-      );
-    } catch (e) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Unable to preview: ${e.toString().replaceFirst("Exception: ", "")}'),
-          backgroundColor: Colors.redAccent,
-        ),
-      );
-      return;
+    if (MediaAccessService.isSignedUrlActive(rawUrl)) {
+      resolvedUrl = rawUrl;
+    } else {
+      try {
+        resolvedUrl = await MediaAccessService().resolveMediaUrl(
+          rawUrl,
+          s3Key: s3Key,
+          storageProvider: storageProvider,
+          courseId: courseId,
+        );
+      } catch (e) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Unable to preview: ${e.toString().replaceFirst("Exception: ", "")}'),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+        return;
+      }
     }
     if (!context.mounted) return;
     if (resolvedUrl.isEmpty) {

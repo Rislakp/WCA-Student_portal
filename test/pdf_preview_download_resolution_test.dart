@@ -289,4 +289,51 @@ void main() {
       expect(item['storageProvider'], 's3');
     });
   });
+
+  group('MediaAccessService - Performance & De-duplication Tests', () {
+    test('isSignedUrlActive returns true for freshly generated S3 signed URL with future expiry', () {
+      final now = DateTime.now().toUtc();
+      final year = now.year.toString().padLeft(4, '0');
+      final month = now.month.toString().padLeft(2, '0');
+      final day = now.day.toString().padLeft(2, '0');
+      final hour = now.hour.toString().padLeft(2, '0');
+      final minute = now.minute.toString().padLeft(2, '0');
+      final second = now.second.toString().padLeft(2, '0');
+      final amzDate = '${year}${month}${day}T${hour}${minute}${second}Z';
+
+      final activeUrl =
+          'https://whitecoat-media-prod.s3.us-east-1.amazonaws.com/pdfs/sample.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIA/20261015/us-east-1/s3/aws4_request&X-Amz-Date=$amzDate&X-Amz-Expires=3600&X-Amz-Signature=123456';
+
+      expect(MediaAccessService.isSignedUrlActive(activeUrl), isTrue);
+    });
+
+    test('isSignedUrlActive returns false for expired S3 signed URL', () {
+      const expiredUrl =
+          'https://whitecoat-media-prod.s3.us-east-1.amazonaws.com/pdfs/sample.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIA/20261015/us-east-1/s3/aws4_request&X-Amz-Date=20200101T000000Z&X-Amz-Expires=900&X-Amz-Signature=123456';
+
+      expect(MediaAccessService.isSignedUrlActive(expiredUrl), isFalse);
+    });
+
+    test('resolveMediaUrl skips backend API call when URL is already an active signed S3 URL', () async {
+      final now = DateTime.now().toUtc();
+      final amzDate =
+          '${now.year.toString().padLeft(4, '0')}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}T${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}${now.second.toString().padLeft(2, '0')}Z';
+      final activeSignedUrl =
+          'https://whitecoat-media-prod.s3.us-east-1.amazonaws.com/pdfs/fast.pdf?X-Amz-Date=$amzDate&X-Amz-Expires=3600&X-Amz-Signature=fresh';
+
+      var networkCallMade = false;
+      final service = MediaAccessService(
+        authService: _FakeAuthService(),
+        client: MockClient((_) async {
+          networkCallMade = true;
+          return http.Response('{"success":true,"url":"unused"}', 200);
+        }),
+      );
+
+      final result = await service.resolveMediaUrl(activeSignedUrl);
+
+      expect(result, activeSignedUrl);
+      expect(networkCallMade, isFalse, reason: 'Must not call API if URL is already actively signed');
+    });
+  });
 }
