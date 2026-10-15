@@ -114,6 +114,15 @@ class CourseProgressModel {
           .toList();
     }
 
+    final resolvedTotalItems = totalItems > 0 ? totalItems : totalLessons;
+    final resolvedCompletedItems =
+        completedItems > 0 ? completedItems : completedLessons;
+    final resolvedItemIds = itemIds.isNotEmpty ? itemIds : lessonIds;
+    final resolvedTotalLessons = totalLessons > 0 ? totalLessons : totalItems;
+    final resolvedCompletedLessons =
+        completedLessons > 0 ? completedLessons : completedItems;
+    final resolvedLessonIds = lessonIds.isNotEmpty ? lessonIds : itemIds;
+
     double progressPct = parseDouble(
       map['progressPercentage'] ??
           map['completionPercentage'] ??
@@ -132,11 +141,11 @@ class CourseProgressModel {
     } else if (progressVal >= 0) {
       progressPct = progressVal <= 1.0 ? progressVal * 100.0 : progressVal;
       progressVal = (progressPct / 100.0).clamp(0.0, 1.0);
-    } else if (totalItems > 0) {
-      progressVal = (completedItems / totalItems).clamp(0.0, 1.0);
+    } else if (resolvedTotalItems > 0) {
+      progressVal = (resolvedCompletedItems / resolvedTotalItems).clamp(0.0, 1.0);
       progressPct = progressVal * 100.0;
-    } else if (totalLessons > 0) {
-      progressVal = (completedLessons / totalLessons).clamp(0.0, 1.0);
+    } else if (resolvedTotalLessons > 0) {
+      progressVal = (resolvedCompletedLessons / resolvedTotalLessons).clamp(0.0, 1.0);
       progressPct = progressVal * 100.0;
     } else {
       progressPct = 0.0;
@@ -147,11 +156,11 @@ class CourseProgressModel {
         (map['status'] ?? map['progressStatus'] ?? '').toString().trim();
     if (rawStatus.isEmpty) {
       if (progressVal >= 1.0 ||
-          (totalItems > 0 && completedItems >= totalItems) ||
-          (totalLessons > 0 && completedLessons >= totalLessons)) {
+          (resolvedTotalItems > 0 && resolvedCompletedItems >= resolvedTotalItems) ||
+          (resolvedTotalLessons > 0 && resolvedCompletedLessons >= resolvedTotalLessons)) {
         rawStatus = 'Completed';
-      } else if (completedItems > 0 ||
-          completedLessons > 0 ||
+      } else if (resolvedCompletedItems > 0 ||
+          resolvedCompletedLessons > 0 ||
           progressVal > 0) {
         rawStatus = 'In Progress';
       } else {
@@ -190,12 +199,12 @@ class CourseProgressModel {
 
     return CourseProgressModel(
       courseId: (map['courseId'] ?? map['course_id'] ?? '').toString(),
-      totalItems: totalItems,
-      completedItems: completedItems,
-      completedItemIds: itemIds,
-      totalLessons: totalLessons,
-      completedLessons: completedLessons,
-      completedLessonIds: lessonIds,
+      totalItems: resolvedTotalItems,
+      completedItems: resolvedCompletedItems,
+      completedItemIds: resolvedItemIds,
+      totalLessons: resolvedTotalLessons,
+      completedLessons: resolvedCompletedLessons,
+      completedLessonIds: resolvedLessonIds,
       progressPercentage: progressPct,
       progress: progressVal,
       status: rawStatus,

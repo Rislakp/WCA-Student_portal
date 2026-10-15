@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
@@ -57,6 +58,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   final Map<int, bool> _expandedModules = {};
   final Map<String, Map<String, dynamic>> _localLessonProgress = {};
   final Map<String, Map<String, dynamic>> _serverLessonProgress = {};
+  final Set<String> _localCompletedItemIds = {};
   CourseProgressModel? _apiProgress;
   double _apiStudyTimeHours = 0.0;
   double _localStudyTimeSeconds = 0.0;
@@ -285,14 +287,24 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   }) {
     if (moduleId.isEmpty || lessonId.isEmpty) return;
     final previous =
-        _localLessonProgress[lessonId] ?? const <String, dynamic>{};
+        _localLessonProgress[lessonId] ?? _serverLessonProgress[lessonId] ?? const <String, dynamic>{};
+    final wasCompleted = _isLessonComplete(previous);
+
+    // Guard: Reopening or replaying an already-completed video must not un-complete it
+    final bool? effectiveVideoWatched = wasCompleted
+        ? true
+        : videoWatched;
+
     final next = <String, dynamic>{
       ...previous,
       if (videoProgress != null) 'videoProgress': videoProgress,
       if (videoDuration != null) 'videoDuration': videoDuration,
-      if (videoWatched != null) 'videoWatched': videoWatched,
+      if (effectiveVideoWatched != null) 'videoWatched': effectiveVideoWatched,
       if (pdfDownloaded != null) 'pdfDownloaded': pdfDownloaded,
     };
+    if (effectiveVideoWatched == true || pdfDownloaded == true) {
+      _localCompletedItemIds.add(lessonId);
+    }
     final previousPosition =
         (previous['videoProgress'] as num?)?.toDouble() ?? 0.0;
     final currentPosition = videoProgress ?? previousPosition;
@@ -312,7 +324,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       lessonId: lessonId,
       videoProgress: videoProgress,
       videoDuration: videoDuration,
-      videoWatched: videoWatched,
+      videoWatched: effectiveVideoWatched,
       pdfDownloaded: pdfDownloaded,
     )
         .then((success) {
@@ -355,6 +367,17 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     double? durationSeconds,
   }) async {
     if (moduleId.isEmpty || lessonId.isEmpty || itemId.isEmpty) return;
+    if (completed) {
+      if (mounted) {
+        setState(() {
+          _localCompletedItemIds.add(itemId);
+          _localCompletedItemIds.add(lessonId);
+        });
+      } else {
+        _localCompletedItemIds.add(itemId);
+        _localCompletedItemIds.add(lessonId);
+      }
+    }
     try {
       final result = await _courseService.updateContentItemProgress(
         courseId: _course.courseId,
@@ -366,12 +389,18 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         durationSeconds: durationSeconds,
       );
 
-      Map<String, dynamic>? progressData = result;
+      Map<String, dynamic>? progressData;
       // Fetch authoritative progress from server to synchronize
       final freshProgress =
           await _courseService.getCourseProgress(_course.courseId);
       if (freshProgress != null) {
         progressData = freshProgress;
+      } else if (result != null &&
+          (result.containsKey('completedItems') ||
+              result.containsKey('totalItems') ||
+              result.containsKey('data') ||
+              result.containsKey('progress'))) {
+        progressData = result;
       }
 
       if (progressData != null && mounted) {
@@ -1380,6 +1409,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
           if (lessonMap['progress'] is Map)
             ...Map<String, dynamic>.from(lessonMap['progress'] as Map),
           ...?_serverLessonProgress[lessonId],
+          ...?_localLessonProgress[lessonId],
         };
         if (!_isLessonComplete(progress)) continue;
         _activityLogs.add({
@@ -2773,7 +2803,17 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
 
               double sessionWatchedSeconds = 0.0;
               double lastReportedPos = 0.0;
-              bool videoCompletionTriggered = false;
+              final previousLessonProgress = <String, dynamic>{
+                ...?_serverLessonProgress[lessonId],
+                ...?_localLessonProgress[lessonId],
+              };
+              final bool alreadyCompleted = _isLessonComplete(previousLessonProgress) ||
+                  _localCompletedItemIds.contains(itemId) ||
+                  _localCompletedItemIds.contains(lessonId) ||
+                  (_apiProgress?.completedItemIds.contains(itemId) ?? false) ||
+                  (_apiProgress?.completedLessonIds.contains(lessonId) ?? false);
+
+              bool videoCompletionTriggered = alreadyCompleted;
 
               await VideoPlayerModal.show(
                 context,
@@ -2822,7 +2862,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                       itemType: 'videoPart',
                       completed: true,
                     );
-                  } else if (!videoCompletionTriggered) {
+                  } else if (!videoCompletionTriggered && !alreadyCompleted) {
                     _recordLessonProgress(
                       moduleId: moduleId,
                       lessonId: lessonId,
@@ -3593,6 +3633,12 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     int localTotalItems = 0;
     int localCompletedItems = 0;
 
+    final Set<String> allCompletedIds = {
+      if (_apiProgress != null) ..._apiProgress!.completedItemIds,
+      if (_apiProgress != null) ..._apiProgress!.completedLessonIds,
+      ..._localCompletedItemIds,
+    };
+
     for (var m in course.modules) {
       final lessons = m['lessons'] as List? ?? [];
       for (var l in lessons) {
@@ -3604,6 +3650,11 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
           ...?_serverLessonProgress[lessonId],
           ...?_localLessonProgress[lessonId],
         };
+        final bool lessonIsComplete = _isLessonComplete(pMap) ||
+            (lessonId.isNotEmpty && allCompletedIds.contains(lessonId));
+
+        int lessonItemCount = 0;
+        int lessonCompletedCount = 0;
 
         // Count video parts
         final vp = lMap['videoParts'] ??
@@ -3611,62 +3662,107 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             lMap['subVideos'] ??
             lMap['videoList'];
         if (vp is List && vp.isNotEmpty) {
-          localTotalItems += vp.length;
+          lessonItemCount += vp.length;
+          for (var i = 0; i < vp.length; i++) {
+            final v = vp[i];
+            final vMap = v is Map ? v : {};
+            final vId = (vMap['_id'] ??
+                    vMap['id'] ??
+                    vMap['videoPartId'] ??
+                    vMap['videoId'] ??
+                    '')
+                .toString();
+            final resolvedVId =
+                vId.isNotEmpty ? vId : '$lessonId:videoParts:$i';
+            if (lessonIsComplete ||
+                allCompletedIds.contains(resolvedVId) ||
+                (vId.isNotEmpty && allCompletedIds.contains(vId))) {
+              lessonCompletedCount++;
+            }
+          }
         } else if ((lMap['videoUrl'] ?? lMap['mediaUrlOrPath'] ?? '')
             .toString()
             .trim()
             .isNotEmpty) {
-          localTotalItems += 1;
+          lessonItemCount += 1;
+          if (lessonIsComplete ||
+              (lessonId.isNotEmpty && allCompletedIds.contains(lessonId)) ||
+              allCompletedIds.contains('$lessonId:videoParts:0')) {
+            lessonCompletedCount++;
+          }
         }
 
         // Count study notes, pdfs, assignments, worksheets, attachments
-        localTotalItems += _countDisplayedStudyMaterials(lMap);
-
-        if (_isLessonComplete(pMap)) {
-          localCompletedItems++;
+        final studyMatsCount = _countDisplayedStudyMaterials(lMap);
+        lessonItemCount += studyMatsCount;
+        if (studyMatsCount > 0) {
+          if (lessonIsComplete) {
+            lessonCompletedCount += studyMatsCount;
+          }
         }
+
+        if (lessonItemCount == 0) {
+          lessonItemCount = 1;
+          if (lessonIsComplete) {
+            lessonCompletedCount = 1;
+          }
+        }
+
+        localTotalItems += lessonItemCount;
+        localCompletedItems += lessonCompletedCount.clamp(0, lessonItemCount);
       }
     }
 
-    final int effectiveTotalItems =
-        (_apiProgress != null && _apiProgress!.totalItems > 0)
-            ? _apiProgress!.totalItems
-            : (localTotalItems > 0 ? localTotalItems : 1);
+    final int apiTotal = (_apiProgress != null && _apiProgress!.totalItems > 0)
+        ? _apiProgress!.totalItems
+        : (_apiProgress != null && _apiProgress!.totalLessons > 0
+            ? _apiProgress!.totalLessons
+            : 0);
 
-    final int effectiveCompletedItems = _apiProgress != null
+    final int effectiveTotalItems = apiTotal > 0
+        ? apiTotal
+        : (localTotalItems > 0 ? localTotalItems : 1);
+
+    final int apiCompleted = _apiProgress != null
         ? (_apiProgress!.completedItems > 0
             ? _apiProgress!.completedItems
             : (_apiProgress!.completedItemIds.isNotEmpty
                 ? _apiProgress!.completedItemIds.length
-                : _apiProgress!.completedItems))
-        : localCompletedItems;
+                : (_apiProgress!.completedLessons > 0
+                    ? _apiProgress!.completedLessons
+                    : 0)))
+        : 0;
+
+    final int effectiveCompletedItems =
+        math.max(apiCompleted, localCompletedItems).clamp(0, effectiveTotalItems);
 
     final int completedItems = isEnrolled ? effectiveCompletedItems : 0;
     final int totalItems = isEnrolled ? effectiveTotalItems : localTotalItems;
 
     final double progressRatio = isEnrolled
-        ? ((_apiProgress != null &&
-                (_apiProgress!.totalItems > 0 || _apiProgress!.progress > 0))
-            ? _apiProgress!.progress
-            : (totalItems > 0
-                ? (completedItems / totalItems).clamp(0.0, 1.0)
-                : 0.0))
+        ? (totalItems > 0
+            ? (completedItems / totalItems).clamp(0.0, 1.0)
+            : 0.0)
         : 0.0;
 
     final int progressPercent = isEnrolled
-        ? ((_apiProgress != null &&
-                (_apiProgress!.totalItems > 0 ||
-                    _apiProgress!.progressPercentage > 0))
-            ? _apiProgress!.progressPercentage.toInt()
-            : (progressRatio * 100).toInt())
+        ? (completedItems >= totalItems && totalItems > 0
+            ? 100
+            : (completedItems == apiCompleted &&
+                    _apiProgress != null &&
+                    _apiProgress!.progressPercentage > 0)
+                ? _apiProgress!.progressPercentage.toInt()
+                : (progressRatio * 100).toInt())
         : 0;
 
     final String effectiveStatus = isEnrolled
-        ? ((_apiProgress != null && _apiProgress!.status.isNotEmpty)
-            ? _apiProgress!.status
-            : (totalItems > 0 && completedItems >= totalItems
-                ? 'Completed'
-                : (completedItems > 0 ? 'In Progress' : 'Not Started')))
+        ? (totalItems > 0 && completedItems >= totalItems
+            ? 'Completed'
+            : (completedItems > 0
+                ? 'In Progress'
+                : (_apiProgress?.status.isNotEmpty == true
+                    ? _apiProgress!.status
+                    : 'Not Started')))
         : 'Not Started';
 
     final double effectiveStudyHours = _apiProgress != null &&
