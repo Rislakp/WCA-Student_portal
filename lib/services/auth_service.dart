@@ -4,15 +4,24 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:student_frontend/core/constants/api_constants.dart';
+import 'package:student_frontend/core/errors/session_expired_exception.dart';
 import 'package:student_frontend/models/auth_model.dart';
 import 'package:student_frontend/services/auth_storage.dart';
+import 'package:student_frontend/services/authenticated_http_client.dart';
+import 'package:student_frontend/widgets/dashboard/appbar.dart';
 
 /// Authentication Service managing student and admin login, registration,
 /// session persistence with Hive, and token storage in SharedPreferences.
 class AuthService {
+  AuthService({http.Client? client}) : _client = client;
+
+  final http.Client? _client;
+  http.Client get _httpClient => _client ?? AuthenticatedHttpClient.instance;
+
   /// Render instances can need tens of seconds to wake after inactivity.
   static const Duration loginRequestTimeout = Duration(seconds: 60);
   static const String _authTokenKey = 'auth_token';
+  static const String _refreshTokenKey = 'refresh_token';
   static const String _userRoleKey = 'user_role';
   static const String _userDataKey = 'user_data';
   static const String _lastLoginTimestampKey = 'last_login_timestamp';
@@ -63,8 +72,13 @@ class AuthService {
       debugPrint('==================================================');
 
       if (isSuccessStatus && isSuccessFlag) {
-        final String? token =
-            responseData['token'] ?? responseData['data']?['token'];
+        final String? token = responseData['token'] ??
+            responseData['accessToken'] ??
+            responseData['data']?['token'] ??
+            responseData['data']?['accessToken'];
+
+        final String? refreshToken = responseData['refreshToken'] ??
+            responseData['data']?['refreshToken'];
 
         final dynamic userObj = responseData['user'] ??
             responseData['data']?['user'] ??
@@ -162,6 +176,8 @@ class AuthService {
         // ========================================================
         final sessionData = <String, dynamic>{
           'token': token,
+          if (refreshToken != null && refreshToken.isNotEmpty)
+            'refreshToken': refreshToken,
           'role': role,
           'isLoggedIn': true,
           'userEmail': emailOrUsername,
@@ -181,6 +197,9 @@ class AuthService {
         // Save to SharedPreferences
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString(_authTokenKey, token);
+        if (refreshToken != null && refreshToken.isNotEmpty) {
+          await prefs.setString(_refreshTokenKey, refreshToken);
+        }
         await prefs.setString(_userRoleKey, role);
         await prefs.setString(_lastLoginTimestampKey, loginTimestamp);
         await prefs.setBool('isApproved', isApproved);
@@ -201,6 +220,8 @@ class AuthService {
 
         return {
           'token': token,
+          'accessToken': token,
+          'refreshToken': refreshToken,
           'studentId': studentId,
           'role': role,
           'user': userObj,
@@ -357,8 +378,12 @@ class AuthService {
           responseData['success'] == true || responseData['success'] == null;
 
       if (isSuccessStatus && isSuccessFlag) {
-        final String? token =
-            responseData['token'] ?? responseData['data']?['token'];
+        final String? token = responseData['token'] ??
+            responseData['accessToken'] ??
+            responseData['data']?['token'] ??
+            responseData['data']?['accessToken'];
+        final String? refreshToken = responseData['refreshToken'] ??
+            responseData['data']?['refreshToken'];
         final dynamic userObj = responseData['user'] ??
             responseData['data']?['user'] ??
             responseData['student'] ??
@@ -404,9 +429,12 @@ class AuthService {
         final sessionData = <String, dynamic>{};
         if (token != null && token.isNotEmpty) {
           sessionData['token'] = token;
+          if (refreshToken != null && refreshToken.isNotEmpty) {
+            sessionData['refreshToken'] = refreshToken;
+          }
           sessionData['role'] = 'student';
           sessionData['isLoggedIn'] = true;
-          await saveToken(token);
+          await saveTokens(accessToken: token, refreshToken: refreshToken);
         }
 
         sessionData['isApproved'] = isApproved;
@@ -720,15 +748,40 @@ class AuthService {
   }
 
   /// Clears saved session data from Hive & SharedPreferences and logs out.
-  Future<void> logout([BuildContext? context]) async {
+  Future<void> logout([BuildContext? context, bool notifyServer = true]) async {
     try {
+      if (notifyServer) {
+        final token = await getToken();
+        if (token != null && token.isNotEmpty) {
+          try {
+            await http.post(
+              Uri.parse(ApiConstants.logout),
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer $token',
+              },
+            ).timeout(const Duration(seconds: 5));
+          } catch (e) {
+            debugPrint('AuthService.logout server notification error (ignoring): $e');
+          }
+        }
+      }
+
       await AuthStorage.clear();
 
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_authTokenKey);
+      await prefs.remove(_refreshTokenKey);
       await prefs.remove(_userRoleKey);
       await prefs.remove(_userDataKey);
       await prefs.remove(_lastLoginTimestampKey);
+      await prefs.remove('isApproved');
+      await prefs.remove('accountStatus');
+      await prefs.remove('userEmail');
+      await prefs.remove('studentId');
+
+      // Trigger app-wide reactive state updates
+      CustomAppBar.authNotifier.value++;
 
       if (context != null && context.mounted) {
         Navigator.of(context).pushNamedAndRemoveUntil('/', (route) => false);
@@ -743,13 +796,63 @@ class AuthService {
   Future<String?> getToken() async {
     try {
       final String? token = await AuthStorage.read<String>('token');
-      if (token != null && token.isNotEmpty) return token;
+      if (token != null && token.trim().isNotEmpty) return token.trim();
 
       final prefs = await SharedPreferences.getInstance();
-      return prefs.getString(_authTokenKey);
+      final String? prefToken = prefs.getString(_authTokenKey);
+      if (prefToken != null && prefToken.trim().isNotEmpty) return prefToken.trim();
+      return null;
     } catch (e) {
       debugPrint('AuthService.getToken error: $e');
       return null;
+    }
+  }
+
+  /// Retrieves the saved refresh token from Hive or SharedPreferences.
+  Future<String?> getRefreshToken() async {
+    try {
+      final String? token = await AuthStorage.read<String>('refreshToken');
+      if (token != null && token.trim().isNotEmpty) return token.trim();
+
+      final prefs = await SharedPreferences.getInstance();
+      final String? prefToken = prefs.getString(_refreshTokenKey);
+      if (prefToken != null && prefToken.trim().isNotEmpty) return prefToken.trim();
+      return null;
+    } catch (e) {
+      debugPrint('AuthService.getRefreshToken error: $e');
+      return null;
+    }
+  }
+
+  /// Explicitly saves the refresh token to local storage.
+  Future<void> saveRefreshToken(String refreshToken) async {
+    final clean = refreshToken.trim();
+    if (clean.isEmpty) return;
+    await AuthStorage.write('refreshToken', clean);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_refreshTokenKey, clean);
+  }
+
+  /// Saves both access and refresh tokens to Hive and SharedPreferences.
+  Future<void> saveTokens({
+    required String accessToken,
+    String? refreshToken,
+  }) async {
+    final cleanAccess = accessToken.trim();
+    final cleanRefresh = refreshToken?.trim();
+
+    final sessionMap = <String, dynamic>{
+      'token': cleanAccess,
+    };
+    if (cleanRefresh != null && cleanRefresh.isNotEmpty) {
+      sessionMap['refreshToken'] = cleanRefresh;
+    }
+    await AuthStorage.writeAll(sessionMap);
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_authTokenKey, cleanAccess);
+    if (cleanRefresh != null && cleanRefresh.isNotEmpty) {
+      await prefs.setString(_refreshTokenKey, cleanRefresh);
     }
   }
 
@@ -809,14 +912,150 @@ class AuthService {
 
   /// Helper to save JWT token to SharedPreferences.
   Future<void> saveToken(String token) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_authTokenKey, token);
+    await saveTokens(accessToken: token);
   }
 
   /// Checks if a valid session / student authentication token exists.
   Future<bool> isLoggedIn() async {
     final token = await getToken();
-    return token != null && token.trim().isNotEmpty;
+    final refreshToken = await getRefreshToken();
+    return (token != null && token.trim().isNotEmpty) ||
+        (refreshToken != null && refreshToken.trim().isNotEmpty);
+  }
+
+  static Future<String?>? _inFlightRefresh;
+
+  /// Refreshes the access token using the stored refresh token.
+  /// Deduplicates concurrent in-flight refresh calls into a single operation.
+  Future<String?> refreshAccessToken({
+    http.Client? client,
+    String? staleToken,
+  }) async {
+    final currentToken = await getToken();
+    if (staleToken != null &&
+        currentToken != null &&
+        currentToken.isNotEmpty &&
+        currentToken != staleToken) {
+      debugPrint('[AUTH REFRESH] Token was already refreshed by another concurrent request.');
+      return currentToken;
+    }
+
+    if (_inFlightRefresh != null) {
+      debugPrint('[AUTH REFRESH] Deduplicating in-flight refreshAccessToken request.');
+      return _inFlightRefresh!;
+    }
+
+    final future = _performRefreshToken(client: client);
+    _inFlightRefresh = future;
+    try {
+      final res = await future;
+      return res;
+    } finally {
+      _inFlightRefresh = null;
+    }
+  }
+
+  Future<String?> _performRefreshToken({http.Client? client}) async {
+    final refreshToken = await getRefreshToken();
+    if (refreshToken == null || refreshToken.trim().isEmpty) {
+      debugPrint('[AUTH REFRESH] No refresh token found in storage.');
+      await logout(null, false);
+      throw const SessionExpiredException(
+        'Your session has expired. Please log in again.',
+        'REFRESH_TOKEN_REQUIRED',
+      );
+    }
+
+    final Uri url = Uri.parse(ApiConstants.refresh);
+    final httpClient = client ?? http.Client();
+
+    try {
+      final response = await httpClient.post(
+        url,
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body: jsonEncode({
+          'refreshToken': refreshToken.trim(),
+        }),
+      ).timeout(const Duration(seconds: 15));
+
+      debugPrint('[AUTH REFRESH] Refresh HTTP status: ${response.statusCode}');
+
+      dynamic decoded;
+      try {
+        decoded = json.decode(response.body);
+      } catch (_) {
+        decoded = null;
+      }
+
+      final Map<String, dynamic> responseData =
+          decoded is Map<String, dynamic> ? decoded : {};
+
+      final bool isSuccessStatus =
+          response.statusCode == 200 || response.statusCode == 201;
+      final bool isSuccessFlag = responseData['success'] == true;
+
+      if (isSuccessStatus && isSuccessFlag) {
+        final String? newAccessToken = responseData['accessToken'] ??
+            responseData['token'] ??
+            responseData['data']?['accessToken'] ??
+            responseData['data']?['token'];
+
+        final String? newRefreshToken = responseData['refreshToken'] ??
+            responseData['data']?['refreshToken'] ??
+            refreshToken;
+
+        if (newAccessToken == null || newAccessToken.isEmpty) {
+          await logout(null, false);
+          throw const SessionExpiredException(
+            'Malformed refresh response received from server.',
+            'INVALID_REFRESH_RESPONSE',
+          );
+        }
+
+        await saveTokens(
+          accessToken: newAccessToken,
+          refreshToken: newRefreshToken,
+        );
+
+        // Update cached user data if provided
+        final dynamic userObj =
+            responseData['user'] ?? responseData['data']?['user'];
+        if (userObj is Map) {
+          try {
+            final userModel =
+                UserModel.fromJson(Map<String, dynamic>.from(userObj));
+            await AuthStorage.write('user', jsonEncode(userModel.toJson()));
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setString(_userDataKey, jsonEncode(userModel.toJson()));
+          } catch (_) {}
+        }
+
+        debugPrint('[AUTH REFRESH] Token refresh succeeded and saved.');
+        return newAccessToken;
+      } else {
+        final String code =
+            responseData['code']?.toString() ?? 'REFRESH_FAILED';
+        final String message = responseData['message']?.toString() ??
+            responseData['error']?.toString() ??
+            'Your session has expired. Please log in again.';
+
+        debugPrint('[AUTH REFRESH ERROR] Status ${response.statusCode}, Code: $code');
+        await logout(null, false);
+        throw SessionExpiredException(message, code);
+      }
+    } on TimeoutException {
+      throw Exception('Connection timed out while refreshing session.');
+    } on http.ClientException {
+      rethrow;
+    } catch (e) {
+      if (e is SessionExpiredException) rethrow;
+      debugPrint('[AUTH REFRESH] Unexpected refresh error: $e');
+      await logout(null, false);
+      throw SessionExpiredException('Session expired. Please log in again.');
+    }
   }
 
   /// Retrieves the current authenticated student/user profile from local storage.
@@ -923,7 +1162,7 @@ class AuthService {
 
       http.Response response;
       try {
-        response = await http.get(
+        response = await _httpClient.get(
           profileEndpoint,
           headers: headers,
         ).timeout(
@@ -947,7 +1186,7 @@ class AuthService {
             Uri.parse('${ApiConstants.baseUrl}/v1/student/profile');
         debugPrint('[PROFILE INFO] Primary endpoint returned ${response.statusCode}. Falling back to $profileEndpoint...');
         try {
-          response = await http.get(
+          response = await _httpClient.get(
             profileEndpoint,
             headers: headers,
           ).timeout(

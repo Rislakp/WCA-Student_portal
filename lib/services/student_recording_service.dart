@@ -5,9 +5,15 @@ import 'package:http/http.dart' as http;
 import 'package:student_frontend/core/constants/api_constants.dart';
 import 'package:student_frontend/pages/live_classes/models/live_class_model.dart';
 import 'package:student_frontend/services/auth_service.dart';
+import 'package:student_frontend/services/authenticated_http_client.dart';
 
 class StudentRecordingService {
-  final AuthService _authService = AuthService();
+  StudentRecordingService({http.Client? client, AuthService? authService})
+      : _client = client ?? AuthenticatedHttpClient.instance,
+        _authService = authService ?? AuthService();
+
+  final http.Client _client;
+  final AuthService _authService;
 
   Future<List<LiveClassModel>> getCourseRecordings() async {
     final user = await _authService.getCurrentUser();
@@ -31,7 +37,7 @@ class StudentRecordingService {
       ApiConstants.liveRecords
     ]) {
       try {
-        final response = await http.get(Uri.parse(endpoint), headers: headers);
+        final response = await _client.get(Uri.parse(endpoint), headers: headers);
         if (response.statusCode == 404) continue;
         if (response.statusCode != 200) {
           throw Exception('Unable to load live classes.');

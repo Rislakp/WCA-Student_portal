@@ -1,15 +1,14 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:student_frontend/core/constants/api_constants.dart';
 import 'package:student_frontend/models/active_exam_model.dart';
 import 'package:student_frontend/models/student_exam_model.dart';
 import 'package:student_frontend/models/test_result_model.dart';
-import 'package:student_frontend/services/auth_service.dart';
-import 'package:student_frontend/services/auth_storage.dart';
 import 'package:student_frontend/models/auth_model.dart';
 import 'package:student_frontend/models/student_result_model.dart';
+import 'package:student_frontend/services/auth_service.dart';
+import 'package:student_frontend/services/authenticated_http_client.dart';
 import 'package:student_frontend/services/student_result_service.dart';
 
 /// Service responsible for fetching available mock exams, starting exam sessions,
@@ -18,19 +17,16 @@ import 'package:student_frontend/services/student_result_service.dart';
 /// Uses [ApiConstants.studentExams] as the base URL so the [ApiConstants.isLocalDev]
 /// toggle is honoured automatically.
 class StudentExamService {
-  /// Retrieves the JWT token, checking Hive first then SharedPreferences.
-  /// This mirrors [AuthService.getToken()] to avoid false "Session expired" errors.
-  Future<String?> _getAuthToken() async {
-    try {
-      final String? hiveToken = await AuthStorage.read<String>('token');
-      if (hiveToken != null && hiveToken.isNotEmpty) return hiveToken;
-    } catch (e) {
-      debugPrint('StudentExamService: Hive token read failed: $e');
-    }
+  StudentExamService({http.Client? client, AuthService? authService})
+      : _client = client ?? AuthenticatedHttpClient.instance,
+        _authService = authService ?? AuthService();
 
-    // Fallback to SharedPreferences
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('auth_token');
+  final http.Client _client;
+  final AuthService _authService;
+
+  /// Retrieves the JWT token, checking Hive first then SharedPreferences.
+  Future<String?> _getAuthToken() async {
+    return await _authService.getToken();
   }
 
   /// Fetches available exams for the authenticated student, optionally filtered
@@ -235,7 +231,7 @@ class StudentExamService {
     };
 
     try {
-      final response = await http.get(url, headers: headers);
+      final response = await _client.get(url, headers: headers);
       debugPrint('getAvailableExams status: ${response.statusCode}');
       debugPrint('getAvailableExams body length: ${response.body.length}');
 
@@ -305,7 +301,7 @@ class StudentExamService {
               'Cache-Control': 'no-cache, no-store, must-revalidate',
               'Pragma': 'no-cache',
             };
-            final retryResponse = await http.get(retryUrl, headers: retryHeaders);
+            final retryResponse = await _client.get(retryUrl, headers: retryHeaders);
             debugPrint('[getAvailableExams] Retry response status: ${retryResponse.statusCode}');
             if (retryResponse.statusCode == 200 && retryResponse.body.isNotEmpty) {
               final decoded = json.decode(retryResponse.body);
@@ -492,7 +488,7 @@ class StudentExamService {
     };
 
     try {
-      final response = await http.get(url, headers: headers);
+      final response = await _client.get(url, headers: headers);
       debugPrint('getUnaniStudentExams status: ${response.statusCode}');
 
       if (response.statusCode == 200) {
@@ -590,7 +586,7 @@ class StudentExamService {
     };
 
     try {
-      final response = await http.get(url, headers: headers);
+      final response = await _client.get(url, headers: headers);
       debugPrint('startExam status: ${response.statusCode}');
       debugPrint('startExam body: ${response.body}');
 
@@ -711,7 +707,7 @@ class StudentExamService {
     };
 
     try {
-      final response = await http.post(
+      final response = await _client.post(
         url,
         headers: headers,
         body: json.encode(body),
@@ -779,7 +775,7 @@ class StudentExamService {
     };
 
     try {
-      final response = await http.get(Uri.parse(url), headers: headers);
+      final response = await _client.get(Uri.parse(url), headers: headers);
       debugPrint('downloadAnswerKeyPdf status: ${response.statusCode}');
 
       if (response.statusCode == 200) {

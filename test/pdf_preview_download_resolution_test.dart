@@ -299,7 +299,7 @@ void main() {
       final hour = now.hour.toString().padLeft(2, '0');
       final minute = now.minute.toString().padLeft(2, '0');
       final second = now.second.toString().padLeft(2, '0');
-      final amzDate = '${year}${month}${day}T${hour}${minute}${second}Z';
+      final amzDate = '$year$month$day' 'T$hour$minute${second}Z';
 
       final activeUrl =
           'https://whitecoat-media-prod.s3.us-east-1.amazonaws.com/pdfs/sample.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIA/20261015/us-east-1/s3/aws4_request&X-Amz-Date=$amzDate&X-Amz-Expires=3600&X-Amz-Signature=123456';

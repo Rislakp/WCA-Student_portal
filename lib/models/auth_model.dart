@@ -352,6 +352,9 @@ class UserModel {
 class AuthResponse {
   final bool success;
   final String? token;
+  final String? accessToken;
+  final String? refreshToken;
+  final String? expiresIn;
   final UserModel? user;
   final String? role;
   final String? message;
@@ -359,6 +362,9 @@ class AuthResponse {
   const AuthResponse({
     required this.success,
     this.token,
+    this.accessToken,
+    this.refreshToken,
+    this.expiresIn,
     this.user,
     this.role,
     this.message,
@@ -369,12 +375,25 @@ class AuthResponse {
         json['status'] == true ||
         json['status'] == 'success' ||
         json['token'] != null ||
-        json['data']?['token'] != null;
+        json['accessToken'] != null ||
+        json['data']?['token'] != null ||
+        json['data']?['accessToken'] != null;
 
     final token = json['token'] ??
         json['data']?['token'] ??
         json['accessToken'] ??
+        json['data']?['accessToken'] ??
         (isSuccess ? 'authenticated_session' : null);
+
+    final accessToken = json['accessToken'] ??
+        json['data']?['accessToken'] ??
+        token;
+
+    final refreshToken = json['refreshToken'] ??
+        json['data']?['refreshToken'];
+
+    final expiresIn = json['expiresIn'] ??
+        json['data']?['expiresIn'];
 
     Map<String, dynamic>? userData;
     if (json['user'] is Map<String, dynamic>) {
@@ -396,9 +415,25 @@ class AuthResponse {
     return AuthResponse(
       success: isSuccess,
       token: token?.toString(),
+      accessToken: accessToken?.toString(),
+      refreshToken: refreshToken?.toString(),
+      expiresIn: expiresIn?.toString(),
       user: user,
       role: role,
       message: message?.toString(),
     );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'success': success,
+      if (token != null) 'token': token,
+      if (accessToken != null) 'accessToken': accessToken,
+      if (refreshToken != null) 'refreshToken': refreshToken,
+      if (expiresIn != null) 'expiresIn': expiresIn,
+      if (user != null) 'user': user!.toJson(),
+      if (role != null) 'role': role,
+      if (message != null) 'message': message,
+    };
   }
 }

@@ -5,10 +5,11 @@ import 'package:student_frontend/core/constants/api_constants.dart';
 import 'package:student_frontend/models/auth_model.dart';
 import 'package:student_frontend/pages/courses/models/course_model.dart';
 import 'package:student_frontend/services/auth_service.dart';
+import 'package:student_frontend/services/authenticated_http_client.dart';
 
 class CourseService {
   CourseService({http.Client? client, AuthService? authService})
-      : _client = client ?? http.Client(),
+      : _client = client ?? AuthenticatedHttpClient.instance,
         _authService = authService ?? AuthService();
 
   final http.Client _client;
@@ -401,7 +402,7 @@ class CourseService {
     }
 
     try {
-      final response = await http
+      final response = await _client
           .get(url, headers: headers)
           .timeout(const Duration(seconds: 10));
 
@@ -741,7 +742,7 @@ class CourseService {
 
     for (final url in candidateUrls) {
       try {
-        final response = await http
+        final response = await _client
             .get(url, headers: headers)
             .timeout(const Duration(seconds: 10));
         if (response.statusCode == 200 || response.statusCode == 201) {
@@ -803,7 +804,7 @@ class CourseService {
 
     for (final url in candidateUrls) {
       try {
-        final response = await http
+        final response = await _client
             .patch(
               url,
               headers: headers,
@@ -882,7 +883,7 @@ class CourseService {
 
     for (final url in candidateUrls) {
       try {
-        final response = await http
+        final response = await _client
             .patch(
               url,
               headers: headers,
@@ -955,7 +956,7 @@ class CourseService {
 
     for (final url in candidateUrls) {
       try {
-        final response = await http
+        final response = await _client
             .post(
               url,
               headers: headers,

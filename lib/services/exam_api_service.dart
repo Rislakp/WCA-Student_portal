@@ -3,13 +3,20 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:student_frontend/core/constants/api_constants.dart';
+import 'package:student_frontend/services/auth_service.dart';
+import 'package:student_frontend/services/authenticated_http_client.dart';
 
 class ExamApiService {
+  ExamApiService({http.Client? client, AuthService? authService})
+      : _client = client ?? AuthenticatedHttpClient.instance,
+        _authService = authService ?? AuthService();
+
+  final http.Client _client;
+  final AuthService _authService;
+
   Future<String?> _getToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('auth_token');
+    return await _authService.getToken();
   }
 
   // Extract MCQs from PDF
@@ -71,7 +78,7 @@ class ExamApiService {
         }
       }
 
-      final streamedResponse = await request.send();
+      final streamedResponse = await _client.send(request);
       final response = await http.Response.fromStream(streamedResponse);
 
       debugPrint('STATUS (POST Multipart): ${streamedResponse.statusCode}');
@@ -140,7 +147,7 @@ class ExamApiService {
     debugPrint('BODY (POST JSON): $body');
 
     try {
-      final response = await http.post(
+      final response = await _client.post(
         url,
         headers: headers,
         body: body,

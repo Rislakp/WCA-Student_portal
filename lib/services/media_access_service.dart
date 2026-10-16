@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:student_frontend/core/constants/api_constants.dart';
 import 'package:student_frontend/services/auth_service.dart';
+import 'package:student_frontend/services/authenticated_http_client.dart';
 import 'package:student_frontend/utils/document_viewer_utils.dart';
 
 class _CachedMediaUrl {
@@ -13,7 +14,7 @@ class _CachedMediaUrl {
 
 class MediaAccessService {
   MediaAccessService({http.Client? client, AuthService? authService})
-      : _client = client ?? http.Client(),
+      : _client = client ?? AuthenticatedHttpClient.instance,
         _authService = authService ?? AuthService(),
         _isMockClient = client != null;
 

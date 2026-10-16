@@ -1,31 +1,24 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:student_frontend/core/constants/api_constants.dart';
 import 'package:student_frontend/models/student_result_model.dart';
 import 'package:student_frontend/services/auth_service.dart';
-import 'package:student_frontend/services/auth_storage.dart';
+import 'package:student_frontend/services/authenticated_http_client.dart';
 import 'package:student_frontend/services/student_exam_service.dart';
 
 /// Service responsible for fetching student exam results from backend API.
 class StudentResultService {
-  static const String _authTokenKey = 'auth_token';
+  StudentResultService({http.Client? client, AuthService? authService})
+      : _client = client ?? AuthenticatedHttpClient.instance,
+        _authService = authService ?? AuthService();
 
-  /// Retrieves the saved student auth token from Hive (or SharedPreferences).
+  final http.Client _client;
+  final AuthService _authService;
+
+  /// Retrieves the saved student auth token.
   Future<String?> _getToken() async {
-    try {
-      final String? token = await AuthStorage.read<String>('token');
-      if (token != null && token.trim().isNotEmpty) {
-        return token.trim();
-      }
-
-      final prefs = await SharedPreferences.getInstance();
-      return prefs.getString(_authTokenKey)?.trim();
-    } catch (e) {
-      debugPrint('StudentResultService._getToken error: $e');
-      return null;
-    }
+    return await _authService.getToken();
   }
 
   /// Fetches exam results for the authenticated student, optionally filtered by [testType].
@@ -78,7 +71,7 @@ class StudentResultService {
     };
 
     try {
-      final response = await http.get(url, headers: headers);
+      final response = await _client.get(url, headers: headers);
       debugPrint('[STUDENT RESULTS DEBUG] URL: $url');
       debugPrint('[STUDENT RESULTS DEBUG] Status: ${response.statusCode}');
       debugPrint('[STUDENT RESULTS DEBUG] Response received');

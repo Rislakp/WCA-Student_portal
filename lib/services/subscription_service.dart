@@ -4,10 +4,16 @@ import 'package:http/http.dart' as http;
 import 'package:student_frontend/core/constants/api_constants.dart';
 import 'package:student_frontend/models/subscription_model.dart';
 import 'package:student_frontend/services/auth_service.dart';
+import 'package:student_frontend/services/authenticated_http_client.dart';
 
 /// Service responsible for fetching dynamic subscription plans and handling student plan selection.
 class SubscriptionService {
-  final AuthService _authService = AuthService();
+  SubscriptionService({http.Client? client, AuthService? authService})
+      : _client = client ?? AuthenticatedHttpClient.instance,
+        _authService = authService ?? AuthService();
+
+  final http.Client _client;
+  final AuthService _authService;
 
   /// GET `/api/v1/subscriptions/plans`
   /// Fetches list of active subscription plans for students.
@@ -20,7 +26,7 @@ class SubscriptionService {
     };
 
     try {
-      final response = await http.get(url, headers: headers);
+      final response = await _client.get(url, headers: headers);
       debugPrint('SubscriptionService response status: ${response.statusCode}');
 
       if (response.statusCode == 200) {
@@ -83,7 +89,7 @@ class SubscriptionService {
     final String requestBody = json.encode({'planId': planId});
 
     try {
-      final response = await http.post(
+      final response = await _client.post(
         url,
         headers: headers,
         body: requestBody,

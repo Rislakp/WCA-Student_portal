@@ -1,12 +1,11 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:student_frontend/core/constants/api_constants.dart';
 import 'package:student_frontend/models/student_exam_model.dart';
 import 'package:student_frontend/models/student_result_model.dart';
 import 'package:student_frontend/services/auth_service.dart';
-import 'package:student_frontend/services/auth_storage.dart';
+import 'package:student_frontend/services/authenticated_http_client.dart';
 import 'package:student_frontend/services/student_result_service.dart';
 
 /// Service dedicated to fetching and managing Grand Mock tests.
@@ -15,18 +14,16 @@ import 'package:student_frontend/services/student_result_service.dart';
 /// that are accessible to all students independently without requiring enrollment
 /// in any specific course or matching a `courseId`.
 class GrandMockService {
-  /// Retrieves the JWT token, checking Hive first then SharedPreferences.
-  Future<String?> _getAuthToken() async {
-    try {
-      final String? hiveToken = await AuthStorage.read<String>('token');
-      if (hiveToken != null && hiveToken.isNotEmpty) return hiveToken;
-    } catch (e) {
-      debugPrint('GrandMockService: Hive token read failed: $e');
-    }
+  GrandMockService({http.Client? client, AuthService? authService})
+      : _client = client ?? AuthenticatedHttpClient.instance,
+        _authService = authService ?? AuthService();
 
-    // Fallback to SharedPreferences
-    final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('auth_token');
+  final http.Client _client;
+  final AuthService _authService;
+
+  /// Retrieves the JWT token from AuthService.
+  Future<String?> _getAuthToken() async {
+    return await _authService.getToken();
   }
 
   /// Fetches all Grand Mock tests exclusively from the global grand mock endpoint.
@@ -47,7 +44,7 @@ class GrandMockService {
     debugPrint('Exclusive Endpoint: $globalUrl');
 
     try {
-      final response = await http
+      final response = await _client
           .get(globalUrl, headers: headers)
           .timeout(const Duration(seconds: 15));
 
