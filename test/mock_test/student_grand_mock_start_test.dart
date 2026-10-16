@@ -188,7 +188,8 @@ void main() {
       // Verify Card elements
       expect(find.text('question demo'), findsOneWidget);
       expect(find.text('Grand Mock'), findsOneWidget);
-      expect(find.text('Medical Entrance Pattern'), findsOneWidget);
+      expect(find.text('Medical Entrance Pattern'), findsNothing);
+      expect(find.text('Course Curriculum Assessment'), findsNothing);
       expect(find.text('Not Started'), findsOneWidget);
 
       final startButton = find.widgetWithText(ElevatedButton, 'Start Test >');
