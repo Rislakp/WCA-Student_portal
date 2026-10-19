@@ -103,16 +103,39 @@
   function getPdfUrl() {
     const params = new URLSearchParams(window.location.search);
     const file = params.get('file');
-    if (file) return decodeURIComponent(file);
+    if (file) return file;
     if (window.location.hash && window.location.hash.length > 1) {
-      return decodeURIComponent(window.location.hash.substring(1));
+      try {
+        return decodeURIComponent(window.location.hash.substring(1));
+      } catch (_) {
+        return window.location.hash.substring(1);
+      }
     }
     return '';
   }
 
   // 5. Initialize PDF.js
   if (typeof pdfjsLib !== 'undefined') {
-    pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.js';
+    try {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('pdf.worker.min.js', window.location.href).href;
+    } catch (_) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.js';
+    }
+  }
+
+  function sanitizeUrl(rawUrl) {
+    try {
+      const u = new URL(rawUrl);
+      return u.origin + u.pathname;
+    } catch (_) {
+      return (rawUrl || '').split('?')[0];
+    }
+  }
+
+  function stripHash(rawUrl) {
+    if (!rawUrl) return '';
+    const hashIndex = rawUrl.indexOf('#');
+    return hashIndex !== -1 ? rawUrl.substring(0, hashIndex) : rawUrl;
   }
 
   async function loadDocument(url) {
@@ -128,8 +151,9 @@
     pageRenderingTasks.clear();
 
     try {
+      const cleanUrl = stripHash(url);
       const loadingTask = pdfjsLib.getDocument({
-        url: url,
+        url: cleanUrl,
         withCredentials: false,
         cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
         cMapPacked: true,
@@ -156,15 +180,27 @@
 
       loadingOverlay.style.display = 'none';
       updateControls();
+
+      // Notify parent Flutter modal that document is ready
+      try {
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage({ type: 'WCA_VIEWER_READY' }, '*');
+        }
+      } catch (_) {}
     } catch (err) {
-      console.error('[ProtectedViewer] Failed to load PDF:', err);
+      console.error('[ProtectedViewer] Failed to load PDF:', sanitizeUrl(url), err && err.message ? err.message : err);
       let msg = 'Failed to load PDF document.';
-      if (err && err.name === 'SecurityError') {
+      if (err && (err.name === 'SecurityError' || (err.message && err.message.toLowerCase().includes('cors')))) {
         msg = 'The document could not be loaded in protected canvas mode due to cross-origin security restrictions. You can switch to the Alternate Viewer using the toolbar button above.';
       } else if (err && err.message) {
         msg = err.message;
       }
       showError(msg);
+      try {
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage({ type: 'WCA_VIEWER_ERROR', error: msg }, '*');
+        }
+      } catch (_) {}
     }
   }
 

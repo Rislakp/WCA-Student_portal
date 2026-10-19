@@ -36,6 +36,36 @@ void _applyCopyProtectionStyles(html.Element element) {
   element.setAttribute('unselectable', 'on');
 }
 
+/// Resolves the protected viewer HTML asset URL reliably relative to the deployed
+/// application base path, preventing relative path failures on nested routes.
+String resolveViewerAssetUrl(String viewerUrl, {bool isGoogleDocs = false}) {
+  if (isGoogleDocs) return viewerUrl;
+
+  if (viewerUrl.contains('protected_viewer.html')) return viewerUrl;
+
+  String basePath = '/';
+  try {
+    final baseUriStr = html.document.baseUri;
+    if (baseUriStr != null && baseUriStr.isNotEmpty) {
+      final parsed = Uri.parse(baseUriStr);
+      basePath = parsed.path.endsWith('/') ? parsed.path : '${parsed.path}/';
+    }
+  } catch (_) {}
+
+  final viewerPath = '${basePath}vendor/pdfjs/protected_viewer.html'
+      .replaceAll(RegExp(r'/+'), '/');
+
+  String origin = '';
+  try {
+    origin = html.window.location.origin;
+  } catch (_) {}
+
+  if (origin.isNotEmpty && !origin.startsWith('null')) {
+    return '$origin$viewerPath?file=${Uri.encodeComponent(viewerUrl)}';
+  }
+  return '$viewerPath?file=${Uri.encodeComponent(viewerUrl)}';
+}
+
 void registerPdfIframe({
   required String iframeId,
   required String viewerUrl,
@@ -56,11 +86,7 @@ void registerPdfIframe({
         ..setAttribute('data-protected-viewer', 'true');
       _applyCopyProtectionStyles(container);
 
-      final effectiveUrl = isGoogleDocs
-          ? viewerUrl
-          : (viewerUrl.startsWith('vendor/pdfjs/')
-              ? viewerUrl
-              : 'vendor/pdfjs/protected_viewer.html?file=${Uri.encodeComponent(viewerUrl)}');
+      final effectiveUrl = resolveViewerAssetUrl(viewerUrl, isGoogleDocs: isGoogleDocs);
 
       final iframe = html.IFrameElement()
         ..id = 'protected-iframe-$iframeId'

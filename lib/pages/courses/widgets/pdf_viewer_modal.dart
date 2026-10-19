@@ -45,6 +45,9 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
   bool _useGoogleDocs = false;
   bool _frameRegistered = false;
   bool _isFullScreen = false;
+  bool _isViewerReady = false;
+  String? _viewerError;
+  Timer? _loadTimeoutTimer;
   StreamSubscription<html.Event>? _fullscreenSubscription;
   StreamSubscription<html.MessageEvent>? _messageSubscription;
   DateTime? _lastCopyToastTime;
@@ -69,11 +72,40 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
         if (!mounted) return;
         try {
           final data = event.data;
-          if (data is Map && data['type'] == 'WCA_COPY_RESTRICTED') {
-            _showCopyRestrictedToast();
+          if (data is Map) {
+            final type = data['type'];
+            if (type == 'WCA_COPY_RESTRICTED') {
+              _showCopyRestrictedToast();
+            } else if (type == 'WCA_VIEWER_READY') {
+              _loadTimeoutTimer?.cancel();
+              if (!_isViewerReady) {
+                setState(() {
+                  _isViewerReady = true;
+                  _viewerError = null;
+                });
+              }
+            } else if (type == 'WCA_VIEWER_ERROR') {
+              _loadTimeoutTimer?.cancel();
+              final errorMsg =
+                  data['error']?.toString() ?? 'Failed to load document.';
+              setState(() {
+                _viewerError = errorMsg;
+              });
+              debugPrint(
+                  '[PdfViewerModal] Protected viewer error: $errorMsg for ${_sanitizeUrlForLog(widget.pdfUrl)}');
+            }
           }
         } catch (_) {}
       });
+    }
+  }
+
+  String _sanitizeUrlForLog(String url) {
+    try {
+      final uri = Uri.parse(url);
+      return '${uri.scheme}://${uri.host}${uri.path}';
+    } catch (_) {
+      return url.split('?').first;
     }
   }
 
@@ -105,6 +137,10 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
   }
 
   void _registerCurrentViewer() {
+    _loadTimeoutTimer?.cancel();
+    _isViewerReady = false;
+    _viewerError = null;
+
     if (_useGoogleDocs) {
       final encoded = Uri.encodeComponent(widget.pdfUrl);
       _viewerUrl = 'https://docs.google.com/viewer?url=$encoded&embedded=true';
@@ -122,6 +158,18 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
       isGoogleDocs: _useGoogleDocs,
     );
     _frameRegistered = true;
+
+    if (kIsWeb) {
+      _loadTimeoutTimer = Timer(const Duration(seconds: 15), () {
+        if (!mounted || _isViewerReady) return;
+        setState(() {
+          _viewerError =
+              'The document took too long to load. You can retry or switch to the Alternate Viewer.';
+        });
+        debugPrint(
+            '[PdfViewerModal] Document load timed out for: ${_sanitizeUrlForLog(widget.pdfUrl)}');
+      });
+    }
   }
 
   void _toggleViewerMode() {
@@ -131,8 +179,15 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
     });
   }
 
+  void _retryLoading() {
+    setState(() {
+      _registerCurrentViewer();
+    });
+  }
+
   @override
   void dispose() {
+    _loadTimeoutTimer?.cancel();
     _fullscreenSubscription?.cancel();
     _messageSubscription?.cancel();
     if (kIsWeb && _isFullScreen) {
@@ -324,6 +379,123 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
                                       onTap: () {},
                                       child: Container(
                                         color: const Color(0xFF323639),
+                                      ),
+                                    ),
+                                  ),
+                                // Error state overlay with clear message and Retry/Switch options
+                                if (_viewerError != null)
+                                  Positioned.fill(
+                                    child: Container(
+                                      color: const Color(0xFF0F172A),
+                                      padding: const EdgeInsets.all(24),
+                                      child: Center(
+                                        child: ConstrainedBox(
+                                          constraints:
+                                              const BoxConstraints(maxWidth: 480),
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Container(
+                                                padding: const EdgeInsets.all(16),
+                                                decoration: BoxDecoration(
+                                                  color: Colors.redAccent
+                                                      .withOpacity(0.12),
+                                                  shape: BoxShape.circle,
+                                                ),
+                                                child: const Icon(
+                                                  Icons.error_outline_rounded,
+                                                  color: Colors.redAccent,
+                                                  size: 40,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 18),
+                                              Text(
+                                                'Unable to display document',
+                                                style: GoogleFonts.inter(
+                                                  color: Colors.white,
+                                                  fontSize: 16,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                                textAlign: TextAlign.center,
+                                              ),
+                                              const SizedBox(height: 10),
+                                              Text(
+                                                _viewerError!,
+                                                style: GoogleFonts.inter(
+                                                  color: Colors.white70,
+                                                  fontSize: 13,
+                                                  height: 1.4,
+                                                ),
+                                                textAlign: TextAlign.center,
+                                              ),
+                                              const SizedBox(height: 24),
+                                              Wrap(
+                                                spacing: 12,
+                                                runSpacing: 10,
+                                                alignment: WrapAlignment.center,
+                                                children: [
+                                                  ElevatedButton.icon(
+                                                    icon: const Icon(
+                                                        Icons.refresh_rounded,
+                                                        size: 18),
+                                                    label: const Text('Retry'),
+                                                    style: ElevatedButton.styleFrom(
+                                                      backgroundColor:
+                                                          AppColors.primary,
+                                                      foregroundColor:
+                                                          Colors.white,
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                        horizontal: 18,
+                                                        vertical: 12,
+                                                      ),
+                                                      shape:
+                                                          RoundedRectangleBorder(
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                                8),
+                                                      ),
+                                                    ),
+                                                    onPressed: _retryLoading,
+                                                  ),
+                                                  OutlinedButton.icon(
+                                                    icon: Icon(
+                                                      _useGoogleDocs
+                                                          ? Icons
+                                                              .picture_as_pdf_rounded
+                                                          : Icons
+                                                              .speed_rounded,
+                                                      size: 18,
+                                                    ),
+                                                    label: Text(_useGoogleDocs
+                                                        ? 'Try Direct Viewer'
+                                                        : 'Try Alternate Viewer'),
+                                                    style:
+                                                        OutlinedButton.styleFrom(
+                                                      foregroundColor:
+                                                          Colors.white,
+                                                      side: const BorderSide(
+                                                          color:
+                                                              Color(0xFF475569)),
+                                                      padding:
+                                                          const EdgeInsets.symmetric(
+                                                        horizontal: 18,
+                                                        vertical: 12,
+                                                      ),
+                                                      shape:
+                                                          RoundedRectangleBorder(
+                                                        borderRadius:
+                                                            BorderRadius.circular(
+                                                                8),
+                                                      ),
+                                                    ),
+                                                    onPressed: _toggleViewerMode,
+                                                  ),
+                                                ],
+                                              ),
+                                            ],
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),
