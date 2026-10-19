@@ -46,12 +46,6 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
   bool _frameRegistered = false;
   bool _isFullScreen = false;
   StreamSubscription<html.Event>? _fullscreenSubscription;
-  StreamSubscription<html.MouseEvent>? _contextMenuSubscription;
-  StreamSubscription<html.KeyboardEvent>? _keyDownSubscription;
-  StreamSubscription<html.Event>? _copySubscription;
-  StreamSubscription<html.Event>? _cutSubscription;
-  StreamSubscription<html.Event>? _dragStartSubscription;
-  StreamSubscription<html.Event>? _selectionChangeSubscription;
   DateTime? _lastCopyToastTime;
 
   @override
@@ -69,108 +63,7 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
           });
         }
       });
-
-      _initWebCopyRestrictions();
     }
-  }
-
-  void _initWebCopyRestrictions() {
-    // 1. Block right-click / context-menu inside the active viewer modal
-    _contextMenuSubscription = html.document.onContextMenu.listen((e) {
-      if (_isTargetEditable(e.target)) return;
-      e.preventDefault();
-      e.stopPropagation();
-    });
-
-    // 2. Intercept Ctrl+C / Cmd+C, Ctrl+A / Cmd+A, Ctrl+P, Ctrl+S
-    _keyDownSubscription = html.window.onKeyDown.listen((e) {
-      if (_isTargetEditable(e.target)) return;
-      final isCtrlOrCmd = e.ctrlKey || e.metaKey;
-      if (isCtrlOrCmd) {
-        final key = e.key?.toLowerCase();
-        final code = e.keyCode;
-        // Ctrl+C / Cmd+C (Copy)
-        if (key == 'c' || code == 67) {
-          e.preventDefault();
-          e.stopPropagation();
-          _showCopyRestrictedToast();
-        }
-        // Ctrl+A / Cmd+A (Select All)
-        else if (key == 'a' || code == 65) {
-          e.preventDefault();
-          e.stopPropagation();
-        }
-        // Ctrl+P / Cmd+P (Print)
-        else if (key == 'p' || code == 80) {
-          e.preventDefault();
-          e.stopPropagation();
-        }
-        // Ctrl+S / Cmd+S (Save)
-        else if (key == 's' || code == 83) {
-          e.preventDefault();
-          e.stopPropagation();
-        }
-      }
-    });
-
-    // 3. Intercept clipboard copy and cut events while viewer is mounted
-    _copySubscription = html.document.onCopy.listen((e) {
-      if (_isTargetEditable(e.target)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      try {
-        (e as dynamic).clipboardData?.setData('text/plain', '');
-      } catch (_) {}
-      _showCopyRestrictedToast();
-    });
-
-    _cutSubscription = html.document.onCut.listen((e) {
-      if (_isTargetEditable(e.target)) return;
-      e.preventDefault();
-      e.stopPropagation();
-      try {
-        (e as dynamic).clipboardData?.setData('text/plain', '');
-      } catch (_) {}
-    });
-
-    // 4. Block unintended dragging from viewer content
-    _dragStartSubscription = html.document.onDragStart.listen((e) {
-      if (_isTargetEditable(e.target)) return;
-      e.preventDefault();
-      e.stopPropagation();
-    });
-
-    // 5. Clear unintended text selections created by mouse dragging
-    _selectionChangeSubscription =
-        html.EventStreamProvider<html.Event>('selectionchange')
-            .forTarget(html.document)
-            .listen((_) {
-      try {
-        final sel = html.window.getSelection();
-        if (sel != null && (sel.toString().isNotEmpty)) {
-          final active = html.document.activeElement;
-          if (active is! html.InputElement && active is! html.TextAreaElement) {
-            sel.removeAllRanges();
-          }
-        }
-      } catch (_) {}
-    });
-  }
-
-  bool _isTargetEditable(html.EventTarget? target) {
-    if (target == null) return false;
-    if (target is html.InputElement || target is html.TextAreaElement) {
-      return true;
-    }
-    if (target is html.Element) {
-      if (target.isContentEditable == true) return true;
-      final tagName = target.tagName.toUpperCase();
-      if (tagName == 'INPUT' || tagName == 'TEXTAREA') return true;
-      if (target.closest('input, textarea, [contenteditable="true"]') != null) {
-        return true;
-      }
-    }
-    return false;
   }
 
   void _showCopyRestrictedToast() {
@@ -229,12 +122,6 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
 
   @override
   void dispose() {
-    _contextMenuSubscription?.cancel();
-    _keyDownSubscription?.cancel();
-    _copySubscription?.cancel();
-    _cutSubscription?.cancel();
-    _dragStartSubscription?.cancel();
-    _selectionChangeSubscription?.cancel();
     _fullscreenSubscription?.cancel();
     if (kIsWeb && _isFullScreen) {
       try {
@@ -285,6 +172,7 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
                   HardwareKeyboard.instance.isMetaPressed;
               if (isCtrlOrCmd) {
                 if (event.logicalKey == LogicalKeyboardKey.keyC ||
+                    event.logicalKey == LogicalKeyboardKey.keyX ||
                     event.logicalKey == LogicalKeyboardKey.keyA ||
                     event.logicalKey == LogicalKeyboardKey.keyP ||
                     event.logicalKey == LogicalKeyboardKey.keyS) {

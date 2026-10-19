@@ -102,6 +102,24 @@ void registerPdfIframe({
         e.stopPropagation();
       });
 
+      // Block Ctrl+C, Ctrl+X, Ctrl+A, Ctrl+P, Ctrl+S on the viewer container
+      container.tabIndex = -1;
+      container.onKeyDown.listen((e) {
+        final isCtrlOrCmd = e.ctrlKey || e.metaKey;
+        if (isCtrlOrCmd) {
+          final key = e.key?.toLowerCase();
+          final code = e.keyCode;
+          if (key == 'c' || code == 67 ||
+              key == 'x' || code == 88 ||
+              key == 'a' || code == 65 ||
+              key == 'p' || code == 80 ||
+              key == 's' || code == 83) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+        }
+      });
+
       // Best-effort copy restriction for same-origin iframe content
       iframe.onLoad.listen((_) {
         try {
@@ -142,6 +160,8 @@ void registerPdfIframe({
               if ((e.ctrlKey || e.metaKey) &&
                   (e.key?.toLowerCase() == 'c' ||
                       e.keyCode == 67 ||
+                      e.key?.toLowerCase() == 'x' ||
+                      e.keyCode == 88 ||
                       e.key?.toLowerCase() == 'a' ||
                       e.keyCode == 65 ||
                       e.key?.toLowerCase() == 'p' ||

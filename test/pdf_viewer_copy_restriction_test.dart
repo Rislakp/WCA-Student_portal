@@ -107,6 +107,54 @@ void main() {
       expect(find.text('Copying text from this document is restricted.'), findsOneWidget);
     });
 
+    testWidgets('intercepts Ctrl+X keyboard event inside PdfViewerModal',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: PdfViewerModal(
+              pdfUrl: 'https://example.com/pharmacy_note.pdf',
+              title: 'PHARMACY NOTE.pdf',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Simulate Ctrl+X key press
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyX);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+
+      // Verify the modal shows copy restriction toast for Ctrl+X
+      expect(find.text('PHARMACY NOTE.pdf'), findsOneWidget);
+      expect(find.text('Copying text from this document is restricted.'), findsOneWidget);
+    });
+
+    testWidgets('allows normal typing and interaction in unrelated TextField when modal is not present',
+        (WidgetTester tester) async {
+      final controller = TextEditingController();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TextField(
+              controller: controller,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Type text into normal text field
+      await tester.enterText(find.byType(TextField), 'Search query here');
+      await tester.pump();
+
+      expect(controller.text, 'Search query here');
+      // Ensure no restriction toast is shown for normal fields
+      expect(find.text('Copying text from this document is restricted.'), findsNothing);
+    });
+
     testWidgets('disposes cleanly when dialog is closed',
         (WidgetTester tester) async {
       await tester.pumpWidget(
