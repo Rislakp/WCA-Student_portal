@@ -101,16 +101,27 @@
 
   // 4. Extract PDF URL
   function getPdfUrl() {
+    // 1. Check hash fragment first (#file=... or #https://...)
+    // Passing the URL in the hash ensures the browser never transmits presigned S3 URLs
+    // or long query strings to CloudFront / WAF over HTTP, preventing 403 blocks.
+    if (window.location.hash && window.location.hash.length > 1) {
+      const hashStr = window.location.hash.substring(1);
+      let target = hashStr;
+      if (hashStr.startsWith('file=')) {
+        target = hashStr.substring(5);
+      }
+      try {
+        return decodeURIComponent(target);
+      } catch (_) {
+        return target;
+      }
+    }
+
+    // 2. Fallback to query parameter (?file=...)
     const params = new URLSearchParams(window.location.search);
     const file = params.get('file');
     if (file) return file;
-    if (window.location.hash && window.location.hash.length > 1) {
-      try {
-        return decodeURIComponent(window.location.hash.substring(1));
-      } catch (_) {
-        return window.location.hash.substring(1);
-      }
-    }
+
     return '';
   }
 

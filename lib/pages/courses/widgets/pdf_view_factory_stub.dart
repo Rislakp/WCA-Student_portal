@@ -9,6 +9,6 @@ void registerPdfIframe({
 String resolveViewerAssetUrl(String viewerUrl, {bool isGoogleDocs = false}) {
   if (isGoogleDocs) return viewerUrl;
   if (viewerUrl.contains('protected_viewer.html')) return viewerUrl;
-  return '/vendor/pdfjs/protected_viewer.html?file=${Uri.encodeComponent(viewerUrl)}';
+  return '/vendor/pdfjs/protected_viewer.html#file=${Uri.encodeComponent(viewerUrl)}';
 }
 

@@ -55,15 +55,17 @@ String resolveViewerAssetUrl(String viewerUrl, {bool isGoogleDocs = false}) {
   final viewerPath = '${basePath}vendor/pdfjs/protected_viewer.html'
       .replaceAll(RegExp(r'/+'), '/');
 
+  final hashPayload = '#file=${Uri.encodeComponent(viewerUrl)}';
+
   String origin = '';
   try {
     origin = html.window.location.origin;
   } catch (_) {}
 
   if (origin.isNotEmpty && !origin.startsWith('null')) {
-    return '$origin$viewerPath?file=${Uri.encodeComponent(viewerUrl)}';
+    return '$origin$viewerPath$hashPayload';
   }
-  return '$viewerPath?file=${Uri.encodeComponent(viewerUrl)}';
+  return '$viewerPath$hashPayload';
 }
 
 void registerPdfIframe({

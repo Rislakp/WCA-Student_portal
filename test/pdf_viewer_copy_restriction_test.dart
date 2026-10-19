@@ -197,7 +197,7 @@ void main() {
     test('resolveViewerAssetUrl correctly encodes direct PDF URL and leaves Google Docs intact', () {
       const s3Url = 'https://s3.amazonaws.com/bucket/PHARMACY%20NOTE.pdf?X-Amz-Signature=abc123xyz';
       final resolved = resolveViewerAssetUrl(s3Url, isGoogleDocs: false);
-      expect(resolved, contains('/vendor/pdfjs/protected_viewer.html?file='));
+      expect(resolved, contains('/vendor/pdfjs/protected_viewer.html#file='));
       expect(resolved, contains(Uri.encodeComponent(s3Url)));
 
       const gdocsUrl = 'https://docs.google.com/viewer?url=https%3A%2F%2Fexample.com%2Fdoc.pdf&embedded=true';
