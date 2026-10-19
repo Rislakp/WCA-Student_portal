@@ -52,7 +52,6 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
   StreamSubscription<html.Event>? _cutSubscription;
   StreamSubscription<html.Event>? _dragStartSubscription;
   StreamSubscription<html.Event>? _selectionChangeSubscription;
-  DateTime? _lastCopyToastTime;
 
   @override
   void initState() {
@@ -82,7 +81,7 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
       e.stopPropagation();
     });
 
-    // 2. Intercept Ctrl+C / Cmd+C, Ctrl+A / Cmd+A, Ctrl+P, Ctrl+S
+    // 2. Intercept Ctrl+C / Cmd+C, Ctrl+A / Cmd+A, Ctrl+P, Ctrl+S silently without toast
     _keyDownSubscription = html.window.onKeyDown.listen((e) {
       if (_isTargetEditable(e.target)) return;
       final isCtrlOrCmd = e.ctrlKey || e.metaKey;
@@ -93,7 +92,6 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
         if (key == 'c' || code == 67) {
           e.preventDefault();
           e.stopPropagation();
-          _showCopyRestrictedToast();
         }
         // Ctrl+A / Cmd+A (Select All)
         else if (key == 'a' || code == 65) {
@@ -121,7 +119,6 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
       try {
         (e as dynamic).clipboardData?.setData('text/plain', '');
       } catch (_) {}
-      _showCopyRestrictedToast();
     });
 
     _cutSubscription = html.document.onCut.listen((e) {
@@ -173,44 +170,16 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
     return false;
   }
 
-  void _showCopyRestrictedToast() {
-    if (!mounted) return;
-    final now = DateTime.now();
-    if (_lastCopyToastTime != null &&
-        now.difference(_lastCopyToastTime!).inSeconds < 2) {
-      return;
-    }
-    _lastCopyToastTime = now;
-    ScaffoldMessenger.of(context).removeCurrentSnackBar();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: const [
-            Icon(Icons.lock_outline_rounded, color: Colors.white, size: 18),
-            SizedBox(width: 8),
-            Text('Copying text from this document is restricted.'),
-          ],
-        ),
-        backgroundColor: const Color(0xFF1E293B),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 2),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      ),
-    );
-  }
-
   void _registerCurrentViewer() {
     if (_useGoogleDocs) {
       final encoded = Uri.encodeComponent(widget.pdfUrl);
       _viewerUrl = 'https://docs.google.com/viewer?url=$encoded&embedded=true';
     } else {
-      final raw = widget.pdfUrl;
-      _viewerUrl = raw.contains('#') ? raw : '$raw#toolbar=0&navpanes=0&view=FitH';
+      _viewerUrl = widget.pdfUrl;
     }
 
     _iframeId =
-        'pdf-viewer-${widget.pdfUrl.hashCode}-${_useGoogleDocs ? "gdocs" : "direct"}-${DateTime.now().microsecondsSinceEpoch}';
+        'pdf-viewer-${widget.pdfUrl.hashCode}-${_useGoogleDocs ? "gdocs" : "canvas"}-${DateTime.now().microsecondsSinceEpoch}';
 
     registerPdfIframe(
       iframeId: _iframeId,
@@ -288,7 +257,6 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
                     event.logicalKey == LogicalKeyboardKey.keyA ||
                     event.logicalKey == LogicalKeyboardKey.keyP ||
                     event.logicalKey == LogicalKeyboardKey.keyS) {
-                  _showCopyRestrictedToast();
                   return KeyEventResult.handled;
                 }
               }
@@ -345,7 +313,7 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
                             size: 20,
                           ),
                           tooltip: _useGoogleDocs
-                              ? 'Switch to Fast Direct Viewer'
+                              ? 'Switch to Protected Canvas Viewer'
                               : 'Switch to Alternate Viewer',
                           onPressed: _toggleViewerMode,
                         ),
@@ -396,7 +364,7 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
                                       Text(
                                         _useGoogleDocs
                                             ? 'Loading document via Google Docs Viewer...'
-                                            : 'Loading document directly from S3...',
+                                            : 'Loading protected document...',
                                         style: GoogleFonts.inter(
                                           color: Colors.white70,
                                           fontSize: 13,
