@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes">
+  <title>Protected Document Viewer</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-user-select: none !important;
+      -moz-user-select: none !important;
+      -ms-user-select: none !important;
+      user-select: none !important;
+      -webkit-user-drag: none !important;
+      -webkit-touch-callout: none !important;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: #0b1120;
+      color: #f1f5f9;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Top Toolbar */
+    #toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 48px;
+      padding: 0 16px;
+      background: #1e293b;
+      border-bottom: 1px solid #334155;
+      flex-shrink: 0;
+      gap: 8px;
+      z-index: 100;
+    }
+
+    .toolbar-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn {
+      background: #334155;
+      color: #f8fafc;
+      border: 1px solid #475569;
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.15s ease, border-color 0.15s ease;
+      line-height: 1;
+    }
+
+    .btn:hover {
+      background: #475569;
+      border-color: #64748b;
+    }
+
+    .btn:active {
+      background: #1e293b;
+    }
+
+    .btn:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .page-info {
+      font-size: 13px;
+      color: #cbd5e1;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .page-input {
+      width: 44px;
+      height: 28px;
+      background: #0f172a;
+      border: 1px solid #475569;
+      border-radius: 4px;
+      color: #f8fafc;
+      text-align: center;
+      font-size: 13px;
+    }
+
+    .zoom-text {
+      font-size: 12px;
+      color: #94a3b8;
+      min-width: 44px;
+      text-align: center;
+    }
+
+    /* Document Container */
+    #viewerContainer {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: auto;
+      position: relative;
+      padding: 20px 10px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+      background-color: #0b1120;
+      scroll-behavior: smooth;
+    }
+
+    .pdf-page-wrapper {
+      position: relative;
+      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.4);
+      background-color: #ffffff;
+      border-radius: 4px;
+      overflow: hidden;
+      line-height: 0;
+    }
+
+    .pdf-page-wrapper canvas {
+      display: block;
+      pointer-events: none !important;
+      -webkit-user-select: none !important;
+      user-select: none !important;
+    }
+
+    /* Loading overlay */
+    #loadingOverlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: #0b1120;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      z-index: 200;
+    }
+
+    .spinner {
+      width: 36px;
+      height: 36px;
+      border: 3.5px solid #334155;
+      border-top-color: #0284c7;
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    #errorOverlay {
+      display: none;
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: #0b1120;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+      gap: 14px;
+      z-index: 210;
+    }
+
+    #errorOverlay h3 {
+      font-size: 16px;
+      color: #f87171;
+    }
+
+    #errorOverlay p {
+      font-size: 13px;
+      color: #94a3b8;
+      max-width: 440px;
+      line-height: 1.5;
+    }
+  </style>
+  <script src="pdf.min.js"></script>
+</head>
+<body>
+  <!-- Controls toolbar -->
+  <div id="toolbar">
+    <div class="toolbar-group">
+      <button class="btn" id="prevPageBtn" title="Previous Page">&#x25C0;</button>
+      <div class="page-info">
+        <span>Page</span>
+        <input type="number" id="pageNumberInput" class="page-input" min="1" value="1">
+        <span>of <span id="numPagesText">--</span></span>
+      </div>
+      <button class="btn" id="nextPageBtn" title="Next Page">&#x25B6;</button>
+    </div>
+
+    <div class="toolbar-group">
+      <button class="btn" id="zoomOutBtn" title="Zoom Out">&#x2212;</button>
+      <span class="zoom-text" id="zoomLevelText">100%</span>
+      <button class="btn" id="zoomInBtn" title="Zoom In">&#x2B;</button>
+      <button class="btn" id="fitWidthBtn" title="Fit to Width">Fit Width</button>
+    </div>
+  </div>
+
+  <!-- PDF pages scroll container -->
+  <div id="viewerContainer"></div>
+
+  <!-- Loading state -->
+  <div id="loadingOverlay">
+    <div class="spinner"></div>
+    <div style="font-size: 13px; color: #94a3b8;">Loading protected document...</div>
+  </div>
+
+  <!-- Error state -->
+  <div id="errorOverlay">
+    <h3>Unable to load protected document</h3>
+    <p id="errorMessage">The document could not be loaded in canvas mode. You can switch to the Alternate Viewer using the toolbar button above.</p>
+    <button class="btn" id="retryBtn" style="margin-top: 8px;">Retry</button>
+  </div>
+
+  <script src="protected_viewer.js"></script>
+</body>
+</html>

@@ -46,6 +46,7 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
   bool _frameRegistered = false;
   bool _isFullScreen = false;
   StreamSubscription<html.Event>? _fullscreenSubscription;
+  StreamSubscription<html.MessageEvent>? _messageSubscription;
   DateTime? _lastCopyToastTime;
 
   @override
@@ -62,6 +63,16 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
             _isFullScreen = isBrowserFullscreen;
           });
         }
+      });
+
+      _messageSubscription = html.window.onMessage.listen((event) {
+        if (!mounted) return;
+        try {
+          final data = event.data;
+          if (data is Map && data['type'] == 'WCA_COPY_RESTRICTED') {
+            _showCopyRestrictedToast();
+          }
+        } catch (_) {}
       });
     }
   }
@@ -123,6 +134,7 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
   @override
   void dispose() {
     _fullscreenSubscription?.cancel();
+    _messageSubscription?.cancel();
     if (kIsWeb && _isFullScreen) {
       try {
         if (html.document.fullscreenElement != null) {
@@ -284,7 +296,7 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
                                       Text(
                                         _useGoogleDocs
                                             ? 'Loading document via Google Docs Viewer...'
-                                            : 'Loading document directly from S3...',
+                                            : 'Loading protected document...',
                                         style: GoogleFonts.inter(
                                           color: Colors.white70,
                                           fontSize: 13,
