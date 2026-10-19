@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:video_player/video_player.dart';
 import 'package:flutter/foundation.dart';
@@ -56,6 +57,13 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
   bool _isFullScreen = false;
   StreamSubscription<html.Event>? _fullscreenSubscription;
 
+  // Preserved playback position & concurrency tracking
+  Duration? _savedPlaybackPosition;
+  bool _isTogglingPlayPause = false;
+  bool _isScrubbing = false;
+  bool _downloadRestrictionsApplied = false;
+  DateTime? _lastProgressSent;
+
   @override
   void initState() {
     super.initState();
@@ -79,6 +87,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
         _controller?.removeListener(_playerListener);
         await _controller?.dispose();
         _controller = null;
+        _downloadRestrictionsApplied = false;
       }
       final resolved = refresh && widget.refreshVideoUrl != null
           ? await widget.refreshVideoUrl!()
@@ -100,7 +109,13 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
           _hasError = false;
           _errorMessage = '';
         });
-        _controller!.play();
+
+        // If resuming after a token/signed URL refresh, seek to saved position
+        if (_savedPlaybackPosition != null && _savedPlaybackPosition! > Duration.zero) {
+          await _controller!.seekTo(_savedPlaybackPosition!);
+        }
+
+        await _controller!.play();
         _controller!.addListener(_playerListener);
         if (kIsWeb) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -132,38 +147,153 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
     }
   }
 
-  DateTime? _lastProgressSent;
-
   void _playerListener() {
-    if (mounted) {
-      if (_controller?.value.hasError == true && !_hasError) {
-        if (widget.refreshVideoUrl != null && !_didRetryRuntimeError) {
-          _didRetryRuntimeError = true;
-          setState(() {
-            _isRetrying = true;
-          });
-          _initPlayer(refresh: true);
-          return;
-        }
+    if (!mounted || _controller == null) return;
+    final controller = _controller!;
+
+    if (controller.value.hasError && !_hasError) {
+      if (widget.refreshVideoUrl != null && !_didRetryRuntimeError) {
+        _didRetryRuntimeError = true;
         setState(() {
-          _hasError = true;
-          _errorMessage = _controller?.value.errorDescription ??
-              'Video access expired or the stream is unavailable.';
+          _isRetrying = true;
         });
+        _initPlayer(refresh: true);
         return;
       }
-      setState(() {});
-      final pos = _controller?.value.position.inSeconds.toDouble() ?? 0.0;
-      final dur = _controller?.value.duration.inSeconds.toDouble() ?? 0.0;
-      final now = DateTime.now();
-      final bool is90Percent = dur > 0 && (pos / dur) >= 0.9;
-      if (_lastProgressSent == null ||
-          now.difference(_lastProgressSent!).inSeconds >= 3 ||
-          is90Percent) {
-        _lastProgressSent = now;
-        widget.onProgress?.call(pos, dur);
+      setState(() {
+        _hasError = true;
+        _errorMessage = controller.value.errorDescription ??
+            'Video access expired or the stream is unavailable.';
+      });
+      return;
+    }
+
+    final pos = controller.value.position;
+    final dur = controller.value.duration;
+
+    // Preserve playback position:
+    // 1. While playing and position > 0, continually keep _savedPlaybackPosition fresh.
+    // 2. While paused, if user is scrubbing or pos > 0, update _savedPlaybackPosition.
+    // 3. If paused and pos dropped to Duration.zero without user scrubbing, do NOT overwrite _savedPlaybackPosition.
+    if (controller.value.isPlaying) {
+      if (pos > Duration.zero) {
+        _savedPlaybackPosition = pos;
+      }
+    } else {
+      if (_isScrubbing) {
+        _savedPlaybackPosition = pos;
+      } else if (pos > Duration.zero) {
+        _savedPlaybackPosition = pos;
       }
     }
+
+    setState(() {});
+
+    final effectivePos = _savedPlaybackPosition ?? pos;
+    final posSec = effectivePos.inSeconds.toDouble();
+    final durSec = dur.inSeconds.toDouble();
+    final now = DateTime.now();
+    final bool is90Percent = durSec > 0 && (posSec / durSec) >= 0.9;
+    if (_lastProgressSent == null ||
+        now.difference(_lastProgressSent!).inSeconds >= 3 ||
+        is90Percent) {
+      _lastProgressSent = now;
+      widget.onProgress?.call(posSec, durSec);
+    }
+  }
+
+  Future<void> _pauseVideo() async {
+    final controller = _controller;
+    if (controller == null || !controller.value.isInitialized) return;
+
+    // Store and preserve current playback position before pausing
+    final currentPos = controller.value.position;
+    if (currentPos > Duration.zero) {
+      _savedPlaybackPosition = currentPos;
+    }
+
+    await controller.pause();
+
+    // Verify after pause completes
+    if (controller.value.position > Duration.zero) {
+      _savedPlaybackPosition = controller.value.position;
+    }
+
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _resumeVideo({bool isReplay = false}) async {
+    final controller = _controller;
+    if (controller == null || !controller.value.isInitialized) return;
+
+    final duration = controller.value.duration;
+    final isEnded = duration > Duration.zero &&
+        controller.value.position >= duration;
+
+    // Intentional replay or video reached end
+    if (isReplay || isEnded) {
+      _savedPlaybackPosition = Duration.zero;
+      await controller.seekTo(Duration.zero);
+      await controller.play();
+      if (mounted) setState(() {});
+      return;
+    }
+
+    // Determine target resume position:
+    // Always prioritize the saved playback position if available
+    final Duration targetPos = (_savedPlaybackPosition != null && _savedPlaybackPosition! > Duration.zero)
+        ? _savedPlaybackPosition!
+        : controller.value.position;
+
+    // Explicitly restore/seek to the paused position before playing to guarantee
+    // the media engine resumes from the exact preserved position
+    if (targetPos > Duration.zero) {
+      await controller.seekTo(targetPos);
+    }
+
+    await controller.play();
+
+    // Guard against web browser media engine resetting currentTime to 0 upon play()
+    if (kIsWeb && targetPos > Duration.zero && controller.value.position == Duration.zero) {
+      await controller.seekTo(targetPos);
+    }
+
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _togglePlayPause() async {
+    if (_isTogglingPlayPause) return;
+    final controller = _controller;
+    if (controller == null || !controller.value.isInitialized) return;
+
+    _isTogglingPlayPause = true;
+    try {
+      final isEnded = controller.value.duration > Duration.zero &&
+          controller.value.position >= controller.value.duration;
+      if (isEnded) {
+        await _resumeVideo(isReplay: true);
+      } else if (controller.value.isPlaying) {
+        await _pauseVideo();
+      } else {
+        await _resumeVideo();
+      }
+    } catch (e) {
+      debugPrint('Error toggling video play/pause: $e');
+    } finally {
+      _isTogglingPlayPause = false;
+    }
+  }
+
+  Future<void> _seekTo(Duration target) async {
+    final controller = _controller;
+    if (controller == null || !controller.value.isInitialized) return;
+    _savedPlaybackPosition = target;
+    await controller.seekTo(target);
+    if (mounted) setState(() {});
   }
 
   @override
@@ -176,7 +306,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
         }
       } catch (_) {}
     }
-    final pos = _controller?.value.position.inSeconds.toDouble() ?? 0.0;
+    final pos = (_savedPlaybackPosition != null && _savedPlaybackPosition! > Duration.zero)
+        ? _savedPlaybackPosition!.inSeconds.toDouble()
+        : (_controller?.value.position.inSeconds.toDouble() ?? 0.0);
     final dur = _controller?.value.duration.inSeconds.toDouble() ?? 0.0;
     if (dur > 0) {
       widget.onProgress?.call(pos, dur);
@@ -215,15 +347,21 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
   }
 
   void _applyNoDownloadRestrictions() {
-    if (!kIsWeb) return;
+    if (!kIsWeb || _downloadRestrictionsApplied) return;
     try {
       final videoElements = html.document.getElementsByTagName('video');
-      for (final node in videoElements) {
-        if (node is html.Element) {
-          node.setAttribute('controlsList', 'nodownload');
-          node.setAttribute('disablePictureInPicture', 'true');
-          node.onContextMenu.listen((e) => e.preventDefault());
+      if (videoElements.isNotEmpty) {
+        for (final node in videoElements) {
+          if (node is html.Element) {
+            node.setAttribute('controlsList', 'nodownload');
+            node.setAttribute('disablePictureInPicture', 'true');
+            if (node.getAttribute('data-context-blocked') != 'true') {
+              node.setAttribute('data-context-blocked', 'true');
+              node.onContextMenu.listen((e) => e.preventDefault());
+            }
+          }
         }
+        _downloadRestrictionsApplied = true;
       }
     } catch (_) {}
   }
@@ -239,86 +377,117 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
       insetPadding: _isFullScreen
           ? EdgeInsets.zero
           : const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      child: ConstrainedBox(
-        constraints: _isFullScreen
-            ? const BoxConstraints(
-                maxWidth: double.infinity,
-                maxHeight: double.infinity,
-              )
-            : const BoxConstraints(maxWidth: 880, maxHeight: 620),
-        child: SizedBox(
-          width: _isFullScreen ? MediaQuery.of(context).size.width : null,
-          height: _isFullScreen ? MediaQuery.of(context).size.height : null,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Top Bar
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                decoration: const BoxDecoration(
-                  color: Color(0xFF1E293B),
-                  border: Border(bottom: BorderSide(color: Color(0xFF334155))),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.play_circle_fill_rounded,
-                      color: AppColors.primary,
-                      size: 22,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        widget.title,
-                        style: GoogleFonts.inter(
-                          color: Colors.white,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    IconButton(
-                      icon: Icon(
-                        _isFullScreen
-                            ? Icons.fullscreen_exit_rounded
-                            : Icons.fullscreen_rounded,
-                        color: Colors.white70,
+      child: Focus(
+        autofocus: true,
+        onKeyEvent: (node, event) {
+          if (event is KeyDownEvent) {
+            if (event.logicalKey == LogicalKeyboardKey.space ||
+                event.logicalKey == LogicalKeyboardKey.keyK) {
+              _togglePlayPause();
+              return KeyEventResult.handled;
+            } else if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+              final dur = _controller?.value.duration ?? Duration.zero;
+              final current = _savedPlaybackPosition ?? _controller?.value.position ?? Duration.zero;
+              final newPos = current + const Duration(seconds: 10);
+              _seekTo(newPos > dur ? dur : newPos);
+              return KeyEventResult.handled;
+            } else if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+              final current = _savedPlaybackPosition ?? _controller?.value.position ?? Duration.zero;
+              final newPos = current - const Duration(seconds: 10);
+              _seekTo(newPos < Duration.zero ? Duration.zero : newPos);
+              return KeyEventResult.handled;
+            } else if (event.logicalKey == LogicalKeyboardKey.keyM) {
+              if (_controller != null) {
+                setState(() {
+                  _controller!.setVolume(_controller!.value.volume > 0 ? 0.0 : 1.0);
+                });
+              }
+              return KeyEventResult.handled;
+            }
+          }
+          return KeyEventResult.ignored;
+        },
+        child: ConstrainedBox(
+          constraints: _isFullScreen
+              ? const BoxConstraints(
+                  maxWidth: double.infinity,
+                  maxHeight: double.infinity,
+                )
+              : const BoxConstraints(maxWidth: 880, maxHeight: 620),
+          child: SizedBox(
+            width: _isFullScreen ? MediaQuery.of(context).size.width : null,
+            height: _isFullScreen ? MediaQuery.of(context).size.height : null,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Top Bar
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                  decoration: const BoxDecoration(
+                    color: Color(0xFF1E293B),
+                    border: Border(bottom: BorderSide(color: Color(0xFF334155))),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.play_circle_fill_rounded,
+                        color: AppColors.primary,
                         size: 22,
                       ),
-                      tooltip:
-                          _isFullScreen ? 'Exit Full Screen' : 'Full Screen',
-                      onPressed: _toggleFullScreen,
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close_rounded,
-                          color: Colors.white70, size: 22),
-                      tooltip: 'Close',
-                      onPressed: () => Navigator.pop(context),
-                    ),
-                  ],
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          widget.title,
+                          style: GoogleFonts.inter(
+                            color: Colors.white,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      IconButton(
+                        icon: Icon(
+                          _isFullScreen
+                              ? Icons.fullscreen_exit_rounded
+                              : Icons.fullscreen_rounded,
+                          color: Colors.white70,
+                          size: 22,
+                        ),
+                        tooltip:
+                            _isFullScreen ? 'Exit Full Screen' : 'Full Screen',
+                        onPressed: _toggleFullScreen,
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close_rounded,
+                            color: Colors.white70, size: 22),
+                        tooltip: 'Close',
+                        onPressed: () => Navigator.pop(context),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
 
-            // Video Player Body
-            Expanded(
-              child: Container(
-                color: Colors.black,
-                child: Center(
-                  child: _hasError
-                      ? _buildErrorView()
-                      : !_isInitialized || _controller == null
-                          ? _buildLoadingView()
-                          : _buildVideoSurface(),
+                // Video Player Body
+                Expanded(
+                  child: Container(
+                    color: Colors.black,
+                    child: Center(
+                      child: _hasError
+                          ? _buildErrorView()
+                          : !_isInitialized || _controller == null
+                              ? _buildLoadingView()
+                              : _buildVideoSurface(),
+                    ),
+                  ),
                 ),
-              ),
+
+                // Controls Bar (if initialized)
+                if (_isInitialized && _controller != null) _buildControlsBar(),
+              ],
             ),
-
-              // Controls Bar (if initialized)
-              if (_isInitialized && _controller != null) _buildControlsBar(),
-            ],
           ),
         ),
       ),
@@ -415,24 +584,17 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
   Widget _buildVideoSurface() {
     final controller = _controller!;
     final isPlaying = controller.value.isPlaying;
+    final isEnded = controller.value.duration > Duration.zero &&
+        controller.value.position >= controller.value.duration;
 
     return MouseRegion(
       onEnter: (_) {
-        _applyNoDownloadRestrictions();
         setState(() => _showControls = true);
       },
       onExit: (_) => setState(() => _showControls = false),
       child: GestureDetector(
-        onTap: () {
-          _applyNoDownloadRestrictions();
-          setState(() {
-            if (controller.value.isPlaying) {
-              controller.pause();
-            } else {
-              controller.play();
-            }
-          });
-        },
+        behavior: HitTestBehavior.opaque,
+        onTap: _togglePlayPause,
         child: Stack(
           alignment: Alignment.center,
           children: [
@@ -442,10 +604,10 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
                   : 16 / 9,
               child: VideoPlayer(controller),
             ),
-            // Play/Pause central indicator on pause or hover
+            // Play/Pause central indicator on pause, end, or hover
             AnimatedOpacity(
               duration: const Duration(milliseconds: 200),
-              opacity: !isPlaying || _showControls ? 1.0 : 0.0,
+              opacity: !isPlaying || _showControls || isEnded ? 1.0 : 0.0,
               child: Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
@@ -453,7 +615,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
                   shape: BoxShape.circle,
                 ),
                 child: Icon(
-                  isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  isEnded
+                      ? Icons.replay_rounded
+                      : (isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
                   color: Colors.white,
                   size: 40,
                 ),
@@ -470,6 +634,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
     final position = controller.value.position;
     final duration = controller.value.duration;
     final isPlaying = controller.value.isPlaying;
+    final isEnded = duration > Duration.zero && position >= duration;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -480,18 +645,23 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Slider / Progress bar
-          ClipRRect(
-            borderRadius: BorderRadius.circular(4),
-            child: VideoProgressIndicator(
-              controller,
-              allowScrubbing: true,
-              colors: VideoProgressColors(
-                playedColor: AppColors.primary,
-                bufferedColor: Colors.white24,
-                backgroundColor: Colors.white12,
+          // Slider / Progress bar wrapped with Listener to detect user scrubbing
+          Listener(
+            onPointerDown: (_) => _isScrubbing = true,
+            onPointerUp: (_) => _isScrubbing = false,
+            onPointerCancel: (_) => _isScrubbing = false,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: VideoProgressIndicator(
+                controller,
+                allowScrubbing: true,
+                colors: const VideoProgressColors(
+                  playedColor: AppColors.primary,
+                  bufferedColor: Colors.white24,
+                  backgroundColor: Colors.white12,
+                ),
+                padding: const EdgeInsets.symmetric(vertical: 6),
               ),
-              padding: const EdgeInsets.symmetric(vertical: 6),
             ),
           ),
           const SizedBox(height: 4),
@@ -500,15 +670,14 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
             children: [
               IconButton(
                 icon: Icon(
-                  isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  isEnded
+                      ? Icons.replay_rounded
+                      : (isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
                   color: Colors.white,
                   size: 24,
                 ),
-                onPressed: () {
-                  setState(() {
-                    isPlaying ? controller.pause() : controller.play();
-                  });
-                },
+                tooltip: isEnded ? 'Replay' : (isPlaying ? 'Pause' : 'Play'),
+                onPressed: _togglePlayPause,
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
               ),
