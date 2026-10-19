@@ -71,18 +71,18 @@ void main() {
       );
       await tester.pump();
 
-      // Initially protected canvas mode -> button offers Alternate Viewer
+      // Initially direct mode -> button offers Alternate Viewer
       expect(find.byTooltip('Switch to Alternate Viewer'), findsOneWidget);
 
       // Tap the alternate viewer toggle
       await tester.tap(find.byTooltip('Switch to Alternate Viewer'));
       await tester.pump();
 
-      // Tooltip updates to Protected Canvas Viewer
-      expect(find.byTooltip('Switch to Protected Canvas Viewer'), findsOneWidget);
+      // Tooltip updates to Fast Direct Viewer
+      expect(find.byTooltip('Switch to Fast Direct Viewer'), findsOneWidget);
     });
 
-    testWidgets('intercepts Ctrl+C keyboard event silently without showing any toast',
+    testWidgets('intercepts Ctrl+C keyboard event inside PdfViewerModal',
         (WidgetTester tester) async {
       await tester.pumpWidget(
         const MaterialApp(
@@ -102,11 +102,9 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump();
 
-      // Verify the modal is still safely displayed
+      // Verify the modal is still safely displayed and shows copy restriction toast
       expect(find.text('Clinical Case Worksheet'), findsOneWidget);
-      // Confirm NO copy-restriction toast appears
-      expect(find.byType(SnackBar), findsNothing);
-      expect(find.text('Copying text from this document is restricted.'), findsNothing);
+      expect(find.text('Copying text from this document is restricted.'), findsOneWidget);
     });
 
     testWidgets('disposes cleanly when dialog is closed',

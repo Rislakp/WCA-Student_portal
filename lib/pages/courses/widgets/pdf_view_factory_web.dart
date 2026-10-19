@@ -56,15 +56,9 @@ void registerPdfIframe({
         ..setAttribute('data-protected-viewer', 'true');
       _applyCopyProtectionStyles(container);
 
-      final effectiveUrl = isGoogleDocs
-          ? viewerUrl
-          : (viewerUrl.startsWith('vendor/pdfjs/')
-              ? viewerUrl
-              : 'vendor/pdfjs/protected_viewer.html?file=${Uri.encodeComponent(viewerUrl)}');
-
       final iframe = html.IFrameElement()
         ..id = 'protected-iframe-$iframeId'
-        ..src = effectiveUrl
+        ..src = viewerUrl
         ..style.border = 'none'
         ..style.width = '100%'
         ..style.height = '100%'
