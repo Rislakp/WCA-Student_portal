@@ -259,8 +259,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
             },
             onBufferingChanged: (buffering) {
               if (!mounted) return;
-              if (_isPlaying && buffering) return;
-              setState(() => _isBuffering = buffering);
+              if (_isBuffering != buffering) {
+                setState(() => _isBuffering = buffering);
+              }
             },
             onEnded: () {
               if (!mounted) return;
@@ -282,10 +283,10 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
           await _seekTo(_savedPlaybackPosition!);
         }
 
-        if (!kIsWeb || MediaDurationFormatter.isValidDuration(_controller!.value.duration)) {
-          await _controller!.play();
+        await _controller!.play();
+        if (kIsWeb) {
+          _webTracker?.play();
         }
-        _webTracker?.play();
 
         _controller!.addListener(_playerListener);
         if (kIsWeb) {
@@ -348,11 +349,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
     final pos = value.position;
     final dur = value.duration;
 
-    // On non-web or when controller duration is valid, update play state directly
-    if (!kIsWeb || MediaDurationFormatter.isValidDuration(dur)) {
-      if (isPlaying != _isPlaying) {
-        _isPlaying = isPlaying;
-      }
+    if (isPlaying != _isPlaying) {
+      _isPlaying = isPlaying;
     }
 
     // Only show buffering spinner if video is NOT actively playing
@@ -456,13 +454,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
       _savedPlaybackPosition = Duration.zero;
       _position = Duration.zero;
       await _seekTo(Duration.zero);
+      await controller.play();
       if (kIsWeb) {
         _webTracker?.play();
-        if (MediaDurationFormatter.isValidDuration(controller.value.duration)) {
-          await controller.play();
-        }
-      } else {
-        await controller.play();
       }
       _isPlaying = true;
       if (mounted) setState(() {});
@@ -479,9 +473,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
         _webTracker?.seekToMilliseconds(targetPos.inMilliseconds.toDouble());
       }
       _webTracker?.play();
-      if (MediaDurationFormatter.isValidDuration(controller.value.duration)) {
-        await controller.play();
-      }
+      await controller.play();
     } else {
       if (targetPos > Duration.zero) {
         await controller.seekTo(targetPos);
@@ -543,13 +535,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
   void _onSeekEnd(double val) async {
     await _handleSeek(val);
     if (_wasPlayingBeforeDrag && mounted) {
+      await _controller!.play();
       if (kIsWeb) {
         _webTracker?.play();
-        if (MediaDurationFormatter.isValidDuration(_controller!.value.duration)) {
-          await _controller!.play();
-        }
-      } else {
-        await _controller!.play();
       }
       setState(() => _isPlaying = true);
     }
@@ -906,8 +894,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
                   : 16 / 9,
               child: VideoPlayer(controller),
             ),
-            // Buffering spinner: only shown when actually buffering AND not actively playing
-            if (_isBuffering && !currentlyPlaying && !isEnded)
+            // Buffering spinner: shown when genuinely buffering and not ended
+            if (_isBuffering && !isEnded)
               const SizedBox(
                 width: 44,
                 height: 44,
@@ -917,7 +905,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
                 ),
               ),
             // Play/Pause central indicator on pause, end, or hover
-            if (!(_isBuffering && !currentlyPlaying))
+            if (!_isBuffering)
               AnimatedOpacity(
                 duration: const Duration(milliseconds: 200),
                 opacity: !currentlyPlaying || _showControls || isEnded ? 1.0 : 0.0,

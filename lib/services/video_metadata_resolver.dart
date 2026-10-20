@@ -155,14 +155,12 @@ class VideoMetadataResolver {
 
       StreamSubscription? subMeta;
       StreamSubscription? subErr;
-      StreamSubscription? subSeeked;
       Timer? timer;
 
       void cleanup() {
         timer?.cancel();
         subMeta?.cancel();
         subErr?.cancel();
-        subSeeked?.cancel();
         try {
           video.remove();
           video.removeAttribute('src');
@@ -179,28 +177,13 @@ class VideoMetadataResolver {
             return;
           }
 
-          // Chrome WebM Infinity bug workaround: seek to very large time
+          // If duration is infinite/unindexed WebM, do NOT seek to 1e9 as that causes
+          // Chrome to download unindexed clusters, exhausting connections and stalling active playback.
+          // Pure-Dart EBML range requests resolve duration safely without interference.
           if (dur.isInfinite || dur.isNaN) {
-            subSeeked ??= el.onSeeked.listen((_) {
-              try {
-                final realDur = el.duration.toDouble();
-                if (realDur.isFinite && !realDur.isNaN && realDur > 0) {
-                  if (!completer.isCompleted) completer.complete(realDur);
-                  cleanup();
-                  return;
-                }
-                final cur = el.currentTime.toDouble();
-                if (cur.isFinite && !cur.isNaN && cur > 0 && cur < 1e9) {
-                  if (!completer.isCompleted) completer.complete(cur);
-                  cleanup();
-                  return;
-                }
-              } catch (_) {}
-            });
-
-            try {
-              el.currentTime = 1e9;
-            } catch (_) {}
+            if (!completer.isCompleted) completer.complete(null);
+            cleanup();
+            return;
           }
         } catch (_) {
           if (!completer.isCompleted) completer.complete(null);
@@ -217,7 +200,7 @@ class VideoMetadataResolver {
         cleanup();
       });
 
-      timer = Timer(const Duration(seconds: 12), () {
+      timer = Timer(const Duration(seconds: 4), () {
         if (!completer.isCompleted) completer.complete(null);
         cleanup();
       });
