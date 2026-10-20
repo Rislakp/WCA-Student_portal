@@ -233,6 +233,20 @@ class WebMediaEventTracker {
       };
     } catch (_) {}
 
+    // Ensure preload='auto' so browser starts downloading data immediately
+    try {
+      if (_attachedElement != null) {
+        if (_attachedElement!.preload != 'auto') {
+          _attachedElement!.preload = 'auto';
+        }
+      } else if (_attachedJsElement != null) {
+        final dynamic dyn = _attachedJsElement;
+        if (dyn.preload != 'auto') {
+          dyn.preload = 'auto';
+        }
+      }
+    } catch (_) {}
+
     // Attach listeners
     if (_attachedElement != null) {
       _attachDartListeners(_attachedElement!);

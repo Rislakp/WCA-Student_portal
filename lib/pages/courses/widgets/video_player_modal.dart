@@ -291,9 +291,15 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
           await _seekTo(_savedPlaybackPosition!);
         }
 
-        await _controller!.play();
         if (kIsWeb) {
           _webTracker?.play();
+          if (MediaDurationFormatter.isValidDuration(_controller!.value.duration) &&
+              _controller!.value.duration > Duration.zero &&
+              _controller!.value.position != _controller!.value.duration) {
+            await _controller!.play();
+          }
+        } else {
+          await _controller!.play();
         }
 
         _controller!.addListener(_playerListener);
@@ -490,7 +496,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
     if (kIsWeb) {
       final curSec = _webTracker?.getCurrentTimeSec();
       final targetSec = targetPos.inMilliseconds / 1000.0;
-      if (curSec != null && (curSec - targetSec).abs() > 0.5 && targetSec > 0) {
+      if (curSec != null && (curSec - targetSec).abs() > 2.0 && targetSec > 0) {
         await _webTracker?.seekTo(targetPos.inMilliseconds.toDouble());
       }
       _webTracker?.play();
@@ -570,7 +576,17 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
     if (!mounted) return;
 
     if (wasPlaying) {
-      await _resumeVideo();
+      if (kIsWeb) {
+        _webTracker?.play();
+        if (MediaDurationFormatter.isValidDuration(_controller!.value.duration) &&
+            _controller!.value.duration > Duration.zero &&
+            _controller!.value.position != _controller!.value.duration) {
+          await _controller?.play();
+        }
+      } else {
+        await _controller?.play();
+      }
+      setState(() => _isPlaying = true);
     } else {
       // Keep strictly paused at the selected position if user was paused when seek started
       if (kIsWeb) {
