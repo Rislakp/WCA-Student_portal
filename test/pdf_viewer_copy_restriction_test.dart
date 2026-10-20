@@ -208,6 +208,30 @@ void main() {
       expect(resolvedGdocs, equals(gdocsUrl));
     });
 
+    test('resolveViewerAssetUrl encodes and preserves full AWS SigV4 query parameters without loss', () {
+      const fullSigV4Url =
+          'https://whitecoat-media-prod.s3.amazonaws.com/pdfs/PHARMACY-NOTE.pdf'
+          '?X-Amz-Algorithm=AWS4-HMAC-SHA256'
+          '&X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20261020%2Fus-east-1%2Fs3%2Faws4_request'
+          '&X-Amz-Date=20261020T160000Z'
+          '&X-Amz-Expires=7200'
+          '&X-Amz-SignedHeaders=host'
+          '&response-content-disposition=inline'
+          '&response-content-type=application%2Fpdf'
+          '&x-amz-checksum-mode=ENABLED'
+          '&X-Amz-Signature=abcdef1234567890';
+
+      final resolved = resolveViewerAssetUrl(fullSigV4Url, isGoogleDocs: false, page: 3);
+      expect(resolved, contains('/vendor/pdfjs/protected_viewer.html#file='));
+      expect(resolved, contains('&page=3'));
+
+      // Verify that decoding the file query payload perfectly restores the original S3 URL
+      final hash = resolved.split('#').last;
+      final fileParamEncoded = hash.substring(5).split('&page=').first;
+      final restoredUrl = Uri.decodeComponent(fileParamEncoded);
+      expect(restoredUrl, equals(fullSigV4Url));
+    });
+
     testWidgets('shows error overlay when viewer load times out',
         (WidgetTester tester) async {
       await tester.pumpWidget(

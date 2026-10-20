@@ -128,44 +128,84 @@
   });
 
   // 4. Extract PDF URL
+  function getRawHash() {
+    try {
+      const href = window.location.href;
+      const hashIndex = href.indexOf('#');
+      if (hashIndex !== -1) {
+        return href.substring(hashIndex + 1);
+      }
+    } catch (_) {}
+    return '';
+  }
+
   function getPdfUrl() {
-    // 1. Check hash fragment first (#file=... or #https://...)
-    if (window.location.hash && window.location.hash.length > 1) {
-      const hashStr = window.location.hash.substring(1);
-      const params = new URLSearchParams(hashStr);
-      const pageParam = params.get('page');
-      if (pageParam) {
-        const p = parseInt(pageParam, 10);
+    // 1. Extract raw hash from window.location.href
+    // Modern browsers (Chrome, Safari) automatically decode window.location.hash,
+    // which un-escapes %26 to & and %252F to %2F, breaking AWS SigV4 signed URLs.
+    // Reading directly from window.location.href preserves the raw percent-encoding.
+    let rawHash = getRawHash();
+    if (!rawHash && window.location.hash && window.location.hash.length > 1) {
+      rawHash = window.location.hash.substring(1);
+    }
+
+    if (rawHash) {
+      // Extract page parameter if present
+      const pageMatch = rawHash.match(/(?:^|&)page=(\d+)/);
+      if (pageMatch) {
+        const p = parseInt(pageMatch[1], 10);
         if (p > 0) savedPageNum = p;
       }
-      const fileParam = params.get('file');
-      if (fileParam) {
+
+      // Extract file parameter
+      const filePrefix = 'file=';
+      const fileIdx = rawHash.indexOf(filePrefix);
+      if (fileIdx !== -1) {
+        let filePortion = rawHash.substring(fileIdx + filePrefix.length);
+        const pageSuffixMatch = filePortion.match(/&page=\d+.*$/);
+        if (pageSuffixMatch) {
+          filePortion = filePortion.substring(0, pageSuffixMatch.index);
+        }
         try {
-          return decodeURIComponent(fileParam);
+          return decodeURIComponent(filePortion);
         } catch (_) {
-          return fileParam;
+          return filePortion;
         }
       }
-      let target = hashStr;
-      if (hashStr.startsWith('file=')) {
-        target = hashStr.substring(5);
+
+      // Fallback: direct hash (#https://...)
+      let direct = rawHash;
+      const pageSuffixMatch = direct.match(/&page=\d+.*$/);
+      if (pageSuffixMatch) {
+        direct = direct.substring(0, pageSuffixMatch.index);
       }
       try {
-        return decodeURIComponent(target);
+        return decodeURIComponent(direct);
       } catch (_) {
-        return target;
+        return direct;
       }
     }
 
     // 2. Fallback to query parameter (?file=...)
-    const params = new URLSearchParams(window.location.search);
-    const pageParam = params.get('page');
-    if (pageParam) {
-      const p = parseInt(pageParam, 10);
-      if (p > 0) savedPageNum = p;
-    }
-    const file = params.get('file');
-    if (file) return file;
+    try {
+      const search = window.location.search;
+      if (search) {
+        const params = new URLSearchParams(search);
+        const pageParam = params.get('page');
+        if (pageParam) {
+          const p = parseInt(pageParam, 10);
+          if (p > 0) savedPageNum = p;
+        }
+        const file = params.get('file');
+        if (file) {
+          try {
+            return decodeURIComponent(file);
+          } catch (_) {
+            return file;
+          }
+        }
+      }
+    } catch (_) {}
 
     return '';
   }
