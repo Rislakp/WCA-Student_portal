@@ -2,17 +2,16 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import 'package:universal_html/html.dart' as html;
 
 /// Browser-safe metadata fallback resolver for uploaded video URLs.
-/// Reads video duration via HTTP Range requests (EBML parsing for WebM and header parsing)
-/// without downloading the entire video file into memory, with HTML5 VideoElement probe fallback.
+/// Reads video duration via fast, bounded HTTP Range requests (EBML parsing for WebM)
+/// without downloading the entire video file into memory or spawning competing video decoders.
 class VideoMetadataResolver {
   VideoMetadataResolver._();
   static final VideoMetadataResolver instance = VideoMetadataResolver._();
 
   final Map<String, double> _durationCache = {};
-  final Set<String> _pendingUrls = {};
+  final Map<String, Future<double?>> _inFlightRequests = {};
 
   /// Synchronously returns cached duration in seconds if previously resolved, otherwise null.
   double? getCachedDuration(String url) {
@@ -29,15 +28,15 @@ class VideoMetadataResolver {
     }
   }
 
-  /// Clears the duration cache.
+  /// Clears the duration cache and any in-flight requests.
   void clearCache() {
     _durationCache.clear();
-    _pendingUrls.clear();
+    _inFlightRequests.clear();
   }
 
   /// Asynchronously resolves duration in seconds from a video URL.
-  /// First attempts fast HTTP Range request EBML parsing (reading the Info header and final cluster),
-  /// falling back to the browser HTML5 VideoElement probe on web platforms.
+  /// Uses non-blocking, bounded HTTP Range requests that read only the initial 128 KB
+  /// (and at most 512 KB for the tail cluster), deduplicating concurrent calls.
   Future<double?> resolveDuration(String url) async {
     final cleanUrl = url.trim();
     if (cleanUrl.isEmpty) return null;
@@ -46,60 +45,94 @@ class VideoMetadataResolver {
       return _durationCache[cleanUrl];
     }
 
-    if (_pendingUrls.contains(cleanUrl)) {
-      return null;
+    if (_inFlightRequests.containsKey(cleanUrl)) {
+      return await _inFlightRequests[cleanUrl];
     }
 
     if (!cleanUrl.startsWith('http://') && !cleanUrl.startsWith('https://')) {
       return null;
     }
 
-    _pendingUrls.add(cleanUrl);
-
-    // 1. Primary: Fast HTTP Range request EBML duration parser
+    final future = _resolveDurationInternal(cleanUrl);
+    _inFlightRequests[cleanUrl] = future;
     try {
-      final rangeDur = await _resolveDurationViaRangeRequests(cleanUrl);
+      final dur = await future;
+      if (dur != null && dur > 0) {
+        cacheDuration(cleanUrl, dur);
+      }
+      return dur;
+    } finally {
+      _inFlightRequests.remove(cleanUrl);
+    }
+  }
+
+  Future<double?> _resolveDurationInternal(String url) async {
+    try {
+      final rangeDur = await _resolveDurationViaRangeRequests(url);
       if (rangeDur != null && rangeDur > 0) {
-        cacheDuration(cleanUrl, rangeDur);
-        _pendingUrls.remove(cleanUrl);
         return rangeDur;
       }
     } catch (e) {
       debugPrint('[VideoMetadataResolver] Range request EBML parser error: $e');
     }
-
-    // 2. Secondary fallback: HTML5 VideoElement probe on browser platforms
-    if (kIsWeb) {
-      try {
-        final probeDur = await _probeBrowserVideo(cleanUrl);
-        if (probeDur != null && probeDur > 0) {
-          cacheDuration(cleanUrl, probeDur);
-          _pendingUrls.remove(cleanUrl);
-          return probeDur;
-        }
-      } catch (_) {}
-    }
-
-    _pendingUrls.remove(cleanUrl);
     return null;
   }
 
-  /// Fetches the WebM header (128 KB) and, if unindexed, the tail (1.5 MB) via HTTP Range requests.
+  /// Fetches at most [maxBytes] from [uri] using an HTTP Range header.
+  /// Even if the server returns 200 OK (ignoring Range), reading stops immediately
+  /// once [maxBytes] have been received, closing the stream to avoid downloading full files.
+  Future<Uint8List?> _fetchBoundedChunk(
+    Uri uri, {
+    required String rangeHeader,
+    required int maxBytes,
+    Duration timeout = const Duration(seconds: 4),
+  }) async {
+    final client = http.Client();
+    try {
+      final request = http.Request('GET', uri);
+      request.headers['Range'] = rangeHeader;
+      request.headers['Accept'] = 'video/webm,video/*,*/*';
+
+      final response = await client.send(request).timeout(timeout);
+      if (response.statusCode != 200 && response.statusCode != 206) {
+        return null;
+      }
+
+      final List<int> collected = [];
+      await for (final chunk in response.stream.timeout(timeout)) {
+        final remaining = maxBytes - collected.length;
+        if (chunk.length <= remaining) {
+          collected.addAll(chunk);
+        } else {
+          collected.addAll(chunk.sublist(0, remaining));
+          break;
+        }
+        if (collected.length >= maxBytes) {
+          break;
+        }
+      }
+
+      return Uint8List.fromList(collected);
+    } catch (_) {
+      return null;
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Fetches the WebM header (128 KB) and, if unindexed, the tail (512 KB) via bounded HTTP Range requests.
   Future<double?> _resolveDurationViaRangeRequests(String url) async {
     final uri = Uri.parse(url);
 
-    // 1. Fetch initial 128 KB
-    http.Response? headRes;
-    try {
-      headRes = await http.get(
-        uri,
-        headers: {'Range': 'bytes=0-131071'},
-      ).timeout(const Duration(seconds: 5));
-    } catch (_) {}
+    // 1. Fetch initial 128 KB (bounded to at most 131,072 bytes)
+    final headBytes = await _fetchBoundedChunk(
+      uri,
+      rangeHeader: 'bytes=0-131071',
+      maxBytes: 131072,
+      timeout: const Duration(seconds: 4),
+    );
 
-    Uint8List? headBytes;
-    if (headRes != null && (headRes.statusCode == 200 || headRes.statusCode == 206)) {
-      headBytes = headRes.bodyBytes;
+    if (headBytes != null && headBytes.isNotEmpty) {
       // Check if duration is specified in Info header element
       final headerDur = EbmlDurationParser.parseHeaderInfoDuration(headBytes);
       if (headerDur != null && headerDur > 0) {
@@ -107,108 +140,25 @@ class VideoMetadataResolver {
       }
     }
 
-    // 2. Fetch tail chunk via RFC 7233 suffix range request: Range: bytes=-1572864 (last 1.5 MB)
-    // Suffix range directly retrieves the end of the file without requiring Content-Range headers
-    // which may be hidden by browser CORS policies on S3 presigned URLs.
-    try {
-      final tailRes = await http.get(
-        uri,
-        headers: {'Range': 'bytes=-1572864'},
-      ).timeout(const Duration(seconds: 6));
+    // 2. Fetch tail chunk (at most 512 KB) via RFC 7233 suffix range request: Range: bytes=-524288
+    final tailBytes = await _fetchBoundedChunk(
+      uri,
+      rangeHeader: 'bytes=-524288',
+      maxBytes: 524288,
+      timeout: const Duration(seconds: 4),
+    );
 
-      if (tailRes.statusCode == 200 || tailRes.statusCode == 206) {
-        final tailDur = EbmlDurationParser.parseTailClusterDuration(
-          headBytes ?? Uint8List(0),
-          tailRes.bodyBytes,
-        );
-        if (tailDur != null && tailDur > 0) {
-          return tailDur;
-        }
+    if (tailBytes != null && tailBytes.isNotEmpty) {
+      final tailDur = EbmlDurationParser.parseTailClusterDuration(
+        headBytes ?? Uint8List(0),
+        tailBytes,
+      );
+      if (tailDur != null && tailDur > 0) {
+        return tailDur;
       }
-    } catch (_) {}
+    }
 
     return null;
-  }
-
-  /// Probes duration in browser using an isolated, invisible HTML5 VideoElement.
-  Future<double?> _probeBrowserVideo(String url) async {
-    if (!kIsWeb) return null;
-    try {
-      final completer = Completer<double?>();
-      final video = html.VideoElement()
-        ..preload = 'metadata'
-        ..src = url
-        ..muted = true;
-
-      video.setAttribute('data-probe', 'true');
-      video.style.position = 'fixed';
-      video.style.left = '-9999px';
-      video.style.top = '-9999px';
-      video.style.width = '1px';
-      video.style.height = '1px';
-      video.style.opacity = '0.01';
-      video.style.pointerEvents = 'none';
-
-      try {
-        html.document.body?.append(video);
-      } catch (_) {}
-
-      StreamSubscription? subMeta;
-      StreamSubscription? subErr;
-      Timer? timer;
-
-      void cleanup() {
-        timer?.cancel();
-        subMeta?.cancel();
-        subErr?.cancel();
-        try {
-          video.remove();
-          video.removeAttribute('src');
-          video.load();
-        } catch (_) {}
-      }
-
-      void checkDuration(html.VideoElement el) {
-        try {
-          final dur = el.duration.toDouble();
-          if (dur.isFinite && !dur.isNaN && dur > 0) {
-            if (!completer.isCompleted) completer.complete(dur);
-            cleanup();
-            return;
-          }
-
-          // If duration is infinite/unindexed WebM, do NOT seek to 1e9 as that causes
-          // Chrome to download unindexed clusters, exhausting connections and stalling active playback.
-          // Pure-Dart EBML range requests resolve duration safely without interference.
-          if (dur.isInfinite || dur.isNaN) {
-            if (!completer.isCompleted) completer.complete(null);
-            cleanup();
-            return;
-          }
-        } catch (_) {
-          if (!completer.isCompleted) completer.complete(null);
-          cleanup();
-        }
-      }
-
-      subMeta = video.onLoadedMetadata.listen((_) {
-        checkDuration(video);
-      });
-
-      subErr = video.onError.listen((_) {
-        if (!completer.isCompleted) completer.complete(null);
-        cleanup();
-      });
-
-      timer = Timer(const Duration(seconds: 4), () {
-        if (!completer.isCompleted) completer.complete(null);
-        cleanup();
-      });
-
-      return await completer.future;
-    } catch (_) {
-      return null;
-    }
   }
 }
 

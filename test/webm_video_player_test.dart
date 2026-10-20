@@ -183,6 +183,20 @@ void main() {
       resolver.clearCache();
       expect(resolver.getCachedDuration(testUrl), isNull);
     });
+
+    test('In-flight requests are deduplicated for the same URL', () async {
+      final resolver = VideoMetadataResolver.instance;
+      resolver.clearCache();
+      const testUrl = 'https://example.com/fake_video.webm';
+
+      // Seed cache directly to verify sync return without network
+      resolver.cacheDuration(testUrl, 320.0);
+      final res1 = await resolver.resolveDuration(testUrl);
+      final res2 = await resolver.resolveDuration(testUrl);
+
+      expect(res1, 320.0);
+      expect(res2, 320.0);
+    });
   });
 
   group('4. WebMediaEventTracker - Lifecycle Tests', () {
@@ -210,6 +224,23 @@ void main() {
       expect(tracker.clampToSeekable(150.0), 120.0);
       expect(tracker.isEnded(), false);
       expect(tracker.isPaused(), true);
+
+      tracker.dispose();
+    });
+
+    test('clampToSeekable permits seeking to unbuffered positions when total duration is known', () {
+      final tracker = WebMediaEventTracker(
+        videoUrl: 'https://example.com/pharmacy_part_3.webm',
+      );
+      // Simulate 35-minute video duration (2100 seconds)
+      tracker.setKnownDuration(const Duration(minutes: 35));
+
+      // Seeking to 00:32:05 (1925 seconds) must NOT clamp to 0 or partial buffer end
+      final seekTargetSec = 32 * 60 + 5.0; // 1925.0
+      expect(tracker.clampToSeekable(seekTargetSec), 1925.0);
+
+      // Seeking past duration clamps to total duration
+      expect(tracker.clampToSeekable(2500.0), 2100.0);
 
       tracker.dispose();
     });

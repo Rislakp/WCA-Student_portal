@@ -501,10 +501,12 @@ class WebMediaEventTracker {
     if (_isSeekingInProgress) return;
     final curSec = _getCurrentTimeSec();
     if (curSec.isFinite && !curSec.isNaN && curSec >= 0) {
-      // If currentTime advanced during playback, playback is actively proceeding
       if (curSec != _lastReportedTime) {
         _lastReportedTime = curSec;
-        onBufferingChanged?.call(false);
+        // Only clear buffering if readyState indicates media data is actually available for playback
+        if (_getReadyState() >= 3) {
+          onBufferingChanged?.call(false);
+        }
       }
       final pos = Duration(milliseconds: (curSec * 1000).round());
       onPositionUpdate?.call(pos);
@@ -645,49 +647,43 @@ class WebMediaEventTracker {
     return ranges;
   }
 
-  /// Clamps targetSec to valid seekable ranges or known duration to prevent Chrome demuxer stalls.
+  /// Clamps targetSec to valid boundaries without incorrectly truncating to partial buffered ranges.
+  /// When total duration is known, the full range [0, duration] is valid for WebM seeking via HTTP Range requests.
   double clampToSeekable(double targetSec) {
     if (targetSec.isNaN || targetSec < 0.0) return 0.0;
 
-    double maxTarget = targetSec;
     if (_knownDuration != null && _knownDuration! > Duration.zero) {
       final knownSec = _knownDuration!.inMilliseconds / 1000.0;
-      if (maxTarget > knownSec) {
-        maxTarget = knownSec;
-      }
+      return targetSec.clamp(0.0, knownSec);
+    }
+
+    final durSec = _getDurationSec();
+    if (durSec.isFinite && !durSec.isNaN && durSec > 0) {
+      return targetSec.clamp(0.0, durSec);
     }
 
     final ranges = getSeekableRangesSec();
-    if (ranges.isEmpty) {
-      return maxTarget;
-    }
-
-    // Check if target falls within an existing seekable range
-    for (final r in ranges) {
-      if (maxTarget >= r[0] && maxTarget <= r[1]) {
-        return maxTarget;
+    if (ranges.isNotEmpty) {
+      final lastEnd = ranges.last[1];
+      if (lastEnd.isFinite && lastEnd > 60.0) {
+        if (targetSec > lastEnd) {
+          return (lastEnd - 0.1).clamp(0.0, double.infinity);
+        }
       }
     }
 
-    // If beyond the last seekable range, clamp to the end of the last range minus a small epsilon
-    final lastRange = ranges.last;
-    if (maxTarget > lastRange[1]) {
-      return (lastRange[1] - 0.1).clamp(0.0, double.infinity);
-    }
-
-    // If before the first seekable range, clamp to start of first range
-    if (maxTarget < ranges.first[0]) {
-      return ranges.first[0];
-    }
-
-    return maxTarget;
+    return targetSec;
   }
 
+  int _activeSeekGeneration = 0;
+
   /// Seeks the active video element to the specified position in milliseconds asynchronously.
-  /// Validates against seekable ranges, manages the seek lifecycle, verifies readyState,
-  /// and recovers stalled decoders if necessary.
+  /// Handles unbuffered target ranges, serializes concurrent seeks, monitors readyState,
+  /// and maintains genuine buffering state until the target frame is rendered.
   Future<bool> seekTo(double targetMs) async {
     if (_isDisposed) return false;
+
+    final seekGen = ++_activeSeekGeneration;
     _isSeekingInProgress = true;
     onSeekStateChanged?.call(true);
     onBufferingChanged?.call(true);
@@ -696,11 +692,15 @@ class WebMediaEventTracker {
       final targetSec = clampToSeekable(targetMs / 1000.0);
       final completer = Completer<bool>();
       StreamSubscription? seekSub;
+      StreamSubscription? canPlaySub;
+      Timer? pollTimer;
       Timer? safetyTimer;
 
       void finish(bool success) {
         if (!completer.isCompleted) {
           seekSub?.cancel();
+          canPlaySub?.cancel();
+          pollTimer?.cancel();
           safetyTimer?.cancel();
           completer.complete(success);
         }
@@ -710,21 +710,19 @@ class WebMediaEventTracker {
       if (el == null) {
         finish(false);
       } else {
+        void checkFrameReady() {
+          if (seekGen != _activeSeekGeneration) {
+            finish(false);
+            return;
+          }
+          if (_getReadyState() >= 2) {
+            finish(true);
+          }
+        }
+
         if (_attachedElement != null) {
-          seekSub = _attachedElement!.onSeeked.listen((_) {
-            if (_getReadyState() >= 2) {
-              finish(true);
-            } else {
-              Future.delayed(const Duration(milliseconds: 150), () {
-                if (_getReadyState() >= 2) {
-                  finish(true);
-                } else {
-                  _recoverStalledDecoder();
-                  finish(true);
-                }
-              });
-            }
-          });
+          seekSub = _attachedElement!.onSeeked.listen((_) => checkFrameReady());
+          canPlaySub = _attachedElement!.onCanPlay.listen((_) => checkFrameReady());
         }
 
         // Apply currentTime to active element
@@ -734,17 +732,31 @@ class WebMediaEventTracker {
           _attachedJsElement.currentTime = targetSec;
         }
 
+        // Poll readyState every 80ms while network request or decode is completing
+        pollTimer = Timer.periodic(const Duration(milliseconds: 80), (t) {
+          if (seekGen != _activeSeekGeneration || completer.isCompleted) {
+            t.cancel();
+            return;
+          }
+          checkFrameReady();
+        });
+
         // Safety timeout to avoid hang if browser never fires seeked
-        safetyTimer = Timer(const Duration(milliseconds: 3000), () {
+        safetyTimer = Timer(const Duration(milliseconds: 4000), () {
           if (!completer.isCompleted) {
-            _recoverStalledDecoder();
+            if (seekGen == _activeSeekGeneration) {
+              final netState = _getNetworkState();
+              if (netState != 2 && _getReadyState() < 2) {
+                _recoverStalledDecoder();
+              }
+            }
             finish(_getReadyState() >= 2);
           }
         });
       }
 
       final success = await completer.future.timeout(
-        const Duration(seconds: 4),
+        const Duration(seconds: 5),
         onTimeout: () => false,
       );
 
@@ -753,10 +765,14 @@ class WebMediaEventTracker {
       debugPrint('[WebMediaEventTracker] seekTo error: $e');
       return false;
     } finally {
-      _isSeekingInProgress = false;
-      onSeekStateChanged?.call(false);
-      onBufferingChanged?.call(false);
-      _emitPosition();
+      if (seekGen == _activeSeekGeneration) {
+        _isSeekingInProgress = false;
+        onSeekStateChanged?.call(false);
+        if (_getReadyState() >= 2) {
+          onBufferingChanged?.call(false);
+        }
+        _emitPosition();
+      }
     }
   }
 

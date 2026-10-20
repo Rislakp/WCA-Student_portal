@@ -632,7 +632,6 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
         _seekSafetyTimer?.cancel();
         setState(() {
           _isSeeking = false;
-          _isBuffering = false;
         });
       }
     }
