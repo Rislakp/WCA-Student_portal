@@ -35,6 +35,7 @@ class WebMediaEventTracker {
   final OnMediaError? onMediaError;
   final OnBufferingChanged? onBufferingChanged;
   final OnEnded? onEnded;
+  final VoidCallback? onStallTimeout;
 
   html.VideoElement? _attachedElement;
   dynamic _attachedJsElement;
@@ -48,6 +49,11 @@ class WebMediaEventTracker {
   double _lastReportedTime = -1.0;
   String? _jsCallbackKey;
 
+  double _lastAdvancingTime = -1.0;
+  DateTime _lastAdvancingTimestamp = DateTime.now();
+  int _stallRecoveryAttempts = 0;
+  DateTime? _lastStallRecoveryAttempt;
+
   WebMediaEventTracker({
     required this.videoUrl,
     this.playerId,
@@ -59,6 +65,7 @@ class WebMediaEventTracker {
     this.onMediaError,
     this.onBufferingChanged,
     this.onEnded,
+    this.onStallTimeout,
   });
 
   /// Starts listening to DOM video element events on Flutter Web.
@@ -272,6 +279,7 @@ class WebMediaEventTracker {
       _emitPosition();
       _checkAndUpdateDuration();
       _checkPlayingState();
+      _checkBufferingAndStallWatchdog();
     });
 
     if (_getReadyState() >= 1) {
@@ -328,6 +336,9 @@ class WebMediaEventTracker {
     _subscriptions.add(el.on['waiting'].listen((_) {
       if (!_isDisposed) onBufferingChanged?.call(true);
     }));
+    _subscriptions.add(el.on['stalled'].listen((_) {
+      if (!_isDisposed) _handleStallEvent();
+    }));
     _subscriptions.add(el.onPlaying.listen((_) {
       if (!_isDisposed) {
         onBufferingChanged?.call(false);
@@ -375,6 +386,9 @@ class WebMediaEventTracker {
           case 'waiting':
             onBufferingChanged?.call(true);
             break;
+          case 'stalled':
+            _handleStallEvent();
+            break;
           case 'playing':
             onBufferingChanged?.call(false);
             onPlayStateChanged?.call(true);
@@ -396,7 +410,7 @@ class WebMediaEventTracker {
         '''
         (function(video, key) {
           if (!video || !video.addEventListener) return;
-          var events = ['loadedmetadata', 'durationchange', 'timeupdate', 'canplay', 'seeking', 'seeked', 'waiting', 'playing', 'pause', 'ended', 'error'];
+          var events = ['loadedmetadata', 'durationchange', 'timeupdate', 'canplay', 'seeking', 'seeked', 'waiting', 'stalled', 'playing', 'pause', 'ended', 'error'];
           for (var i = 0; i < events.length; i++) {
             (function(evt) {
               video.addEventListener(evt, function(e) {
@@ -637,6 +651,114 @@ class WebMediaEventTracker {
     }
   }
 
+  /// Returns all buffered ranges in seconds [[start, end], ...].
+  List<List<double>> getBufferedRangesSec() {
+    final List<List<double>> ranges = [];
+    try {
+      dynamic el = _attachedElement ?? _attachedJsElement;
+      if (el != null) {
+        final dynamic buffered = el.buffered;
+        if (buffered != null && buffered.length != null && buffered.length > 0) {
+          final int len = buffered.length as int;
+          for (int i = 0; i < len; i++) {
+            final s = (buffered.start(i) as num).toDouble();
+            final e = (buffered.end(i) as num).toDouble();
+            if (s.isFinite && e.isFinite && e >= s) {
+              ranges.add([s, e]);
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    return ranges;
+  }
+
+  /// Determines if enough data is buffered ahead of current playback position to play smoothly.
+  bool isDataAvailableForPlayback() {
+    final readyState = _getReadyState();
+    if (readyState >= 3) return true; // HAVE_FUTURE_DATA or HAVE_ENOUGH_DATA
+    if (readyState >= 2) {
+      final curSec = _getCurrentTimeSec();
+      final ranges = getBufferedRangesSec();
+      for (final r in ranges) {
+        if (r[0] <= curSec + 0.1 && r[1] > curSec + 0.3) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  void _handleStallEvent() {
+    if (_isDisposed) return;
+    if (!isPaused() && !isEnded() && !isDataAvailableForPlayback()) {
+      onBufferingChanged?.call(true);
+    }
+  }
+
+  /// Watchdog that clears stale buffering spinners when data arrives,
+  /// and detects/recovers from hung HTTP Range connections on S3/CloudFront.
+  void _checkBufferingAndStallWatchdog() {
+    if (_isDisposed) return;
+
+    final curSec = _getCurrentTimeSec();
+    final paused = isPaused();
+    final ended = isEnded();
+    final readyState = _getReadyState();
+    final dataAvailable = isDataAvailableForPlayback();
+
+    // 1. Clear stale buffering state if data is ready for playback
+    if (dataAvailable || (readyState >= 3 && !_isSeekingInProgress)) {
+      onBufferingChanged?.call(false);
+    }
+
+    final now = DateTime.now();
+
+    // 2. Playback progress detection:
+    if (curSec != _lastAdvancingTime && (curSec - _lastAdvancingTime).abs() >= 0.04) {
+      _lastAdvancingTime = curSec;
+      _lastAdvancingTimestamp = now;
+      _stallRecoveryAttempts = 0;
+      onBufferingChanged?.call(false);
+      return;
+    }
+
+    // If intentionally paused, ended, or actively seeking, reset timestamp and exit
+    if (paused || ended || _isSeekingInProgress) {
+      _lastAdvancingTimestamp = now;
+      return;
+    }
+
+    // 3. Playback stall detection:
+    // Video is supposed to be playing (!paused && !ended), but currentTime hasn't moved for >= 3.0s
+    final stallMs = now.difference(_lastAdvancingTimestamp).inMilliseconds;
+    if (stallMs >= 3000 && (!dataAvailable || readyState < 3)) {
+      onBufferingChanged?.call(true);
+
+      if (_lastStallRecoveryAttempt == null ||
+          now.difference(_lastStallRecoveryAttempt!).inMilliseconds >= 3500) {
+        _lastStallRecoveryAttempt = now;
+        _stallRecoveryAttempts++;
+
+        debugPrint('[WebMediaEventTracker] Playback stall detected at ${curSec.toStringAsFixed(2)}s '
+            '(stallMs: $stallMs, readyState: $readyState, netState: ${_getNetworkState()}, attempt: $_stallRecoveryAttempts)');
+
+        if (_stallRecoveryAttempts <= 2) {
+          // Attempt 1-2: decoder & Range socket nudge crossing frame boundary
+          _recoverStalledDecoder();
+          play();
+        } else if (_stallRecoveryAttempts == 3) {
+          // Attempt 3: Keyframe seek to reset pipeline
+          seekTo(curSec * 1000.0);
+          play();
+        } else if (_stallRecoveryAttempts == 4) {
+          // Attempt 4 (~14s of continuous stall): trigger external recovery once
+          onStallTimeout?.call();
+        }
+      }
+    }
+  }
+
   /// Returns all seekable ranges in seconds [[start, end], ...].
   List<List<double>> getSeekableRangesSec() {
     final List<List<double>> ranges = [];
@@ -759,8 +881,7 @@ class WebMediaEventTracker {
         safetyTimer = Timer(const Duration(milliseconds: 4000), () {
           if (!completer.isCompleted) {
             if (seekGen == _activeSeekGeneration) {
-              final netState = _getNetworkState();
-              if (netState != 2 && _getReadyState() < 2) {
+              if (_getReadyState() < 2) {
                 _recoverStalledDecoder();
               }
             }
@@ -782,7 +903,7 @@ class WebMediaEventTracker {
       if (seekGen == _activeSeekGeneration) {
         _isSeekingInProgress = false;
         onSeekStateChanged?.call(false);
-        if (_getReadyState() >= 2) {
+        if (_getReadyState() >= 2 || isDataAvailableForPlayback()) {
           onBufferingChanged?.call(false);
         }
         _emitPosition();
@@ -791,16 +912,18 @@ class WebMediaEventTracker {
   }
 
   /// Recovers a stalled decoder after seeking by nudging currentTime or re-triggering compositor render.
+  /// Recovers a stalled decoder by nudging currentTime past the active frame boundary
+  /// to abort hung HTTP Range sockets in Chromium's demuxer and re-issue a fresh stream request.
   void _recoverStalledDecoder() {
     try {
       final cur = _getCurrentTimeSec();
-      if (_getReadyState() < 2) {
-        final nudge = cur + 0.02;
-        if (_attachedElement != null) {
-          _attachedElement!.currentTime = nudge;
-        } else if (_attachedJsElement != null) {
-          _attachedJsElement.currentTime = nudge;
-        }
+      // Nudge by 50ms (~1.5 video frames at 30fps) to ensure presentation timestamp moves
+      // past the current sample, forcing Chromium's WebMediaPlayerImpl to issue a demuxer seek.
+      final nudge = cur + 0.05;
+      if (_attachedElement != null) {
+        _attachedElement!.currentTime = nudge;
+      } else if (_attachedJsElement != null) {
+        _attachedJsElement.currentTime = nudge;
       }
     } catch (_) {}
   }

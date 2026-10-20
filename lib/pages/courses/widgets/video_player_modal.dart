@@ -214,15 +214,19 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
             },
             onPositionUpdate: (pos) {
               if (!mounted || _isDragging || _isSeeking) return;
-              if (pos.inMilliseconds >= 0 && pos != _position) {
+              final changed = pos.inMilliseconds >= 0 && pos != _position;
+              final dataReady = _webTracker?.isDataAvailableForPlayback() == true;
+              if (changed || (_isBuffering && dataReady)) {
                 setState(() {
-                  _position = pos;
-                  _isBuffering = false;
+                  if (changed) _position = pos;
+                  if (dataReady || changed) _isBuffering = false;
                 });
                 if (pos > Duration.zero) {
                   _savedPlaybackPosition = pos;
                 }
-                _maybeSendProgress(pos, _duration ?? _controller?.value.duration ?? Duration.zero);
+                if (changed) {
+                  _maybeSendProgress(pos, _duration ?? _controller?.value.duration ?? Duration.zero);
+                }
               }
             },
             onSeekStateChanged: (seeking) {
@@ -279,6 +283,23 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
                   _position = _duration!;
                 }
               });
+            },
+            onStallTimeout: () {
+              if (!mounted) return;
+              debugPrint('[VideoPlayerModal] Playback stall timeout reached. Attempting recovery...');
+              if (widget.refreshVideoUrl != null && !_didRetryRuntimeError) {
+                _didRetryRuntimeError = true;
+                final curPos = _savedPlaybackPosition ?? _position;
+                if (curPos > Duration.zero) {
+                  _savedPlaybackPosition = curPos;
+                }
+                setState(() {
+                  _isRetrying = true;
+                });
+                _initPlayer(refresh: true);
+              } else {
+                _webTracker?.play();
+              }
             },
           )..initialize();
           if (_duration != null) {
@@ -367,11 +388,23 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
       _isPlaying = isPlaying;
     }
 
-    // Only show buffering spinner if video is NOT actively playing
-    if (isBuffering && (isPlaying || _isPlaying)) {
-      _isBuffering = false;
-    } else if (isBuffering != _isBuffering) {
-      _isBuffering = isBuffering;
+    if (kIsWeb) {
+      // On Web, WebMediaEventTracker is authoritative for buffering state based on
+      // actual readyState and buffered ranges, avoiding video_player_web's stale waiting state.
+      if (_webTracker != null && _webTracker!.isDataAvailableForPlayback()) {
+        if (_isBuffering) {
+          _isBuffering = false;
+        }
+      } else if (isBuffering && (isPlaying || _isPlaying)) {
+        _isBuffering = false;
+      }
+    } else {
+      // Only show buffering spinner if video is NOT actively playing
+      if (isBuffering && (isPlaying || _isPlaying)) {
+        _isBuffering = false;
+      } else if (isBuffering != _isBuffering) {
+        _isBuffering = isBuffering;
+      }
     }
 
     // Position update (ignore if user is scrubbing or actively seeking)
@@ -648,6 +681,11 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
         _seekSafetyTimer?.cancel();
         setState(() {
           _isSeeking = false;
+          // Clear buffering if data is ready or if user was paused
+          if (!_wasPlayingBeforeDrag ||
+              (_webTracker != null && _webTracker!.isDataAvailableForPlayback())) {
+            _isBuffering = false;
+          }
         });
       }
     }

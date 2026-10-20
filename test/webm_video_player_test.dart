@@ -244,6 +244,18 @@ void main() {
 
       tracker.dispose();
     });
+
+    test('isDataAvailableForPlayback and getBufferedRangesSec return safe defaults when unattached', () {
+      final tracker = WebMediaEventTracker(
+        videoUrl: 'https://example.com/test_stall.webm',
+        onStallTimeout: () {},
+      );
+
+      expect(tracker.getBufferedRangesSec(), isEmpty);
+      expect(tracker.isDataAvailableForPlayback(), isFalse);
+
+      tracker.dispose();
+    });
   });
 
   group('5. VideoPlayerModal - WebM Playback & Controls Tests', () {
