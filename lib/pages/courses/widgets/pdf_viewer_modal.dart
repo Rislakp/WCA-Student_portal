@@ -241,7 +241,8 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
       final encoded = Uri.encodeComponent(_currentPdfUrl);
       _viewerUrl = 'https://docs.google.com/viewer?url=$encoded&embedded=true';
     } else {
-      _viewerUrl = _currentPdfUrl;
+      final raw = _currentPdfUrl;
+      _viewerUrl = raw.contains('#') ? raw : '$raw#toolbar=0&navpanes=0&view=FitH';
     }
 
     _iframeId =
