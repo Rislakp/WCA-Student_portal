@@ -21,6 +21,8 @@ typedef OnEnded = void Function();
 /// - Fast direct reference binding (zero recursive DOM traversal or eval in poll loop)
 /// - Safe WebM duration resolution (uses pure-Dart Range requests, never secondary 1e9 probe decoders)
 /// - Genuine buffering detection (waiting, playing, canplay, timeupdate)
+/// - Real seekable range verification to prevent black-screen seeking stalls
+/// - Asynchronous seek lifecycle management with automatic decoder recovery
 /// - Full media state diagnostics for browser verification
 class WebMediaEventTracker {
   final String videoUrl;
@@ -42,6 +44,7 @@ class WebMediaEventTracker {
   bool _isDisposed = false;
   Duration? _knownDuration;
   bool _isResolvingDuration = false;
+  bool _isSeekingInProgress = false;
   double _lastReportedTime = -1.0;
   String? _jsCallbackKey;
 
@@ -495,6 +498,7 @@ class WebMediaEventTracker {
   }
 
   void _emitPosition() {
+    if (_isSeekingInProgress) return;
     final curSec = _getCurrentTimeSec();
     if (curSec.isFinite && !curSec.isNaN && curSec >= 0) {
       // If currentTime advanced during playback, playback is actively proceeding
@@ -617,33 +621,194 @@ class WebMediaEventTracker {
     }
   }
 
-  bool seekToMilliseconds(double targetMs) {
+  /// Returns all seekable ranges in seconds [[start, end], ...].
+  List<List<double>> getSeekableRangesSec() {
+    final List<List<double>> ranges = [];
     try {
-      double clamped = targetMs;
-      if (_knownDuration != null && _knownDuration! > Duration.zero) {
-        clamped = clamped.clamp(0.0, _knownDuration!.inMilliseconds.toDouble());
-      } else if (clamped < 0.0) {
-        clamped = 0.0;
-      }
-      final targetSec = clamped / 1000.0;
-
+      dynamic seekable;
       if (_attachedElement != null) {
-        try {
-          _attachedElement!.currentTime = targetSec;
-          return true;
-        } catch (_) {}
+        seekable = _attachedElement!.seekable;
+      } else if (_attachedJsElement != null) {
+        seekable = _attachedJsElement.seekable;
       }
-      if (_attachedJsElement != null) {
-        try {
-          _attachedJsElement.currentTime = targetSec;
-          return true;
-        } catch (_) {}
+      if (seekable != null && seekable.length > 0) {
+        final int len = seekable.length as int;
+        for (int i = 0; i < len; i++) {
+          final s = (seekable.start(i) as num).toDouble();
+          final e = (seekable.end(i) as num).toDouble();
+          if (s.isFinite && e.isFinite && e >= s) {
+            ranges.add([s, e]);
+          }
+        }
       }
-      return false;
-    } catch (e) {
-      debugPrint('[WebMediaEventTracker] seekToMilliseconds error: $e');
-      return false;
+    } catch (_) {}
+    return ranges;
+  }
+
+  /// Clamps targetSec to valid seekable ranges or known duration to prevent Chrome demuxer stalls.
+  double clampToSeekable(double targetSec) {
+    if (targetSec.isNaN || targetSec < 0.0) return 0.0;
+
+    double maxTarget = targetSec;
+    if (_knownDuration != null && _knownDuration! > Duration.zero) {
+      final knownSec = _knownDuration!.inMilliseconds / 1000.0;
+      if (maxTarget > knownSec) {
+        maxTarget = knownSec;
+      }
     }
+
+    final ranges = getSeekableRangesSec();
+    if (ranges.isEmpty) {
+      return maxTarget;
+    }
+
+    // Check if target falls within an existing seekable range
+    for (final r in ranges) {
+      if (maxTarget >= r[0] && maxTarget <= r[1]) {
+        return maxTarget;
+      }
+    }
+
+    // If beyond the last seekable range, clamp to the end of the last range minus a small epsilon
+    final lastRange = ranges.last;
+    if (maxTarget > lastRange[1]) {
+      return (lastRange[1] - 0.1).clamp(0.0, double.infinity);
+    }
+
+    // If before the first seekable range, clamp to start of first range
+    if (maxTarget < ranges.first[0]) {
+      return ranges.first[0];
+    }
+
+    return maxTarget;
+  }
+
+  /// Seeks the active video element to the specified position in milliseconds asynchronously.
+  /// Validates against seekable ranges, manages the seek lifecycle, verifies readyState,
+  /// and recovers stalled decoders if necessary.
+  Future<bool> seekTo(double targetMs) async {
+    if (_isDisposed) return false;
+    _isSeekingInProgress = true;
+    onSeekStateChanged?.call(true);
+    onBufferingChanged?.call(true);
+
+    try {
+      final targetSec = clampToSeekable(targetMs / 1000.0);
+      final completer = Completer<bool>();
+      StreamSubscription? seekSub;
+      Timer? safetyTimer;
+
+      void finish(bool success) {
+        if (!completer.isCompleted) {
+          seekSub?.cancel();
+          safetyTimer?.cancel();
+          completer.complete(success);
+        }
+      }
+
+      dynamic el = _attachedElement ?? _attachedJsElement;
+      if (el == null) {
+        finish(false);
+      } else {
+        if (_attachedElement != null) {
+          seekSub = _attachedElement!.onSeeked.listen((_) {
+            if (_getReadyState() >= 2) {
+              finish(true);
+            } else {
+              Future.delayed(const Duration(milliseconds: 150), () {
+                if (_getReadyState() >= 2) {
+                  finish(true);
+                } else {
+                  _recoverStalledDecoder();
+                  finish(true);
+                }
+              });
+            }
+          });
+        }
+
+        // Apply currentTime to active element
+        if (_attachedElement != null) {
+          _attachedElement!.currentTime = targetSec;
+        } else if (_attachedJsElement != null) {
+          _attachedJsElement.currentTime = targetSec;
+        }
+
+        // Safety timeout to avoid hang if browser never fires seeked
+        safetyTimer = Timer(const Duration(milliseconds: 3000), () {
+          if (!completer.isCompleted) {
+            _recoverStalledDecoder();
+            finish(_getReadyState() >= 2);
+          }
+        });
+      }
+
+      final success = await completer.future.timeout(
+        const Duration(seconds: 4),
+        onTimeout: () => false,
+      );
+
+      return success;
+    } catch (e) {
+      debugPrint('[WebMediaEventTracker] seekTo error: $e');
+      return false;
+    } finally {
+      _isSeekingInProgress = false;
+      onSeekStateChanged?.call(false);
+      onBufferingChanged?.call(false);
+      _emitPosition();
+    }
+  }
+
+  /// Recovers a stalled decoder after seeking by nudging currentTime or re-triggering compositor render.
+  void _recoverStalledDecoder() {
+    try {
+      final cur = _getCurrentTimeSec();
+      if (_getReadyState() < 2) {
+        final nudge = cur + 0.02;
+        if (_attachedElement != null) {
+          _attachedElement!.currentTime = nudge;
+        } else if (_attachedJsElement != null) {
+          _attachedJsElement.currentTime = nudge;
+        }
+      }
+    } catch (_) {}
+  }
+
+  /// Synchronous fallback for legacy seek calls
+  bool seekToMilliseconds(double targetMs) {
+    seekTo(targetMs);
+    return true;
+  }
+
+  bool isEnded() {
+    if (_attachedElement != null) {
+      try {
+        return _attachedElement!.ended;
+      } catch (_) {}
+    }
+    if (_attachedJsElement != null) {
+      try {
+        final dynamic e = _attachedJsElement.ended;
+        if (e is bool) return e;
+      } catch (_) {}
+    }
+    return false;
+  }
+
+  bool isPaused() {
+    if (_attachedElement != null) {
+      try {
+        return _attachedElement!.paused;
+      } catch (_) {}
+    }
+    if (_attachedJsElement != null) {
+      try {
+        final dynamic p = _attachedJsElement.paused;
+        if (p is bool) return p;
+      } catch (_) {}
+    }
+    return true;
   }
 
   void play() {

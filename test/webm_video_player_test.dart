@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: depend_on_referenced_packages
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
+import 'package:video_player/video_player.dart';
 import 'package:student_frontend/pages/courses/widgets/video_player_modal.dart';
 import 'package:student_frontend/services/video_metadata_resolver.dart';
 import 'package:student_frontend/utils/media_duration_formatter.dart';
@@ -197,6 +198,21 @@ void main() {
       expect(() => tracker.dispose(), returnsNormally);
       expect(() => tracker.dispose(), returnsNormally);
     });
+
+    test('clampToSeekable respects known duration and negative values', () {
+      final tracker = WebMediaEventTracker(
+        videoUrl: 'https://example.com/test.webm',
+      );
+      tracker.setKnownDuration(const Duration(seconds: 120));
+
+      expect(tracker.clampToSeekable(-5.0), 0.0);
+      expect(tracker.clampToSeekable(60.0), 60.0);
+      expect(tracker.clampToSeekable(150.0), 120.0);
+      expect(tracker.isEnded(), false);
+      expect(tracker.isPaused(), true);
+
+      tracker.dispose();
+    });
   });
 
   group('5. VideoPlayerModal - WebM Playback & Controls Tests', () {
@@ -227,6 +243,33 @@ void main() {
       expect(find.text('Clinical Repertory WebM'), findsOneWidget);
       expect(find.byType(Slider), findsOneWidget);
       expect(find.text('00:00 / 02:00'), findsOneWidget);
+    });
+
+    testWidgets('VideoProgressIndicator is safely wrapped in IgnorePointer',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://example.com/recorded_lesson.webm',
+              title: 'Pharmacy WebM Lecture',
+              initialDurationSeconds: 120,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final progressFinder = find.byType(VideoProgressIndicator);
+      expect(progressFinder, findsOneWidget);
+
+      final ignorePointerFinder = find.ancestor(
+        of: progressFinder,
+        matching: find.byType(IgnorePointer),
+      );
+      final ignorePointerWidgets = tester.widgetList<IgnorePointer>(ignorePointerFinder);
+      expect(ignorePointerWidgets.any((w) => w.ignoring == true), isTrue);
     });
 
     testWidgets('Seeking updates position and triggers seekTo',
@@ -260,6 +303,45 @@ void main() {
 
       expect(fakePlatform.lastSeekTarget, isNotNull);
       expect(fakePlatform.lastSeekTarget!.inSeconds, closeTo(60, 1));
+    });
+
+    testWidgets('Seeking while paused keeps the video paused at the new position',
+        (WidgetTester tester) async {
+      fakePlatform.simulatedDuration = const Duration(seconds: 120);
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://example.com/recorded_lesson.webm',
+              title: 'Pharmacy WebM Lecture',
+              initialDurationSeconds: 120,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // 1. Pause video
+      await tester.tap(find.byTooltip('Pause'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.byTooltip('Play'), findsOneWidget);
+
+      // 2. Seek by tapping on slider
+      final sliderFinder = find.byType(Slider);
+      final sliderRect = tester.getRect(sliderFinder);
+      await tester.tapAt(Offset(
+        sliderRect.left + sliderRect.width * 0.75, // 90 seconds
+        sliderRect.center.dy,
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      // 3. Confirm video stays paused and seek target is registered
+      expect(fakePlatform.lastSeekTarget, isNotNull);
+      expect(fakePlatform.lastSeekTarget!.inSeconds, closeTo(90, 2));
+      expect(find.byTooltip('Play'), findsOneWidget);
     });
 
     testWidgets('Replay restarts WebM from 00:00',
