@@ -197,6 +197,14 @@ void main() {
       expect(res1, 320.0);
       expect(res2, 320.0);
     });
+
+    test('MP4 and non-WebM URLs bypass EBML range requests and return null immediately', () async {
+      final resolver = VideoMetadataResolver.instance;
+      resolver.clearCache();
+      const mp4Url = 'https://whitecoat-media-prod.s3.amazonaws.com/videos/pharmacy-1.mp4';
+      final dur = await resolver.resolveDuration(mp4Url);
+      expect(dur, isNull);
+    });
   });
 
   group('4. WebMediaEventTracker - Lifecycle Tests', () {

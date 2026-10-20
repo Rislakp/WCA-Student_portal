@@ -200,6 +200,9 @@ void main() {
       expect(resolved, contains('/vendor/pdfjs/protected_viewer.html#file='));
       expect(resolved, contains(Uri.encodeComponent(s3Url)));
 
+      final resolvedWithPage = resolveViewerAssetUrl(s3Url, isGoogleDocs: false, page: 5);
+      expect(resolvedWithPage, contains('&page=5'));
+
       const gdocsUrl = 'https://docs.google.com/viewer?url=https%3A%2F%2Fexample.com%2Fdoc.pdf&embedded=true';
       final resolvedGdocs = resolveViewerAssetUrl(gdocsUrl, isGoogleDocs: true);
       expect(resolvedGdocs, equals(gdocsUrl));
@@ -223,12 +226,37 @@ void main() {
       expect(find.text('Loading protected document...'), findsOneWidget);
       expect(find.text('Unable to display document'), findsNothing);
 
-      // Fast-forward past the 15-second timeout
-      await tester.pump(const Duration(seconds: 16));
+      // Fast-forward past the 60-second timeout
+      await tester.pump(const Duration(seconds: 61));
 
       // In unit test environment (kIsWeb is false by default in flutter test on VM),
       // the timer is guarded with kIsWeb. We verify the modal remains stable.
       expect(find.text('Slow Document.pdf'), findsOneWidget);
+    });
+
+    testWidgets('PdfViewerModal accepts refreshPdfUrl and initialPage gracefully',
+        (WidgetTester tester) async {
+      int refreshCallCount = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PdfViewerModal(
+              pdfUrl: 'https://example.com/expired_note.pdf',
+              title: 'Pharmacy Note.pdf',
+              initialPage: 3,
+              refreshPdfUrl: () async {
+                refreshCallCount++;
+                return 'https://example.com/fresh_note.pdf';
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Pharmacy Note.pdf'), findsOneWidget);
+      expect(find.text('Loading protected document...'), findsOneWidget);
+      expect(refreshCallCount, equals(0));
     });
   });
 }

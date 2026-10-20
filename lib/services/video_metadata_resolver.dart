@@ -53,6 +53,22 @@ class VideoMetadataResolver {
       return null;
     }
 
+    // Fast-path guard: EBML parsing is exclusively for Matroska / WebM containers (.webm, .mkv).
+    // MP4, MOV, M4V, M3U8, etc. store duration natively in the moov atom / playlist manifests,
+    // which the browser <video> element decodes natively; probing EBML on MP4 causes 640 KB
+    // of wasteful HTTP range requests that compete with and delay initial video playback.
+    final uri = Uri.tryParse(cleanUrl);
+    final path = uri?.path.toLowerCase() ?? '';
+    final isExplicitlyNonWebm = (path.endsWith('.mp4') ||
+            path.endsWith('.mov') ||
+            path.endsWith('.m4v') ||
+            path.endsWith('.m3u8') ||
+            path.endsWith('.ts')) &&
+        !path.contains('.webm');
+    if (isExplicitlyNonWebm) {
+      return null;
+    }
+
     final future = _resolveDurationInternal(cleanUrl);
     _inFlightRequests[cleanUrl] = future;
     try {

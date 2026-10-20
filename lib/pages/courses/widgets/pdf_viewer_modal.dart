@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,11 +16,15 @@ import 'pdf_view_factory_stub.dart'
 class PdfViewerModal extends StatefulWidget {
   final String pdfUrl;
   final String title;
+  final Future<String> Function()? refreshPdfUrl;
+  final int? initialPage;
 
   const PdfViewerModal({
     super.key,
     required this.pdfUrl,
     required this.title,
+    this.refreshPdfUrl,
+    this.initialPage,
   });
 
   /// Convenience helper - shows the modal as a full-screen-ish Dialog.
@@ -27,11 +32,18 @@ class PdfViewerModal extends StatefulWidget {
     BuildContext context, {
     required String pdfUrl,
     required String title,
+    Future<String> Function()? refreshPdfUrl,
+    int? initialPage,
   }) {
     return showDialog(
       context: context,
       barrierDismissible: true,
-      builder: (_) => PdfViewerModal(pdfUrl: pdfUrl, title: title),
+      builder: (_) => PdfViewerModal(
+        pdfUrl: pdfUrl,
+        title: title,
+        refreshPdfUrl: refreshPdfUrl,
+        initialPage: initialPage,
+      ),
     );
   }
 
@@ -40,12 +52,15 @@ class PdfViewerModal extends StatefulWidget {
 }
 
 class _PdfViewerModalState extends State<PdfViewerModal> {
+  late String _currentPdfUrl;
+  late int _currentPageNumber;
   late String _viewerUrl;
   late String _iframeId;
   bool _useGoogleDocs = false;
   bool _frameRegistered = false;
   bool _isFullScreen = false;
   bool _isViewerReady = false;
+  bool _isRefreshingUrl = false;
   String? _viewerError;
   Timer? _loadTimeoutTimer;
   StreamSubscription<html.Event>? _fullscreenSubscription;
@@ -55,6 +70,8 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
   @override
   void initState() {
     super.initState();
+    _currentPdfUrl = widget.pdfUrl;
+    _currentPageNumber = widget.initialPage ?? 1;
     _registerCurrentViewer();
 
     if (kIsWeb) {
@@ -71,31 +88,110 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
       _messageSubscription = html.window.onMessage.listen((event) {
         if (!mounted) return;
         try {
-          final data = event.data;
-          if (data is Map) {
-            final type = data['type'];
+          final data = _parseMessageData(event.data);
+          if (data != null) {
+            final type = data['type']?.toString();
             if (type == 'WCA_COPY_RESTRICTED') {
               _showCopyRestrictedToast();
             } else if (type == 'WCA_VIEWER_READY') {
               _loadTimeoutTimer?.cancel();
-              if (!_isViewerReady) {
+              if (!_isViewerReady || _viewerError != null) {
                 setState(() {
                   _isViewerReady = true;
                   _viewerError = null;
                 });
               }
+            } else if (type == 'WCA_PAGE_CHANGED') {
+              final page = data['page'];
+              if (page is int && page > 0) {
+                _currentPageNumber = page;
+              } else if (page is num && page > 0) {
+                _currentPageNumber = page.toInt();
+              }
+            } else if (type == 'WCA_REQUEST_URL_REFRESH') {
+              debugPrint('[PdfViewerModal] Protected viewer requested URL refresh (expiry/403)');
+              _handleUrlRefresh();
             } else if (type == 'WCA_VIEWER_ERROR') {
               _loadTimeoutTimer?.cancel();
               final errorMsg =
                   data['error']?.toString() ?? 'Failed to load document.';
+              if (widget.refreshPdfUrl != null &&
+                  !_isRefreshingUrl &&
+                  (errorMsg.contains('403') ||
+                   errorMsg.toLowerCase().contains('expired') ||
+                   errorMsg.toLowerCase().contains('access denied'))) {
+                _handleUrlRefresh();
+                return;
+              }
               setState(() {
                 _viewerError = errorMsg;
               });
               debugPrint(
-                  '[PdfViewerModal] Protected viewer error: $errorMsg for ${_sanitizeUrlForLog(widget.pdfUrl)}');
+                  '[PdfViewerModal] Protected viewer error: $errorMsg for ${_sanitizeUrlForLog(_currentPdfUrl)}');
             }
           }
         } catch (_) {}
+      });
+    }
+  }
+
+  Map<String, dynamic>? _parseMessageData(dynamic raw) {
+    if (raw == null) return null;
+    if (raw is Map) {
+      return Map<String, dynamic>.from(raw);
+    }
+    if (raw is String) {
+      final trimmed = raw.trim();
+      if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+        try {
+          final decoded = jsonDecode(trimmed);
+          if (decoded is Map) {
+            return Map<String, dynamic>.from(decoded);
+          }
+        } catch (_) {}
+      }
+    }
+    return null;
+  }
+
+  Future<void> _handleUrlRefresh() async {
+    if (_isRefreshingUrl || widget.refreshPdfUrl == null) return;
+    _isRefreshingUrl = true;
+    try {
+      debugPrint('[PdfViewerModal] Refreshing signed PDF URL...');
+      final newUrl = await widget.refreshPdfUrl!();
+      if (newUrl.isNotEmpty && mounted) {
+        _currentPdfUrl = newUrl;
+        _notifyIframeUrlRefreshed(newUrl, _currentPageNumber);
+      }
+    } catch (e) {
+      debugPrint('[PdfViewerModal] Failed to refresh PDF URL: $e');
+    } finally {
+      _isRefreshingUrl = false;
+    }
+  }
+
+  void _notifyIframeUrlRefreshed(String newUrl, int page) {
+    if (!kIsWeb) return;
+    try {
+      final iframe = (html.document.getElementById('protected-iframe-$_iframeId') ??
+                      html.document.getElementById(_iframeId)) as html.IFrameElement?;
+      if (iframe != null && iframe.contentWindow != null) {
+        final payload = jsonEncode({
+          'type': 'WCA_URL_REFRESHED',
+          'pdfUrl': newUrl,
+          'page': page,
+        });
+        iframe.contentWindow!.postMessage(payload, '*');
+      } else {
+        setState(() {
+          _registerCurrentViewer();
+        });
+      }
+    } catch (e) {
+      debugPrint('[PdfViewerModal] Error posting refreshed URL to iframe: $e');
+      setState(() {
+        _registerCurrentViewer();
       });
     }
   }
@@ -142,32 +238,33 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
     _viewerError = null;
 
     if (_useGoogleDocs) {
-      final encoded = Uri.encodeComponent(widget.pdfUrl);
+      final encoded = Uri.encodeComponent(_currentPdfUrl);
       _viewerUrl = 'https://docs.google.com/viewer?url=$encoded&embedded=true';
     } else {
-      final raw = widget.pdfUrl;
+      final raw = _currentPdfUrl;
       _viewerUrl = raw.contains('#') ? raw : '$raw#toolbar=0&navpanes=0&view=FitH';
     }
 
     _iframeId =
-        'pdf-viewer-${widget.pdfUrl.hashCode}-${_useGoogleDocs ? "gdocs" : "direct"}-${DateTime.now().microsecondsSinceEpoch}';
+        'pdf-viewer-${_currentPdfUrl.hashCode}-${_useGoogleDocs ? "gdocs" : "direct"}-${DateTime.now().microsecondsSinceEpoch}';
 
     registerPdfIframe(
       iframeId: _iframeId,
       viewerUrl: _viewerUrl,
       isGoogleDocs: _useGoogleDocs,
+      page: _currentPageNumber,
     );
     _frameRegistered = true;
 
     if (kIsWeb) {
-      _loadTimeoutTimer = Timer(const Duration(seconds: 15), () {
+      _loadTimeoutTimer = Timer(const Duration(seconds: 60), () {
         if (!mounted || _isViewerReady) return;
         setState(() {
           _viewerError =
               'The document took too long to load. You can retry or switch to the Alternate Viewer.';
         });
         debugPrint(
-            '[PdfViewerModal] Document load timed out for: ${_sanitizeUrlForLog(widget.pdfUrl)}');
+            '[PdfViewerModal] Document load timed out for: ${_sanitizeUrlForLog(_currentPdfUrl)}');
       });
     }
   }
@@ -179,10 +276,26 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
     });
   }
 
-  void _retryLoading() {
-    setState(() {
-      _registerCurrentViewer();
-    });
+  Future<void> _retryLoading() async {
+    if (widget.refreshPdfUrl != null) {
+      setState(() {
+        _viewerError = null;
+        _isViewerReady = false;
+      });
+      try {
+        final freshUrl = await widget.refreshPdfUrl!();
+        if (freshUrl.isNotEmpty && mounted) {
+          _currentPdfUrl = freshUrl;
+        }
+      } catch (e) {
+        debugPrint('[PdfViewerModal] Error refreshing URL on retry: $e');
+      }
+    }
+    if (mounted) {
+      setState(() {
+        _registerCurrentViewer();
+      });
+    }
   }
 
   @override

@@ -285,6 +285,10 @@ class WebMediaEventTracker {
     if (_getReadyState() >= 1) {
       _handleMetadataLoaded();
     }
+    if (_getReadyState() >= 3) {
+      onCanPlay?.call();
+      onBufferingChanged?.call(false);
+    }
   }
 
   bool _isElementConnected() {

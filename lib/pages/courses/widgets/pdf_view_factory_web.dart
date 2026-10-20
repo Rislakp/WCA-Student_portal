@@ -38,7 +38,7 @@ void _applyCopyProtectionStyles(html.Element element) {
 
 /// Resolves the protected viewer HTML asset URL reliably relative to the deployed
 /// application base path, preventing relative path failures on nested routes.
-String resolveViewerAssetUrl(String viewerUrl, {bool isGoogleDocs = false}) {
+String resolveViewerAssetUrl(String viewerUrl, {bool isGoogleDocs = false, int? page}) {
   if (isGoogleDocs) return viewerUrl;
 
   if (viewerUrl.contains('protected_viewer.html')) return viewerUrl;
@@ -55,7 +55,8 @@ String resolveViewerAssetUrl(String viewerUrl, {bool isGoogleDocs = false}) {
   final viewerPath = '${basePath}vendor/pdfjs/protected_viewer.html'
       .replaceAll(RegExp(r'/+'), '/');
 
-  final hashPayload = '#file=${Uri.encodeComponent(viewerUrl)}';
+  final pageQuery = (page != null && page > 1) ? '&page=$page' : '';
+  final hashPayload = '#file=${Uri.encodeComponent(viewerUrl)}$pageQuery';
 
   String origin = '';
   try {
@@ -72,6 +73,7 @@ void registerPdfIframe({
   required String iframeId,
   required String viewerUrl,
   bool isGoogleDocs = false,
+  int? page,
 }) {
   _ensureCopyProtectionStyleSheet();
 
@@ -88,7 +90,7 @@ void registerPdfIframe({
         ..setAttribute('data-protected-viewer', 'true');
       _applyCopyProtectionStyles(container);
 
-      final effectiveUrl = resolveViewerAssetUrl(viewerUrl, isGoogleDocs: isGoogleDocs);
+      final effectiveUrl = resolveViewerAssetUrl(viewerUrl, isGoogleDocs: isGoogleDocs, page: page);
 
       final iframe = html.IFrameElement()
         ..id = 'protected-iframe-$iframeId'

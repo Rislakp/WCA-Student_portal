@@ -143,19 +143,6 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
           cachedSec > 0 &&
           !MediaDurationFormatter.isValidDuration(_duration)) {
         _duration = Duration(milliseconds: (cachedSec * 1000).round());
-      } else if (!MediaDurationFormatter.isValidDuration(_duration)) {
-        // Proactively probe metadata in background without blocking player initialization
-        VideoMetadataResolver.instance.resolveDuration(resolved).then((sec) {
-          if (mounted &&
-              sec != null &&
-              sec > 0 &&
-              !MediaDurationFormatter.isValidDuration(_duration)) {
-            setState(() {
-              _duration = Duration(milliseconds: (sec * 1000).round());
-            });
-            _webTracker?.setKnownDuration(_duration!);
-          }
-        });
       }
 
       // Start safety timeout to prevent infinite loading spinner
@@ -184,6 +171,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
           _hasError = false;
           _errorMessage = '';
           _isPlaying = true;
+          _isBuffering = false;
           if (MediaDurationFormatter.isValidDuration(ctrlDur)) {
             _duration = ctrlDur;
           }
@@ -309,18 +297,22 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
           await _seekTo(_savedPlaybackPosition!);
         }
 
+        _controller!.addListener(_playerListener);
+
         if (kIsWeb) {
           _webTracker?.play();
           if (MediaDurationFormatter.isValidDuration(_controller!.value.duration) &&
               _controller!.value.duration > Duration.zero &&
               _controller!.value.position != _controller!.value.duration) {
-            await _controller!.play();
+            _controller!.play().catchError((e) {
+              debugPrint('[VideoPlayerModal] web play error: $e');
+            });
           }
         } else {
-          await _controller!.play();
+          _controller!.play().catchError((e) {
+            debugPrint('[VideoPlayerModal] native play error: $e');
+          });
         }
-
-        _controller!.addListener(_playerListener);
         if (kIsWeb) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
             _applyNoDownloadRestrictions();

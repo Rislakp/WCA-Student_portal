@@ -3043,6 +3043,15 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 resolvedUrl,
                 title: title,
                 courseId: effectiveCourseId,
+                s3Key: s3Key,
+                storageProvider: storageProvider,
+                refreshPdfUrl: () => _mediaAccessService.resolveMediaUrl(
+                  pdfUrl,
+                  s3Key: s3Key,
+                  storageProvider: storageProvider,
+                  courseId: effectiveCourseId,
+                  forceRefresh: true,
+                ),
               );
               final endTime = DateTime.now();
               final durationSeconds = endTime.difference(startTime).inSeconds;
@@ -3208,6 +3217,15 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 resolvedUrl,
                 title: title,
                 courseId: effectiveCourseId,
+                s3Key: s3Key,
+                storageProvider: storageProvider,
+                refreshPdfUrl: () => _mediaAccessService.resolveMediaUrl(
+                  fileUrl,
+                  s3Key: s3Key,
+                  storageProvider: storageProvider,
+                  courseId: effectiveCourseId,
+                  forceRefresh: true,
+                ),
               );
               final endTime = DateTime.now();
               final durationSeconds = endTime.difference(startTime).inSeconds;
