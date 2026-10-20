@@ -4,20 +4,12 @@
 (function () {
   'use strict';
 
-  function sendParentMessage(msgObj) {
+  function notifyParentCopyRestricted() {
     try {
       if (window.parent && window.parent !== window) {
-        window.parent.postMessage(msgObj, '*');
-        // Also send as JSON string for maximum cross-browser compatibility with Dart web listeners
-        try {
-          window.parent.postMessage(JSON.stringify(msgObj), '*');
-        } catch (_) {}
+        window.parent.postMessage({ type: 'WCA_COPY_RESTRICTED' }, '*');
       }
     } catch (_) {}
-  }
-
-  function notifyParentCopyRestricted() {
-    sendParentMessage({ type: 'WCA_COPY_RESTRICTED' });
   }
 
   // 1. Strict anti-copy, anti-selection, anti-drag, anti-contextmenu hooks
@@ -106,46 +98,14 @@
   let renderedPages = new Set();
   let pageObserver = null;
   let naturalPageWidth = 0;
-  let savedPageNum = 1;
-  let currentDocumentUrl = '';
-
-  // Listen for refresh messages from parent Flutter modal
-  window.addEventListener('message', function (event) {
-    if (!event.data) return;
-    let data = event.data;
-    if (typeof data === 'string') {
-      try {
-        data = JSON.parse(data);
-      } catch (_) {}
-    }
-    if (data && data.type === 'WCA_URL_REFRESHED' && data.url) {
-      console.log('[ProtectedViewer] Received refreshed URL from parent');
-      const targetPage = parseInt(data.page, 10) || parseInt(pageNumberInput.value, 10) || savedPageNum || 1;
-      savedPageNum = targetPage;
-      currentDocumentUrl = data.url;
-      loadDocument(data.url);
-    }
-  });
 
   // 4. Extract PDF URL
   function getPdfUrl() {
     // 1. Check hash fragment first (#file=... or #https://...)
+    // Passing the URL in the hash ensures the browser never transmits presigned S3 URLs
+    // or long query strings to CloudFront / WAF over HTTP, preventing 403 blocks.
     if (window.location.hash && window.location.hash.length > 1) {
       const hashStr = window.location.hash.substring(1);
-      const params = new URLSearchParams(hashStr);
-      const pageParam = params.get('page');
-      if (pageParam) {
-        const p = parseInt(pageParam, 10);
-        if (p > 0) savedPageNum = p;
-      }
-      const fileParam = params.get('file');
-      if (fileParam) {
-        try {
-          return decodeURIComponent(fileParam);
-        } catch (_) {
-          return fileParam;
-        }
-      }
       let target = hashStr;
       if (hashStr.startsWith('file=')) {
         target = hashStr.substring(5);
@@ -159,11 +119,6 @@
 
     // 2. Fallback to query parameter (?file=...)
     const params = new URLSearchParams(window.location.search);
-    const pageParam = params.get('page');
-    if (pageParam) {
-      const p = parseInt(pageParam, 10);
-      if (p > 0) savedPageNum = p;
-    }
     const file = params.get('file');
     if (file) return file;
 
@@ -194,15 +149,11 @@
     return hashIndex !== -1 ? rawUrl.substring(0, hashIndex) : rawUrl;
   }
 
-  async function loadDocument(url, targetPage) {
+  async function loadDocument(url) {
     if (!url) {
       showError('No document URL specified.');
       return;
     }
-    if (targetPage && targetPage > 0) {
-      savedPageNum = targetPage;
-    }
-    currentDocumentUrl = url;
 
     loadingOverlay.style.display = 'flex';
     errorOverlay.style.display = 'none';
@@ -241,30 +192,14 @@
       loadingOverlay.style.display = 'none';
       updateControls();
 
-      // Restore saved page if valid
-      if (savedPageNum && savedPageNum > 1 && savedPageNum <= totalPages) {
-        setTimeout(() => {
-          scrollToPage(savedPageNum);
-        }, 150);
-      }
-
       // Notify parent Flutter modal that document is ready
-      sendParentMessage({ type: 'WCA_VIEWER_READY' });
+      try {
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage({ type: 'WCA_VIEWER_READY' }, '*');
+        }
+      } catch (_) {}
     } catch (err) {
       console.error('[ProtectedViewer] Failed to load PDF:', sanitizeUrl(url), err && err.message ? err.message : err);
-      const isAuthOrExpiry = err && (
-        err.status === 403 ||
-        (err.message && (
-          err.message.includes('403') ||
-          err.message.toLowerCase().includes('expired') ||
-          err.message.toLowerCase().includes('signature') ||
-          err.message.toLowerCase().includes('access denied')
-        ))
-      );
-      if (isAuthOrExpiry) {
-        sendParentMessage({ type: 'WCA_REQUEST_URL_REFRESH' });
-      }
-
       let msg = 'Failed to load PDF document.';
       if (err && (err.name === 'SecurityError' || (err.message && err.message.toLowerCase().includes('cors')))) {
         msg = 'The document could not be loaded in protected canvas mode due to cross-origin security restrictions. You can switch to the Alternate Viewer using the toolbar button above.';
@@ -272,7 +207,11 @@
         msg = err.message;
       }
       showError(msg);
-      sendParentMessage({ type: 'WCA_VIEWER_ERROR', error: msg });
+      try {
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage({ type: 'WCA_VIEWER_ERROR', error: msg }, '*');
+        }
+      } catch (_) {}
     }
   }
 
@@ -333,26 +272,6 @@
     wrappers.forEach((el) => pageObserver.observe(el));
   }
 
-  // Memory protection for mobile devices: evict distant rendered canvas surfaces
-  // to avoid exceeding mobile browser GPU canvas memory limits (300 MB)
-  function evictDistantPages(currentPage) {
-    if (renderedPages.size <= 8) return;
-    const sorted = Array.from(renderedPages).sort((a, b) => Math.abs(b - currentPage) - Math.abs(a - currentPage));
-    while (renderedPages.size > 8 && sorted.length > 0) {
-      const evictPage = sorted.shift();
-      if (Math.abs(evictPage - currentPage) > 3) {
-        const canvas = document.getElementById('page-canvas-' + evictPage);
-        if (canvas) {
-          canvas.width = 1;
-          canvas.height = 1;
-          const ctx = canvas.getContext('2d');
-          if (ctx) ctx.clearRect(0, 0, 1, 1);
-        }
-        renderedPages.delete(evictPage);
-      }
-    }
-  }
-
   async function renderPage(pageNum) {
     if (renderedPages.has(pageNum)) return;
     if (pageRenderingTasks.has(pageNum)) return;
@@ -365,11 +284,7 @@
       const page = await pdfDoc.getPage(pageNum);
       const viewport = page.getViewport({ scale: currentScale });
 
-      // Cap devicePixelRatio on mobile devices to prevent canvas memory exhaustion
-      const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) || (window.innerWidth && window.innerWidth < 768);
-      const maxDpr = isMobile ? 1.75 : 2.5;
-      const outputScale = Math.min(window.devicePixelRatio || 1, maxDpr);
-
+      const outputScale = window.devicePixelRatio || 1;
       canvas.width = Math.floor(viewport.width * outputScale);
       canvas.height = Math.floor(viewport.height * outputScale);
       canvas.style.width = Math.floor(viewport.width) + 'px';
@@ -393,27 +308,10 @@
       await renderTask.promise;
       pageRenderingTasks.delete(pageNum);
       renderedPages.add(pageNum);
-
-      // Evict distant canvases on mobile to keep memory usage low
-      if (isMobile) {
-        evictDistantPages(pageNum);
-      }
     } catch (err) {
       pageRenderingTasks.delete(pageNum);
       if (err && err.name !== 'RenderingCancelledException') {
         console.error('[ProtectedViewer] Error rendering page ' + pageNum + ':', err);
-        const isAuthOrExpiry = err && (
-          err.status === 403 ||
-          (err.message && (
-            err.message.includes('403') ||
-            err.message.toLowerCase().includes('expired') ||
-            err.message.toLowerCase().includes('signature') ||
-            err.message.toLowerCase().includes('access denied')
-          ))
-        );
-        if (isAuthOrExpiry) {
-          sendParentMessage({ type: 'WCA_REQUEST_URL_REFRESH' });
-        }
       }
     }
   }
@@ -452,8 +350,6 @@
 
   function updateCurrentPageNumber(pageNum) {
     pageNumberInput.value = pageNum;
-    savedPageNum = pageNum;
-    sendParentMessage({ type: 'WCA_PAGE_CHANGED', page: pageNum });
   }
 
   function updateControls() {
@@ -551,23 +447,7 @@
     }, 200);
   });
 
-  // 7. Message listener from parent Flutter window
-  window.addEventListener('message', function (e) {
-    if (!e || !e.data) return;
-    let data = e.data;
-    if (typeof data === 'string') {
-      try {
-        data = JSON.parse(data);
-      } catch (_) {}
-    }
-    if (data && data.type === 'WCA_URL_REFRESHED' && data.pdfUrl) {
-      console.log('[ProtectedViewer] Received refreshed PDF URL from parent');
-      const targetPage = data.page || savedPageNum || 1;
-      loadDocument(data.pdfUrl, targetPage);
-    }
-  });
-
-  // 8. Initial load
+  // 7. Initial load
   const documentUrl = getPdfUrl();
   loadDocument(documentUrl);
 

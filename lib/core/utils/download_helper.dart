@@ -151,8 +151,6 @@ class FileDownloadHelper {
     String? s3Key,
     String? storageProvider,
     String? courseId,
-    Future<String> Function()? refreshPdfUrl,
-    int? initialPage,
   }) async {
     String resolvedUrl = '';
     if (MediaAccessService.isSignedUrlActive(rawUrl)) {
@@ -187,21 +185,10 @@ class FileDownloadHelper {
       return;
     }
 
-    final effectiveRefresher = refreshPdfUrl ??
-        () => MediaAccessService().resolveMediaUrl(
-              rawUrl,
-              s3Key: s3Key,
-              storageProvider: storageProvider,
-              courseId: courseId,
-              forceRefresh: true,
-            );
-
     await PdfViewerModal.show(
       context,
       pdfUrl: resolvedUrl,
       title: title ?? 'Document',
-      refreshPdfUrl: effectiveRefresher,
-      initialPage: initialPage,
     );
   }
 }
