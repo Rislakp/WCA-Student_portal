@@ -102,6 +102,37 @@ void main() {
     );
   });
 
+  test('forceRefresh bypasses active signed URL check and cache to request fresh signed URL', () async {
+    const expiredOrStaleSignedUrl =
+        'https://whitecoat-media-prod.s3.us-east-1.amazonaws.com/$videoKey'
+        '?X-Amz-Signature=old-sig&X-Amz-Expires=86400&X-Amz-Date=20261020T100000Z';
+    const freshSignedUrl =
+        'https://whitecoat-media-prod.s3.us-east-1.amazonaws.com/$videoKey'
+        '?X-Amz-Signature=fresh-sig&X-Amz-Expires=900';
+
+    var backendRequestCount = 0;
+    final service = MediaAccessService(
+      authService: _FakeAuthService(),
+      client: MockClient((request) async {
+        backendRequestCount++;
+        expect(request.url.queryParameters['s3Key'], videoKey);
+        return http.Response(
+          '{"success":true,"url":"$freshSignedUrl"}',
+          200,
+        );
+      }),
+    );
+
+    // With forceRefresh: true, it must not return the old URL even if query string says X-Amz-Expires=86400
+    final result = await service.resolveMediaUrl(
+      expiredOrStaleSignedUrl,
+      forceRefresh: true,
+    );
+
+    expect(result, freshSignedUrl);
+    expect(backendRequestCount, 1);
+  });
+
   test('parses backend modules, lessons, and key-only video/PDF items', () async {
     const mongoCourseId = '6abe7e5be80fc5c83f81749b';
     final service = CourseService(

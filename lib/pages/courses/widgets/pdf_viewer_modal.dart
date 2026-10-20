@@ -399,7 +399,7 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
                                                 padding: const EdgeInsets.all(16),
                                                 decoration: BoxDecoration(
                                                   color: Colors.redAccent
-                                                      .withOpacity(0.12),
+                                                      .withValues(alpha: 0.12),
                                                   shape: BoxShape.circle,
                                                 ),
                                                 child: const Icon(

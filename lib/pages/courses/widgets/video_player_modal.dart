@@ -164,6 +164,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
         if (mounted && !_isInitialized && !_hasError) {
           setState(() {
             _hasError = true;
+            _isRetrying = false;
             _errorMessage =
                 'Video loading timed out. The server may be slow or the format may not be supported.';
           });
@@ -171,12 +172,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
       });
 
       final uri = Uri.parse(resolved);
-      _controller = VideoPlayerController.networkUrl(
-        uri,
-        httpHeaders: const {
-          'Accept': 'video/mp4,video/webm,video/*,*/*',
-        },
-      );
+      _controller = VideoPlayerController.networkUrl(uri);
       await _controller!.initialize().timeout(const Duration(seconds: 12));
 
       if (mounted) {
@@ -266,6 +262,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
               _initTimeoutTimer?.cancel();
               setState(() {
                 _hasError = true;
+                _isRetrying = false;
                 _errorMessage = err;
               });
             },
@@ -373,6 +370,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
       }
       setState(() {
         _hasError = true;
+        _isRetrying = false;
         _errorMessage = value.errorDescription ??
             'Video access expired or the stream is unavailable.';
       });

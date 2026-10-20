@@ -68,11 +68,13 @@ class MediaAccessService {
     String? storageProvider,
     String? s3Key,
     String? courseId,
+    bool forceRefresh = false,
   }) => resolveMediaUrl(
         mediaReference,
         storageProvider: storageProvider,
         s3Key: s3Key,
         courseId: courseId,
+        forceRefresh: forceRefresh,
       );
 
   Future<String> resolveMediaUrl(
@@ -80,10 +82,11 @@ class MediaAccessService {
     String? storageProvider,
     String? s3Key,
     String? courseId,
+    bool forceRefresh = false,
   }) async {
     final reference = mediaReference.trim();
-    // If the reference is already an active, non-expired signed S3 URL, return it immediately
-    if (isSignedUrlActive(reference)) {
+    // If not force-refreshing, and the reference is already an active, non-expired signed S3 URL, return it immediately
+    if (!forceRefresh && isSignedUrlActive(reference)) {
       return reference;
     }
 
@@ -134,11 +137,13 @@ class MediaAccessService {
     }
 
     final cacheKey = '${key.toLowerCase()}::${(courseId ?? '').trim().toLowerCase()}';
-    if (!_isMockClient) {
+    if (!_isMockClient && !forceRefresh) {
       final cached = _cache[cacheKey];
       if (cached != null && DateTime.now().isBefore(cached.expiresAt)) {
         return cached.url;
       }
+    } else if (forceRefresh) {
+      _cache.remove(cacheKey);
     }
 
     final token = await _authService.getToken();
@@ -173,12 +178,9 @@ class MediaAccessService {
     }
     final signedUrl = (decoded['url'] ?? '').toString().trim();
     final signedUri = Uri.tryParse(signedUrl);
-    final query = signedUri?.queryParameters ?? const <String, String>{};
     if (signedUri == null ||
-        signedUri.scheme != 'https' ||
-        !_isS3Host(signedUri.host) ||
-        !query.containsKey('X-Amz-Signature') ||
-        !query.containsKey('X-Amz-Expires')) {
+        (signedUri.scheme != 'https' && signedUri.scheme != 'http') ||
+        signedUri.host.isEmpty) {
       throw Exception('The server returned an invalid signed media URL.');
     }
     // Cache verified signed URL for 10 minutes (S3 signed URLs are valid for 1 hour)
@@ -231,13 +233,10 @@ class MediaAccessService {
 
     final trimmedRef = reference.trim();
     if (trimmedRef.isEmpty) return null;
-    if (isSignedUrlActive(trimmedRef)) return null;
 
     final uri = Uri.tryParse(trimmedRef);
-    final isS3Uri = uri?.scheme == 's3';
-    final isS3Host = uri != null && _isS3Host(uri.host);
-    if (isS3Uri || isS3Host) {
-      final segments = uri!.pathSegments;
+    if (uri != null) {
+      final segments = uri.pathSegments;
       final prefixIndex = segments.indexWhere(
         (segment) => _s3MediaPrefixes.any(
           (prefix) => prefix.startsWith('$segment/'),
@@ -246,9 +245,13 @@ class MediaAccessService {
       if (prefixIndex >= 0 && prefixIndex < segments.length) {
         return _cleanKey(segments.skip(prefixIndex).join('/'));
       }
-      return _cleanKey(
-        Uri.decodeComponent(uri.path.replaceFirst(RegExp(r'^/'), '')),
-      );
+      final isS3Uri = uri.scheme == 's3';
+      final isS3Host = _isS3Host(uri.host);
+      if (isS3Uri || isS3Host) {
+        return _cleanKey(
+          Uri.decodeComponent(uri.path.replaceFirst(RegExp(r'^/'), '')),
+        );
+      }
     }
 
     if (_looksLikeS3Key(trimmedRef)) {

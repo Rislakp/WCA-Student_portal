@@ -2827,6 +2827,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   s3Key: s3Key,
                   storageProvider: storageProvider,
                   courseId: effectiveCourseId,
+                  forceRefresh: true,
                 ),
                 onProgress: (pos, dur) {
                   final double delta = pos - lastReportedPos;
