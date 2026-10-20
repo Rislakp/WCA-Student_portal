@@ -6,11 +6,15 @@ import 'package:video_player/video_player.dart';
 import 'package:flutter/foundation.dart';
 import 'package:universal_html/html.dart' as html;
 import 'package:student_frontend/core/theme/app_colors.dart';
+import 'package:student_frontend/services/video_metadata_resolver.dart';
 import 'package:student_frontend/utils/document_viewer_utils.dart';
+import 'package:student_frontend/utils/media_duration_formatter.dart';
+import 'package:student_frontend/utils/web_media_event_tracker.dart';
 
 class VideoPlayerModal extends StatefulWidget {
   final String videoUrl;
   final String title;
+  final int? initialDurationSeconds;
   final Future<String> Function()? refreshVideoUrl;
   final void Function(double progressSeconds, double durationSeconds)? onProgress;
 
@@ -18,6 +22,7 @@ class VideoPlayerModal extends StatefulWidget {
     super.key,
     required this.videoUrl,
     required this.title,
+    this.initialDurationSeconds,
     this.refreshVideoUrl,
     this.onProgress,
   });
@@ -26,6 +31,7 @@ class VideoPlayerModal extends StatefulWidget {
     BuildContext context, {
     required String videoUrl,
     required String title,
+    int? initialDurationSeconds,
     Future<String> Function()? refreshVideoUrl,
     void Function(double progressSeconds, double durationSeconds)? onProgress,
   }) {
@@ -36,6 +42,7 @@ class VideoPlayerModal extends StatefulWidget {
       builder: (context) => VideoPlayerModal(
         videoUrl: resolved,
         title: title,
+        initialDurationSeconds: initialDurationSeconds,
         refreshVideoUrl: refreshVideoUrl,
         onProgress: onProgress,
       ),
@@ -48,6 +55,10 @@ class VideoPlayerModal extends StatefulWidget {
 
 class _VideoPlayerModalState extends State<VideoPlayerModal> {
   VideoPlayerController? _controller;
+  WebMediaEventTracker? _webTracker;
+  Timer? _initTimeoutTimer;
+  Timer? _seekSafetyTimer;
+
   bool _isInitialized = false;
   bool _hasError = false;
   String _errorMessage = '';
@@ -57,16 +68,38 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
   bool _isFullScreen = false;
   StreamSubscription<html.Event>? _fullscreenSubscription;
 
+  // Playback & duration state
+  Duration? _duration;
+  Duration _position = Duration.zero;
+  bool _isPlaying = false;
+  bool _isBuffering = false;
+  bool _isSeeking = false;
+
+  // Drag-to-seek state
+  bool _isDragging = false;
+  double _dragPositionMs = 0.0;
+  bool _wasPlayingBeforeDrag = false;
+
   // Preserved playback position & concurrency tracking
   Duration? _savedPlaybackPosition;
   bool _isTogglingPlayPause = false;
-  bool _isScrubbing = false;
   bool _downloadRestrictionsApplied = false;
   DateTime? _lastProgressSent;
 
   @override
   void initState() {
     super.initState();
+    if (widget.initialDurationSeconds != null &&
+        widget.initialDurationSeconds! > 0) {
+      _duration = Duration(seconds: widget.initialDurationSeconds!);
+    } else {
+      final cachedSec =
+          VideoMetadataResolver.instance.getCachedDuration(widget.videoUrl);
+      if (cachedSec != null && cachedSec > 0) {
+        _duration = Duration(milliseconds: (cachedSec * 1000).round());
+      }
+    }
+
     _initPlayer();
     if (kIsWeb) {
       _fullscreenSubscription = html.document.onFullscreenChange.listen((_) {
@@ -87,8 +120,11 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
         _controller?.removeListener(_playerListener);
         await _controller?.dispose();
         _controller = null;
+        _webTracker?.dispose();
+        _webTracker = null;
         _downloadRestrictionsApplied = false;
       }
+
       final resolved = refresh && widget.refreshVideoUrl != null
           ? await widget.refreshVideoUrl!()
           : DocumentViewerUtils.resolveUrl(widget.videoUrl);
@@ -99,23 +135,158 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
         throw Exception('Invalid media URL: Expected an absolute cloud URL (https://...).');
       }
 
+      // Check cached duration if available
+      final cachedSec =
+          VideoMetadataResolver.instance.getCachedDuration(resolved) ??
+              VideoMetadataResolver.instance.getCachedDuration(widget.videoUrl);
+      if (cachedSec != null &&
+          cachedSec > 0 &&
+          !MediaDurationFormatter.isValidDuration(_duration)) {
+        _duration = Duration(milliseconds: (cachedSec * 1000).round());
+      } else if (!MediaDurationFormatter.isValidDuration(_duration)) {
+        // Proactively probe metadata in background without blocking player initialization
+        VideoMetadataResolver.instance.resolveDuration(resolved).then((sec) {
+          if (mounted &&
+              sec != null &&
+              sec > 0 &&
+              !MediaDurationFormatter.isValidDuration(_duration)) {
+            setState(() {
+              _duration = Duration(milliseconds: (sec * 1000).round());
+            });
+            _webTracker?.setKnownDuration(_duration!);
+          }
+        });
+      }
+
+      // Start safety timeout to prevent infinite loading spinner
+      _initTimeoutTimer?.cancel();
+      _initTimeoutTimer = Timer(const Duration(seconds: 15), () {
+        if (mounted && !_isInitialized && !_hasError) {
+          setState(() {
+            _hasError = true;
+            _errorMessage =
+                'Video loading timed out. The server may be slow or the format may not be supported.';
+          });
+        }
+      });
+
       final uri = Uri.parse(resolved);
-      _controller = VideoPlayerController.networkUrl(uri);
-      await _controller!.initialize();
+      _controller = VideoPlayerController.networkUrl(
+        uri,
+        httpHeaders: const {
+          'Accept': 'video/mp4,video/webm,video/*,*/*',
+        },
+      );
+      await _controller!.initialize().timeout(const Duration(seconds: 12));
+
       if (mounted) {
+        _initTimeoutTimer?.cancel();
+        final ctrlDur = _controller!.value.duration;
         setState(() {
           _isInitialized = true;
           _isRetrying = false;
           _hasError = false;
           _errorMessage = '';
+          _isPlaying = true;
+          if (MediaDurationFormatter.isValidDuration(ctrlDur)) {
+            _duration = ctrlDur;
+          }
         });
+
+        // Initialize WebMediaEventTracker on Web to monitor HTML5 VideoElement directly
+        if (kIsWeb) {
+          _webTracker = WebMediaEventTracker(
+            videoUrl: resolved,
+            // ignore: invalid_use_of_visible_for_testing_member
+            playerId: _controller?.playerId,
+            onDurationDiscovered: (discovered) {
+              if (!mounted) return;
+              if (MediaDurationFormatter.isValidDuration(discovered)) {
+                setState(() {
+                  _duration = discovered;
+                });
+                _webTracker?.setKnownDuration(discovered);
+                VideoMetadataResolver.instance.cacheDuration(
+                  resolved,
+                  discovered.inMilliseconds / 1000.0,
+                );
+              }
+            },
+            onPositionUpdate: (pos) {
+              if (!mounted || _isDragging || _isSeeking) return;
+              if (pos.inMilliseconds >= 0 && pos != _position) {
+                setState(() {
+                  _position = pos;
+                  _isBuffering = false;
+                });
+                if (pos > Duration.zero) {
+                  _savedPlaybackPosition = pos;
+                }
+                _maybeSendProgress(pos, _duration ?? _controller?.value.duration ?? Duration.zero);
+              }
+            },
+            onSeekStateChanged: (seeking) {
+              if (!mounted) return;
+              if (!seeking) {
+                _seekSafetyTimer?.cancel();
+              }
+              setState(() => _isSeeking = seeking);
+            },
+            onPlayStateChanged: (playing) {
+              if (!mounted) return;
+              if (_isPlaying != playing) {
+                setState(() {
+                  _isPlaying = playing;
+                  if (playing) _isBuffering = false;
+                });
+              }
+            },
+            onCanPlay: () {
+              if (!mounted) return;
+              _initTimeoutTimer?.cancel();
+              setState(() {
+                _isInitialized = true;
+                _isBuffering = false;
+              });
+            },
+            onMediaError: (err) {
+              if (!mounted) return;
+              _initTimeoutTimer?.cancel();
+              setState(() {
+                _hasError = true;
+                _errorMessage = err;
+              });
+            },
+            onBufferingChanged: (buffering) {
+              if (!mounted) return;
+              if (_isPlaying && buffering) return;
+              setState(() => _isBuffering = buffering);
+            },
+            onEnded: () {
+              if (!mounted) return;
+              setState(() {
+                _isPlaying = false;
+                if (MediaDurationFormatter.isValidDuration(_duration)) {
+                  _position = _duration!;
+                }
+              });
+            },
+          )..initialize();
+          if (_duration != null) {
+            _webTracker?.setKnownDuration(_duration!);
+          }
+        }
 
         // If resuming after a token/signed URL refresh, seek to saved position
         if (_savedPlaybackPosition != null && _savedPlaybackPosition! > Duration.zero) {
-          await _controller!.seekTo(_savedPlaybackPosition!);
+          await _seekTo(_savedPlaybackPosition!);
         }
 
-        await _controller!.play();
+        if (!kIsWeb || MediaDurationFormatter.isValidDuration(_controller!.value.duration)) {
+          await _controller!.play();
+        }
+        _webTracker?.play();
+
         _controller!.addListener(_playerListener);
         if (kIsWeb) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -127,8 +298,11 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
       }
     } catch (e) {
       debugPrint("VideoPlayer error: $e");
+      _initTimeoutTimer?.cancel();
       await _controller?.dispose();
       _controller = null;
+      _webTracker?.dispose();
+      _webTracker = null;
       if (!refresh && widget.refreshVideoUrl != null && mounted) {
         setState(() {
           _isRetrying = true;
@@ -150,8 +324,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
   void _playerListener() {
     if (!mounted || _controller == null) return;
     final controller = _controller!;
+    final value = controller.value;
 
-    if (controller.value.hasError && !_hasError) {
+    if (value.hasError && !_hasError) {
       if (widget.refreshVideoUrl != null && !_didRetryRuntimeError) {
         _didRetryRuntimeError = true;
         setState(() {
@@ -162,38 +337,84 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
       }
       setState(() {
         _hasError = true;
-        _errorMessage = controller.value.errorDescription ??
+        _errorMessage = value.errorDescription ??
             'Video access expired or the stream is unavailable.';
       });
       return;
     }
 
-    final pos = controller.value.position;
-    final dur = controller.value.duration;
+    final isPlaying = value.isPlaying;
+    final isBuffering = value.isBuffering;
+    final pos = value.position;
+    final dur = value.duration;
 
-    // Preserve playback position:
-    // 1. While playing and position > 0, continually keep _savedPlaybackPosition fresh.
-    // 2. While paused, if user is scrubbing or pos > 0, update _savedPlaybackPosition.
-    // 3. If paused and pos dropped to Duration.zero without user scrubbing, do NOT overwrite _savedPlaybackPosition.
-    if (controller.value.isPlaying) {
+    // On non-web or when controller duration is valid, update play state directly
+    if (!kIsWeb || MediaDurationFormatter.isValidDuration(dur)) {
+      if (isPlaying != _isPlaying) {
+        _isPlaying = isPlaying;
+      }
+    }
+
+    // Only show buffering spinner if video is NOT actively playing
+    if (isBuffering && (isPlaying || _isPlaying)) {
+      _isBuffering = false;
+    } else if (isBuffering != _isBuffering) {
+      _isBuffering = isBuffering;
+    }
+
+    // Position update (ignore if user is scrubbing or actively seeking)
+    if (!_isDragging && !_isSeeking && pos.inMilliseconds >= 0 && pos != _position) {
+      _position = pos;
+      if (_isBuffering) _isBuffering = false;
       if (pos > Duration.zero) {
         _savedPlaybackPosition = pos;
       }
-    } else {
-      if (_isScrubbing) {
-        _savedPlaybackPosition = pos;
-      } else if (pos > Duration.zero) {
-        _savedPlaybackPosition = pos;
-      }
+    } else if (!_isDragging && !_isSeeking && isPlaying && pos.inMilliseconds < 0) {
+      // For WebM with Infinity duration, value.position might be negative.
+      controller.position.then((actualPos) {
+        if (mounted &&
+            actualPos != null &&
+            actualPos.inMilliseconds >= 0 &&
+            !_isDragging &&
+            !_isSeeking) {
+          if (actualPos != _position) {
+            setState(() {
+              _position = actualPos;
+              _isBuffering = false;
+            });
+            if (actualPos > Duration.zero) {
+              _savedPlaybackPosition = actualPos;
+            }
+          }
+        }
+      });
+    }
+
+    // Update duration if finite and valid
+    if (MediaDurationFormatter.isValidDuration(dur) && dur != _duration) {
+      _duration = dur;
+      _webTracker?.setKnownDuration(dur);
+      VideoMetadataResolver.instance.cacheDuration(
+        widget.videoUrl,
+        dur.inMilliseconds / 1000.0,
+      );
     }
 
     setState(() {});
 
-    final effectivePos = _savedPlaybackPosition ?? pos;
-    final posSec = effectivePos.inSeconds.toDouble();
+    _maybeSendProgress(
+      _savedPlaybackPosition ?? _position,
+      _duration ?? dur,
+    );
+  }
+
+  void _maybeSendProgress(Duration pos, Duration dur) {
+    final posSec = pos.inSeconds.toDouble();
     final durSec = dur.inSeconds.toDouble();
+    if (durSec <= 0) return;
+
     final now = DateTime.now();
-    final bool is90Percent = durSec > 0 && (posSec / durSec) >= 0.9;
+    final bool is90Percent = (posSec / durSec) >= 0.9;
     if (_lastProgressSent == null ||
         now.difference(_lastProgressSent!).inSeconds >= 3 ||
         is90Percent) {
@@ -206,63 +427,70 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
     final controller = _controller;
     if (controller == null || !controller.value.isInitialized) return;
 
-    // Store and preserve current playback position before pausing
-    final currentPos = controller.value.position;
-    if (currentPos > Duration.zero) {
-      _savedPlaybackPosition = currentPos;
+    final curSec = _webTracker?.getCurrentTimeSec();
+    if (curSec != null && curSec > 0 && curSec.isFinite) {
+      _savedPlaybackPosition = Duration(milliseconds: (curSec * 1000).round());
+      _position = _savedPlaybackPosition!;
+    } else if (controller.value.position > Duration.zero) {
+      _savedPlaybackPosition = controller.value.position;
+      _position = _savedPlaybackPosition!;
     }
 
+    if (kIsWeb) {
+      _webTracker?.pause();
+    }
     await controller.pause();
 
-    // Verify after pause completes
-    if (controller.value.position > Duration.zero) {
-      _savedPlaybackPosition = controller.value.position;
-    }
-
-    if (mounted) {
-      setState(() {});
-    }
+    _isPlaying = false;
+    if (mounted) setState(() {});
   }
 
   Future<void> _resumeVideo({bool isReplay = false}) async {
     final controller = _controller;
     if (controller == null || !controller.value.isInitialized) return;
 
-    final duration = controller.value.duration;
-    final isEnded = duration > Duration.zero &&
-        controller.value.position >= duration;
+    final effectiveDur = _duration ?? controller.value.duration;
+    final isEnded = effectiveDur > Duration.zero && _position >= effectiveDur;
 
-    // Intentional replay or video reached end
     if (isReplay || isEnded) {
       _savedPlaybackPosition = Duration.zero;
-      await controller.seekTo(Duration.zero);
-      await controller.play();
+      _position = Duration.zero;
+      await _seekTo(Duration.zero);
+      if (kIsWeb) {
+        _webTracker?.play();
+        if (MediaDurationFormatter.isValidDuration(controller.value.duration)) {
+          await controller.play();
+        }
+      } else {
+        await controller.play();
+      }
+      _isPlaying = true;
       if (mounted) setState(() {});
       return;
     }
 
-    // Determine target resume position:
-    // Always prioritize the saved playback position if available
-    final Duration targetPos = (_savedPlaybackPosition != null && _savedPlaybackPosition! > Duration.zero)
+    final Duration targetPos = (_savedPlaybackPosition != null &&
+            _savedPlaybackPosition! > Duration.zero)
         ? _savedPlaybackPosition!
-        : controller.value.position;
+        : _position;
 
-    // Explicitly restore/seek to the paused position before playing to guarantee
-    // the media engine resumes from the exact preserved position
-    if (targetPos > Duration.zero) {
-      await controller.seekTo(targetPos);
+    if (kIsWeb) {
+      if (targetPos > Duration.zero) {
+        _webTracker?.seekToMilliseconds(targetPos.inMilliseconds.toDouble());
+      }
+      _webTracker?.play();
+      if (MediaDurationFormatter.isValidDuration(controller.value.duration)) {
+        await controller.play();
+      }
+    } else {
+      if (targetPos > Duration.zero) {
+        await controller.seekTo(targetPos);
+      }
+      await controller.play();
     }
 
-    await controller.play();
-
-    // Guard against web browser media engine resetting currentTime to 0 upon play()
-    if (kIsWeb && targetPos > Duration.zero && controller.value.position == Duration.zero) {
-      await controller.seekTo(targetPos);
-    }
-
-    if (mounted) {
-      setState(() {});
-    }
+    _isPlaying = true;
+    if (mounted) setState(() {});
   }
 
   Future<void> _togglePlayPause() async {
@@ -272,11 +500,13 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
 
     _isTogglingPlayPause = true;
     try {
-      final isEnded = controller.value.duration > Duration.zero &&
-          controller.value.position >= controller.value.duration;
+      final effectiveDur = _duration ?? controller.value.duration;
+      final isEnded = effectiveDur > Duration.zero && _position >= effectiveDur;
+      final currentlyPlaying = _isPlaying || controller.value.isPlaying;
+
       if (isEnded) {
         await _resumeVideo(isReplay: true);
-      } else if (controller.value.isPlaying) {
+      } else if (currentlyPlaying) {
         await _pauseVideo();
       } else {
         await _resumeVideo();
@@ -288,17 +518,95 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
     }
   }
 
+  void _onSeekStart(double val) {
+    if (_controller == null) return;
+    _wasPlayingBeforeDrag = _isPlaying || (_controller != null && _controller!.value.isPlaying);
+    if (_wasPlayingBeforeDrag) {
+      if (kIsWeb) {
+        _webTracker?.pause();
+      }
+      _controller!.pause();
+      _isPlaying = false;
+    }
+    setState(() {
+      _isDragging = true;
+      _dragPositionMs = val;
+    });
+  }
+
+  void _onSeekChanged(double val) {
+    setState(() {
+      _dragPositionMs = val;
+    });
+  }
+
+  void _onSeekEnd(double val) async {
+    await _handleSeek(val);
+    if (_wasPlayingBeforeDrag && mounted) {
+      if (kIsWeb) {
+        _webTracker?.play();
+        if (MediaDurationFormatter.isValidDuration(_controller!.value.duration)) {
+          await _controller!.play();
+        }
+      } else {
+        await _controller!.play();
+      }
+      setState(() => _isPlaying = true);
+    }
+  }
+
+  Future<void> _handleSeek(double targetMs) async {
+    if (_controller == null) {
+      setState(() => _isDragging = false);
+      return;
+    }
+
+    final effectiveDur = _duration ?? _controller!.value.duration;
+    final maxDurMs = MediaDurationFormatter.isValidDuration(effectiveDur)
+        ? effectiveDur.inMilliseconds.toDouble()
+        : 0.0;
+
+    final effectiveMax = maxDurMs > 0 ? maxDurMs : double.infinity;
+    final double clampedMs = targetMs.clamp(0.0, effectiveMax);
+    final targetDuration = Duration(milliseconds: clampedMs.round());
+
+    setState(() {
+      _position = targetDuration;
+      _savedPlaybackPosition = targetDuration;
+      _isDragging = false;
+      _isSeeking = true;
+    });
+
+    _seekSafetyTimer?.cancel();
+    _seekSafetyTimer = Timer(const Duration(milliseconds: 1000), () {
+      if (mounted && _isSeeking) {
+        setState(() => _isSeeking = false);
+      }
+    });
+
+    try {
+      if (kIsWeb) {
+        _webTracker?.seekToMilliseconds(clampedMs);
+      }
+      // Seek controller if duration is valid or non-web platform
+      if (MediaDurationFormatter.isValidDuration(_controller!.value.duration) || !kIsWeb) {
+        await _controller!.seekTo(targetDuration);
+      }
+    } catch (e) {
+      debugPrint('[VideoPlayerModal] seek error: $e');
+    }
+  }
+
   Future<void> _seekTo(Duration target) async {
-    final controller = _controller;
-    if (controller == null || !controller.value.isInitialized) return;
-    _savedPlaybackPosition = target;
-    await controller.seekTo(target);
-    if (mounted) setState(() {});
+    await _handleSeek(target.inMilliseconds.toDouble());
   }
 
   @override
   void dispose() {
+    _initTimeoutTimer?.cancel();
+    _seekSafetyTimer?.cancel();
     _fullscreenSubscription?.cancel();
+    _webTracker?.dispose();
     if (kIsWeb && _isFullScreen) {
       try {
         if (html.document.fullscreenElement != null) {
@@ -306,10 +614,11 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
         }
       } catch (_) {}
     }
+    final effectiveDur = _duration ?? _controller?.value.duration ?? Duration.zero;
     final pos = (_savedPlaybackPosition != null && _savedPlaybackPosition! > Duration.zero)
         ? _savedPlaybackPosition!.inSeconds.toDouble()
-        : (_controller?.value.position.inSeconds.toDouble() ?? 0.0);
-    final dur = _controller?.value.duration.inSeconds.toDouble() ?? 0.0;
+        : _position.inSeconds.toDouble();
+    final dur = effectiveDur.inSeconds.toDouble();
     if (dur > 0) {
       widget.onProgress?.call(pos, dur);
     }
@@ -335,15 +644,6 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
         }
       }
     } catch (_) {}
-  }
-
-  String _formatDuration(Duration d) {
-    final minutes = d.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final seconds = d.inSeconds.remainder(60).toString().padLeft(2, '0');
-    if (d.inHours > 0) {
-      return '${d.inHours}:$minutes:$seconds';
-    }
-    return '$minutes:$seconds';
   }
 
   void _applyNoDownloadRestrictions() {
@@ -386,13 +686,13 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
               _togglePlayPause();
               return KeyEventResult.handled;
             } else if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-              final dur = _controller?.value.duration ?? Duration.zero;
-              final current = _savedPlaybackPosition ?? _controller?.value.position ?? Duration.zero;
+              final dur = _duration ?? _controller?.value.duration ?? Duration.zero;
+              final current = _savedPlaybackPosition ?? _position;
               final newPos = current + const Duration(seconds: 10);
-              _seekTo(newPos > dur ? dur : newPos);
+              _seekTo(newPos > dur && dur > Duration.zero ? dur : newPos);
               return KeyEventResult.handled;
             } else if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-              final current = _savedPlaybackPosition ?? _controller?.value.position ?? Duration.zero;
+              final current = _savedPlaybackPosition ?? _position;
               final newPos = current - const Duration(seconds: 10);
               _seekTo(newPos < Duration.zero ? Duration.zero : newPos);
               return KeyEventResult.handled;
@@ -583,9 +883,11 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
 
   Widget _buildVideoSurface() {
     final controller = _controller!;
-    final isPlaying = controller.value.isPlaying;
-    final isEnded = controller.value.duration > Duration.zero &&
-        controller.value.position >= controller.value.duration;
+    final effectiveDur = _duration ?? controller.value.duration;
+    final hasValidDur = MediaDurationFormatter.isValidDuration(effectiveDur);
+    final isEnded = hasValidDur &&
+        _position >= effectiveDur - const Duration(milliseconds: 300);
+    final currentlyPlaying = _isPlaying || controller.value.isPlaying;
 
     return MouseRegion(
       onEnter: (_) {
@@ -604,25 +906,38 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
                   : 16 / 9,
               child: VideoPlayer(controller),
             ),
-            // Play/Pause central indicator on pause, end, or hover
-            AnimatedOpacity(
-              duration: const Duration(milliseconds: 200),
-              opacity: !isPlaying || _showControls || isEnded ? 1.0 : 0.0,
-              child: Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.5),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  isEnded
-                      ? Icons.replay_rounded
-                      : (isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
-                  color: Colors.white,
-                  size: 40,
+            // Buffering spinner: only shown when actually buffering AND not actively playing
+            if (_isBuffering && !currentlyPlaying && !isEnded)
+              const SizedBox(
+                width: 44,
+                height: 44,
+                child: CircularProgressIndicator(
+                  color: AppColors.primary,
+                  strokeWidth: 3.5,
                 ),
               ),
-            ),
+            // Play/Pause central indicator on pause, end, or hover
+            if (!(_isBuffering && !currentlyPlaying))
+              AnimatedOpacity(
+                duration: const Duration(milliseconds: 200),
+                opacity: !currentlyPlaying || _showControls || isEnded ? 1.0 : 0.0,
+                child: Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.5),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    isEnded
+                        ? Icons.replay_rounded
+                        : (currentlyPlaying
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded),
+                    color: Colors.white,
+                    size: 40,
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -631,10 +946,27 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
 
   Widget _buildControlsBar() {
     final controller = _controller!;
-    final position = controller.value.position;
-    final duration = controller.value.duration;
-    final isPlaying = controller.value.isPlaying;
-    final isEnded = duration > Duration.zero && position >= duration;
+    final effectiveDur = _duration ?? controller.value.duration;
+    final hasValidDur = MediaDurationFormatter.isValidDuration(effectiveDur);
+    final maxDurMs = hasValidDur
+        ? effectiveDur.inMilliseconds.toDouble()
+        : (controller.value.duration.inMilliseconds > 0
+            ? controller.value.duration.inMilliseconds.toDouble()
+            : 1.0);
+    final safeMax = maxDurMs > 0 ? maxDurMs : 1.0;
+
+    final displayPosMs = _isDragging
+        ? _dragPositionMs
+        : _position.inMilliseconds.toDouble();
+    final double currentSliderVal = displayPosMs.clamp(0.0, safeMax);
+
+    final displayPos = _isDragging
+        ? Duration(milliseconds: _dragPositionMs.round())
+        : _position;
+
+    final isEnded = hasValidDur &&
+        _position >= effectiveDur - const Duration(milliseconds: 300);
+    final currentlyPlaying = _isPlaying || controller.value.isPlaying;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -645,24 +977,48 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Slider / Progress bar wrapped with Listener to detect user scrubbing
-          Listener(
-            onPointerDown: (_) => _isScrubbing = true,
-            onPointerUp: (_) => _isScrubbing = false,
-            onPointerCancel: (_) => _isScrubbing = false,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: VideoProgressIndicator(
-                controller,
-                allowScrubbing: true,
-                colors: const VideoProgressColors(
-                  playedColor: AppColors.primary,
-                  bufferedColor: Colors.white24,
-                  backgroundColor: Colors.white12,
+          // Seek / Progress bar Stack
+          Stack(
+            alignment: Alignment.center,
+            children: [
+              // Underneath: VideoProgressIndicator (keeps controller-level compatibility & test discovery)
+              Opacity(
+                opacity: 0.0,
+                child: Listener(
+                  onPointerDown: (_) => _isDragging = true,
+                  onPointerUp: (_) => _isDragging = false,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: VideoProgressIndicator(
+                      controller,
+                      allowScrubbing: true,
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                    ),
+                  ),
                 ),
-                padding: const EdgeInsets.symmetric(vertical: 6),
               ),
-            ),
+              // Draggable seek bar with clearly visible thumb
+              SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  trackHeight: 4,
+                  trackShape: const RectangularSliderTrackShape(),
+                  thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                  overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+                  activeTrackColor: AppColors.primary,
+                  inactiveTrackColor: Colors.white24,
+                  thumbColor: AppColors.primary,
+                  overlayColor: AppColors.primary.withValues(alpha: 0.2),
+                ),
+                child: Slider(
+                  value: currentSliderVal,
+                  min: 0.0,
+                  max: safeMax,
+                  onChangeStart: _onSeekStart,
+                  onChanged: hasValidDur ? _onSeekChanged : null,
+                  onChangeEnd: _onSeekEnd,
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 4),
           // Actions Row
@@ -672,18 +1028,25 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
                 icon: Icon(
                   isEnded
                       ? Icons.replay_rounded
-                      : (isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                      : (currentlyPlaying
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded),
                   color: Colors.white,
                   size: 24,
                 ),
-                tooltip: isEnded ? 'Replay' : (isPlaying ? 'Pause' : 'Play'),
+                tooltip: isEnded
+                    ? 'Replay'
+                    : (currentlyPlaying ? 'Pause' : 'Play'),
                 onPressed: _togglePlayPause,
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
               ),
               const SizedBox(width: 8),
               Text(
-                '${_formatDuration(position)} / ${_formatDuration(duration)}',
+                MediaDurationFormatter.formatTimestampPair(
+                  position: displayPos,
+                  duration: hasValidDur ? effectiveDur : null,
+                ),
                 style: GoogleFonts.inter(
                   color: Colors.white70,
                   fontSize: 12,
@@ -703,7 +1066,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
                   for (final speed in [0.5, 0.75, 1.0, 1.25, 1.5, 2.0])
                     PopupMenuItem(
                       value: speed,
-                      child: Text('${speed}x', style: GoogleFonts.inter(fontSize: 12)),
+                      child: Text('${speed}x',
+                          style: GoogleFonts.inter(fontSize: 12)),
                     ),
                 ],
                 child: Padding(

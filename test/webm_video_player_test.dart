@@ -1,0 +1,296 @@
+import 'dart:async';
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+// ignore: depend_on_referenced_packages
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
+import 'package:student_frontend/pages/courses/widgets/video_player_modal.dart';
+import 'package:student_frontend/services/video_metadata_resolver.dart';
+import 'package:student_frontend/utils/media_duration_formatter.dart';
+import 'package:student_frontend/utils/web_media_event_tracker.dart';
+
+class FakeVideoPlayerPlatformWebm extends VideoPlayerPlatform {
+  final Map<int, StreamController<VideoEvent>> _eventControllers = {};
+  int _nextTextureId = 0;
+  bool isPlaying = false;
+  Duration currentPosition = Duration.zero;
+  Duration? lastSeekTarget;
+  Duration simulatedDuration = const Duration(seconds: 120);
+  int seekCount = 0;
+  int playCount = 0;
+  int pauseCount = 0;
+
+  @override
+  Future<void> init() async {}
+
+  @override
+  Future<int?> create(DataSource dataSource) async {
+    final textureId = _nextTextureId++;
+    final controller = StreamController<VideoEvent>.broadcast();
+    _eventControllers[textureId] = controller;
+    return textureId;
+  }
+
+  @override
+  Future<void> dispose(int textureId) async {
+    await _eventControllers[textureId]?.close();
+    _eventControllers.remove(textureId);
+  }
+
+  @override
+  Future<void> play(int textureId) async {
+    isPlaying = true;
+    playCount++;
+    _eventControllers[textureId]?.add(
+      VideoEvent(
+        eventType: VideoEventType.isPlayingStateUpdate,
+        isPlaying: true,
+      ),
+    );
+  }
+
+  @override
+  Future<void> pause(int textureId) async {
+    isPlaying = false;
+    pauseCount++;
+    _eventControllers[textureId]?.add(
+      VideoEvent(
+        eventType: VideoEventType.isPlayingStateUpdate,
+        isPlaying: false,
+      ),
+    );
+  }
+
+  @override
+  Future<void> seekTo(int textureId, Duration position) async {
+    currentPosition = position;
+    lastSeekTarget = position;
+    seekCount++;
+  }
+
+  @override
+  Future<Duration> getPosition(int textureId) async {
+    return currentPosition;
+  }
+
+  @override
+  Stream<VideoEvent> videoEventsFor(int textureId) {
+    final controller = _eventControllers[textureId]!;
+    scheduleMicrotask(() {
+      if (!controller.isClosed) {
+        controller.add(
+          VideoEvent(
+            eventType: VideoEventType.initialized,
+            duration: simulatedDuration,
+            size: const Size(1920, 1080),
+          ),
+        );
+      }
+    });
+    return controller.stream;
+  }
+
+  @override
+  Future<void> setLooping(int textureId, bool looping) async {}
+
+  @override
+  Future<void> setVolume(int textureId, double volume) async {}
+
+  @override
+  Future<void> setPlaybackSpeed(int textureId, double speed) async {}
+
+  @override
+  Widget buildView(int textureId) {
+    return const SizedBox(width: 320, height: 180);
+  }
+}
+
+void main() {
+  group('1. MediaDurationFormatter - Validation & Safe Output Tests', () {
+    test('Formats valid duration under 1 hour in MM:SS', () {
+      expect(MediaDurationFormatter.formatDuration(const Duration(minutes: 3, seconds: 45)), '03:45');
+      expect(MediaDurationFormatter.formatPosition(const Duration(seconds: 75)), '01:15');
+      expect(
+        MediaDurationFormatter.formatTimestampPair(
+          position: const Duration(seconds: 75),
+          duration: const Duration(minutes: 3, seconds: 45),
+        ),
+        '01:15 / 03:45',
+      );
+    });
+
+    test('Formats valid duration over 1 hour in HH:MM:SS', () {
+      final dur = const Duration(hours: 1, minutes: 23, seconds: 45);
+      final pos = const Duration(minutes: 5, seconds: 12);
+      expect(MediaDurationFormatter.formatDuration(dur), '01:23:45');
+      expect(MediaDurationFormatter.formatPosition(pos, totalDuration: dur), '00:05:12');
+      expect(
+        MediaDurationFormatter.formatTimestampPair(position: pos, duration: dur),
+        '00:05:12 / 01:23:45',
+      );
+    });
+
+    test('Negative, NaN, Infinity, or zero durations return placeholder --:--', () {
+      expect(MediaDurationFormatter.formatDuration(null), '--:--');
+      expect(MediaDurationFormatter.formatDuration(Duration.zero), '--:--');
+      expect(MediaDurationFormatter.formatDuration(const Duration(seconds: -10)), '--:--');
+      expect(MediaDurationFormatter.formatSeconds(-59.0), '--:--');
+      expect(MediaDurationFormatter.formatSeconds(double.nan), '--:--');
+      expect(MediaDurationFormatter.formatSeconds(double.infinity), '--:--');
+      expect(
+        MediaDurationFormatter.formatTimestampPair(position: Duration.zero, duration: null),
+        '00:00 / --:--',
+      );
+    });
+
+    test('Parses text strings and raw numbers into Duration correctly', () {
+      expect(MediaDurationFormatter.parseDuration(120), const Duration(minutes: 2));
+      expect(MediaDurationFormatter.parseDuration('120'), const Duration(minutes: 2));
+      expect(MediaDurationFormatter.parseDuration('01:15'), const Duration(minutes: 1, seconds: 15));
+      expect(MediaDurationFormatter.parseDuration('01:30:00'), const Duration(hours: 1, minutes: 30));
+      expect(MediaDurationFormatter.parseDuration('45 mins'), const Duration(minutes: 45));
+      expect(MediaDurationFormatter.parseDuration('1 hr 15 min'), const Duration(hours: 1, minutes: 15));
+      expect(MediaDurationFormatter.parseDuration('--:--'), isNull);
+      expect(MediaDurationFormatter.parseDuration('0'), isNull);
+      expect(MediaDurationFormatter.parseDuration(''), isNull);
+    });
+  });
+
+  group('2. EbmlDurationParser - Parsing Safety Tests', () {
+    test('Gracefully returns null for empty or corrupted byte arrays', () {
+      expect(EbmlDurationParser.parseHeaderInfoDuration(Uint8List(0)), isNull);
+      expect(EbmlDurationParser.parseHeaderInfoDuration(Uint8List.fromList([0x1A, 0x45, 0xDF])), isNull);
+      expect(EbmlDurationParser.parseTailClusterDuration(Uint8List(0), Uint8List(0)), isNull);
+      expect(EbmlDurationParser.parseTailClusterDuration(Uint8List(10), Uint8List(5)), isNull);
+    });
+  });
+
+  group('3. VideoMetadataResolver - Cache & State Tests', () {
+    test('Caches duration and retrieves it synchronously', () {
+      final resolver = VideoMetadataResolver.instance;
+      resolver.clearCache();
+      const testUrl = 'https://example.com/recording.webm';
+
+      expect(resolver.getCachedDuration(testUrl), isNull);
+
+      resolver.cacheDuration(testUrl, 185.5);
+      expect(resolver.getCachedDuration(testUrl), 185.5);
+
+      resolver.cacheDuration(testUrl, 0.0);
+      expect(resolver.getCachedDuration(testUrl), 185.5);
+
+      resolver.clearCache();
+      expect(resolver.getCachedDuration(testUrl), isNull);
+    });
+  });
+
+  group('4. WebMediaEventTracker - Lifecycle Tests', () {
+    test('Initializes and disposes safely without throwing', () {
+      final tracker = WebMediaEventTracker(
+        videoUrl: 'https://example.com/recorded_lesson.webm',
+        onDurationDiscovered: (_) {},
+        onPositionUpdate: (_) {},
+        onPlayStateChanged: (_) {},
+      );
+
+      expect(() => tracker.initialize(), returnsNormally);
+      expect(() => tracker.dispose(), returnsNormally);
+      expect(() => tracker.dispose(), returnsNormally);
+    });
+  });
+
+  group('5. VideoPlayerModal - WebM Playback & Controls Tests', () {
+    late FakeVideoPlayerPlatformWebm fakePlatform;
+
+    setUp(() {
+      fakePlatform = FakeVideoPlayerPlatformWebm();
+      VideoPlayerPlatform.instance = fakePlatform;
+      VideoMetadataResolver.instance.clearCache();
+    });
+
+    testWidgets('Renders WebM video with seekbar and duration text',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://example.com/recorded_lesson.webm',
+              title: 'Clinical Repertory WebM',
+              initialDurationSeconds: 120,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('Clinical Repertory WebM'), findsOneWidget);
+      expect(find.byType(Slider), findsOneWidget);
+      expect(find.text('00:00 / 02:00'), findsOneWidget);
+    });
+
+    testWidgets('Seeking updates position and triggers seekTo',
+        (WidgetTester tester) async {
+      fakePlatform.simulatedDuration = const Duration(seconds: 120);
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://example.com/recorded_lesson.webm',
+              title: 'Pharmacy WebM Lecture',
+              initialDurationSeconds: 120,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Drag the slider to 50% (60 seconds out of 120 seconds)
+      final sliderFinder = find.byType(Slider);
+      expect(sliderFinder, findsOneWidget);
+
+      final sliderRect = tester.getRect(sliderFinder);
+      await tester.tapAt(Offset(
+        sliderRect.left + sliderRect.width * 0.5,
+        sliderRect.center.dy,
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(fakePlatform.lastSeekTarget, isNotNull);
+      expect(fakePlatform.lastSeekTarget!.inSeconds, closeTo(60, 1));
+    });
+
+    testWidgets('Replay restarts WebM from 00:00',
+        (WidgetTester tester) async {
+      fakePlatform.simulatedDuration = const Duration(seconds: 120);
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://example.com/recorded_lesson.webm',
+              title: 'Organon Part 2',
+              initialDurationSeconds: 120,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Simulate reaching end (120 seconds)
+      fakePlatform.currentPosition = const Duration(seconds: 120);
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump();
+
+      expect(find.byTooltip('Replay'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Replay'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(fakePlatform.lastSeekTarget, Duration.zero);
+    });
+  });
+}
