@@ -57,6 +57,7 @@ class WebMediaEventTracker {
   WebMediaEventTracker({
     required this.videoUrl,
     this.playerId,
+    Duration? knownDuration,
     this.onDurationDiscovered,
     this.onPositionUpdate,
     this.onSeekStateChanged,
@@ -66,17 +67,21 @@ class WebMediaEventTracker {
     this.onBufferingChanged,
     this.onEnded,
     this.onStallTimeout,
-  });
+  }) : _knownDuration = (knownDuration != null && knownDuration > Duration.zero)
+            ? knownDuration
+            : null;
 
   /// Starts listening to DOM video element events on Flutter Web.
   void initialize() {
     if (!kIsWeb) return;
 
-    final cachedSec = VideoMetadataResolver.instance.getCachedDuration(videoUrl);
-    if (cachedSec != null && cachedSec > 0) {
-      final d = Duration(milliseconds: (cachedSec * 1000).round());
-      _knownDuration = d;
-      onDurationDiscovered?.call(d);
+    if (_knownDuration == null) {
+      final cachedSec = VideoMetadataResolver.instance.getCachedDuration(videoUrl);
+      if (cachedSec != null && cachedSec > 0) {
+        final d = Duration(milliseconds: (cachedSec * 1000).round());
+        _knownDuration = d;
+        onDurationDiscovered?.call(d);
+      }
     }
 
     _findAndAttachVideoElement();
@@ -285,7 +290,8 @@ class WebMediaEventTracker {
     if (_getReadyState() >= 1) {
       _handleMetadataLoaded();
     }
-    if (_getReadyState() >= 3) {
+    // readyState >= 2 (HAVE_CURRENT_DATA) means the first frame has been decoded and is renderable
+    if (_getReadyState() >= 2) {
       onCanPlay?.call();
       onBufferingChanged?.call(false);
     }
@@ -928,24 +934,26 @@ class WebMediaEventTracker {
           }
           final rs = _getReadyState();
           final isSeeking = _isElementSeeking();
+          final cur = _getCurrentTimeSec();
           // Frame is ready when the element is no longer seeking and readyState >= 2 (HAVE_CURRENT_DATA)
-          // or data is available for playback
-          if (!isSeeking && (rs >= 2 || isDataAvailableForPlayback())) {
+          // or data is available for playback or position has reached target
+          if (!isSeeking && (rs >= 2 || isDataAvailableForPlayback() || (cur - targetSec).abs() < 1.0)) {
             finish(true);
           }
         }
 
         if (_attachedElement != null) {
-          seekSub = _attachedElement!.onSeeked.listen((_) => checkFrameReady());
-          canPlaySub = _attachedElement!.onCanPlay.listen((_) => checkFrameReady());
-          playingSub = _attachedElement!.onPlaying.listen((_) => checkFrameReady());
+          // Native browser events indicate the seek operation has completed immediately
+          seekSub = _attachedElement!.onSeeked.listen((_) => finish(true));
+          canPlaySub = _attachedElement!.onCanPlay.listen((_) => finish(true));
+          playingSub = _attachedElement!.onPlaying.listen((_) => finish(true));
         }
 
         // Apply currentTime to active element safely across direct DOM & JS wrappers
         _setCurrentTimeSec(targetSec);
 
-        // Poll every 60ms to detect frame availability and completion
-        pollTimer = Timer.periodic(const Duration(milliseconds: 60), (t) {
+        // Poll every 50ms to detect frame availability and completion
+        pollTimer = Timer.periodic(const Duration(milliseconds: 50), (t) {
           if (seekGen != _activeSeekGeneration || completer.isCompleted) {
             t.cancel();
             return;

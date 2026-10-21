@@ -639,5 +639,56 @@ void main() {
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(fakePlatform.isPlaying, isTrue);
     });
+
+    test('WebMediaEventTracker initializes with knownDuration immediately bypassing EBML requests', () {
+      Duration? discovered;
+      final tracker = WebMediaEventTracker(
+        videoUrl: 'https://example.com/test_lesson.webm',
+        knownDuration: const Duration(minutes: 50),
+        onDurationDiscovered: (d) => discovered = d,
+      );
+      tracker.initialize();
+
+      expect(discovered, isNull);
+      expect(tracker.getSeekableRangesSec(), isEmpty);
+      expect(tracker.clampToSeekable(2193.0), 2193.0);
+      tracker.dispose();
+    });
+
+    testWidgets('Manual timeline click to 36:33 immediately seeks and keeps video playing',
+        (WidgetTester tester) async {
+      fakePlatform.simulatedDuration = const Duration(minutes: 50);
+      fakePlatform.isPlaying = true;
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://example.com/manual_seek_lecture.webm',
+              title: 'Manual Seek Lecture',
+              initialDurationSeconds: 3000,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final sliderFinder = find.byType(Slider);
+      final sliderRect = tester.getRect(sliderFinder);
+
+      // Direct tap at 36:33 (2193s / 3000s = 73.1%)
+      await tester.tapAt(Offset(
+        sliderRect.left + sliderRect.width * (2193.0 / 3000.0),
+        sliderRect.center.dy,
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(fakePlatform.lastSeekTarget, isNotNull);
+      expect(fakePlatform.lastSeekTarget!.inSeconds, closeTo(2193, 40));
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(fakePlatform.isPlaying, isTrue);
+    });
   });
 }

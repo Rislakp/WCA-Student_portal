@@ -216,6 +216,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
             videoUrl: resolved,
             // ignore: invalid_use_of_visible_for_testing_member
             playerId: _controller?.playerId,
+            knownDuration: _duration,
             onDurationDiscovered: (discovered) {
               if (!mounted) return;
               if (MediaDurationFormatter.isValidDuration(discovered)) {
@@ -619,13 +620,6 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   void _onSeekStart(double val) {
     if (_controller == null) return;
     _wasPlayingBeforeDrag = _isPlaying || (_controller != null && _controller!.value.isPlaying);
-    if (_wasPlayingBeforeDrag) {
-      if (kIsWeb) {
-        _webTracker?.pause();
-      }
-      _controller!.pause();
-      _isPlaying = false;
-    }
     setState(() {
       _isDragging = true;
       _dragPositionMs = val;
@@ -641,6 +635,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   void _onSeekEnd(double val) async {
     final wasPlaying = _wasPlayingBeforeDrag;
     _wasPlayingBeforeDrag = false;
+    setState(() {
+      _isDragging = false;
+    });
     if (wasPlaying && kIsWeb) {
       // Synchronously prime play state during user touch release to preserve mobile browser user activation
       _webTracker?.play();
