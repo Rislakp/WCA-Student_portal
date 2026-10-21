@@ -316,7 +316,24 @@
     }
   }
 
-  function reRenderAllPages() {
+  function renderVisiblePages() {
+    if (!pdfDoc) return;
+    const containerTop = viewerContainer.scrollTop;
+    const containerHeight = viewerContainer.clientHeight;
+    const containerBottom = containerTop + containerHeight;
+
+    const wrappers = viewerContainer.querySelectorAll('.pdf-page-wrapper');
+    wrappers.forEach((wrapper) => {
+      const pageNum = parseInt(wrapper.dataset.pageNum, 10);
+      const top = wrapper.offsetTop;
+      const bottom = top + wrapper.offsetHeight;
+      if (bottom >= containerTop - 300 && top <= containerBottom + 300) {
+        renderPage(pageNum);
+      }
+    });
+  }
+
+  function reRenderAllPages(renderNow = true) {
     if (!pdfDoc) return;
 
     // Cancel in-flight render tasks
@@ -328,21 +345,27 @@
     pageRenderingTasks.clear();
     renderedPages.clear();
 
-    // Resize wrappers
+    // Resize wrappers and canvases
     for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
       const wrapper = document.getElementById('page-wrapper-' + pageNum);
+      const canvas = document.getElementById('page-canvas-' + pageNum);
       if (wrapper) {
         const estimatedWidth = naturalPageWidth * currentScale;
         const estimatedHeight = estimatedWidth * 1.414;
         wrapper.style.width = Math.floor(estimatedWidth) + 'px';
         wrapper.style.minHeight = Math.floor(estimatedHeight) + 'px';
+        if (canvas) {
+          canvas.style.width = Math.floor(estimatedWidth) + 'px';
+          canvas.style.height = Math.floor(estimatedHeight) + 'px';
+        }
       }
     }
 
     // Trigger re-render of currently visible pages
-    if (pageObserver) {
-      const wrappers = viewerContainer.querySelectorAll('.pdf-page-wrapper');
-      wrappers.forEach((el) => pageObserver.observe(el));
+    initIntersectionObserver();
+
+    if (renderNow) {
+      renderVisiblePages();
     }
 
     updateControls();
@@ -393,24 +416,171 @@
   zoomInBtn.addEventListener('click', () => {
     if (currentScale < 3.0) {
       currentScale = Math.min(Math.round((currentScale + 0.25) * 100) / 100, 3.0);
-      reRenderAllPages();
+      reRenderAllPages(true);
     }
   });
 
   zoomOutBtn.addEventListener('click', () => {
     if (currentScale > 0.5) {
       currentScale = Math.max(Math.round((currentScale - 0.25) * 100) / 100, 0.5);
-      reRenderAllPages();
+      reRenderAllPages(true);
     }
   });
 
   fitWidthBtn.addEventListener('click', () => {
     calculateFitWidthScale();
-    reRenderAllPages();
+    reRenderAllPages(true);
   });
 
   retryBtn.addEventListener('click', () => {
     loadDocument(getPdfUrl());
+  });
+
+  // Desktop manual zoom: Ctrl + mouse wheel or trackpad pinch gesture
+  viewerContainer.addEventListener('wheel', (e) => {
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      e.stopPropagation();
+
+      const delta = -e.deltaY;
+      const step = delta > 0 ? 0.15 : -0.15;
+      const newScale = Math.min(Math.max(Math.round((currentScale + step) * 100) / 100, 0.5), 3.0);
+
+      if (newScale !== currentScale) {
+        const rect = viewerContainer.getBoundingClientRect();
+        const mouseX = e.clientX - rect.left;
+        const mouseY = e.clientY - rect.top;
+
+        const scrollLeft = viewerContainer.scrollLeft;
+        const scrollTop = viewerContainer.scrollTop;
+        const ratio = newScale / currentScale;
+
+        currentScale = newScale;
+        reRenderAllPages(true);
+
+        viewerContainer.scrollLeft = (scrollLeft + mouseX) * ratio - mouseX;
+        viewerContainer.scrollTop = (scrollTop + mouseY) * ratio - mouseY;
+      }
+    }
+  }, { passive: false });
+
+  // Desktop mouse drag-to-pan when zoomed in
+  let isMousePanning = false;
+  let panStartX = 0;
+  let panStartY = 0;
+  let panScrollLeft = 0;
+  let panScrollTop = 0;
+
+  viewerContainer.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'BUTTON')) return;
+    if (viewerContainer.scrollWidth > viewerContainer.clientWidth || viewerContainer.scrollHeight > viewerContainer.clientHeight) {
+      isMousePanning = true;
+      panStartX = e.pageX;
+      panStartY = e.pageY;
+      panScrollLeft = viewerContainer.scrollLeft;
+      panScrollTop = viewerContainer.scrollTop;
+      viewerContainer.style.cursor = 'grab';
+    }
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!isMousePanning) return;
+    e.preventDefault();
+    const dx = e.pageX - panStartX;
+    const dy = e.pageY - panStartY;
+    viewerContainer.scrollLeft = panScrollLeft - dx;
+    viewerContainer.scrollTop = panScrollTop - dy;
+    viewerContainer.style.cursor = 'grabbing';
+  });
+
+  window.addEventListener('mouseup', () => {
+    if (isMousePanning) {
+      isMousePanning = false;
+      viewerContainer.style.cursor = 'default';
+    }
+  });
+
+  // Mobile pinch-to-zoom and touch pan
+  let initialPinchDistance = 0;
+  let initialPinchScale = 1.0;
+  let pinchCenterPoint = { x: 0, y: 0 };
+  let initialPinchScroll = { left: 0, top: 0 };
+  let isPinching = false;
+  let pinchDebounceTimer = null;
+
+  function getDistance(t1, t2) {
+    return Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
+  }
+
+  function getMidpoint(t1, t2) {
+    return {
+      x: (t1.clientX + t2.clientX) / 2,
+      y: (t1.clientY + t2.clientY) / 2,
+    };
+  }
+
+  viewerContainer.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 2) {
+      isPinching = true;
+      initialPinchDistance = getDistance(e.touches[0], e.touches[1]);
+      initialPinchScale = currentScale;
+      pinchCenterPoint = getMidpoint(e.touches[0], e.touches[1]);
+      initialPinchScroll = {
+        left: viewerContainer.scrollLeft,
+        top: viewerContainer.scrollTop,
+      };
+      e.preventDefault();
+    }
+  }, { passive: false });
+
+  viewerContainer.addEventListener('touchmove', (e) => {
+    if (isPinching && e.touches.length === 2) {
+      e.preventDefault();
+      const currentDistance = getDistance(e.touches[0], e.touches[1]);
+      if (initialPinchDistance > 0) {
+        const factor = currentDistance / initialPinchDistance;
+        const targetScale = Math.min(Math.max(Math.round(initialPinchScale * factor * 100) / 100, 0.5), 3.0);
+
+        if (Math.abs(targetScale - currentScale) >= 0.05) {
+          const rect = viewerContainer.getBoundingClientRect();
+          const midX = pinchCenterPoint.x - rect.left;
+          const midY = pinchCenterPoint.y - rect.top;
+          const ratio = targetScale / currentScale;
+
+          currentScale = targetScale;
+          reRenderAllPages(false);
+
+          viewerContainer.scrollLeft = (initialPinchScroll.left + midX) * ratio - midX;
+          viewerContainer.scrollTop = (initialPinchScroll.top + midY) * ratio - midY;
+        }
+      }
+    }
+  }, { passive: false });
+
+  viewerContainer.addEventListener('touchend', (e) => {
+    if (isPinching && e.touches.length < 2) {
+      isPinching = false;
+      initialPinchDistance = 0;
+      clearTimeout(pinchDebounceTimer);
+      pinchDebounceTimer = setTimeout(() => {
+        reRenderAllPages(true);
+      }, 100);
+    }
+  });
+
+  viewerContainer.addEventListener('touchcancel', () => {
+    isPinching = false;
+    initialPinchDistance = 0;
+  });
+
+  // Notify parent modal if back action reaches iframe window
+  window.addEventListener('popstate', () => {
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'WCA_CLOSE_MODAL' }, '*');
+      }
+    } catch (_) {}
   });
 
   // Track scrolling to update current page indicator

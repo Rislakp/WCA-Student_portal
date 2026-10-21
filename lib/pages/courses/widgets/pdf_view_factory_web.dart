@@ -83,6 +83,8 @@ void registerPdfIframe({
         ..classes.add('protected-pdf-container')
         ..style.width = '100%'
         ..style.height = '100%'
+        ..style.maxWidth = '100%'
+        ..style.maxHeight = '100%'
         ..style.position = 'relative'
         ..style.overflow = 'hidden'
         ..setAttribute('data-protected-viewer', 'true');
@@ -96,6 +98,8 @@ void registerPdfIframe({
         ..style.border = 'none'
         ..style.width = '100%'
         ..style.height = '100%'
+        ..style.maxWidth = '100%'
+        ..style.maxHeight = '100%'
         ..setAttribute('allowfullscreen', 'true')
         ..setAttribute('draggable', 'false');
       _applyCopyProtectionStyles(iframe);

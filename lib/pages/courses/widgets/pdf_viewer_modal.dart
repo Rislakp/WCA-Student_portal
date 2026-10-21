@@ -50,6 +50,8 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
   Timer? _loadTimeoutTimer;
   StreamSubscription<html.Event>? _fullscreenSubscription;
   StreamSubscription<html.MessageEvent>? _messageSubscription;
+  StreamSubscription<html.PopStateEvent>? _popStateSubscription;
+  bool _poppedViaBrowserBack = false;
   DateTime? _lastCopyToastTime;
 
   @override
@@ -58,6 +60,15 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
     _registerCurrentViewer();
 
     if (kIsWeb) {
+      try {
+        html.window.history.pushState({'wca_pdf_modal': true}, '', null);
+        _popStateSubscription = html.window.onPopState.listen((event) {
+          if (!mounted) return;
+          _poppedViaBrowserBack = true;
+          Navigator.of(context, rootNavigator: true).pop();
+        });
+      } catch (_) {}
+
       _fullscreenSubscription = html.document.onFullscreenChange.listen((_) {
         if (!mounted) return;
         final isBrowserFullscreen = html.document.fullscreenElement != null;
@@ -74,7 +85,9 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
           final data = event.data;
           if (data is Map) {
             final type = data['type'];
-            if (type == 'WCA_COPY_RESTRICTED') {
+            if (type == 'WCA_CLOSE_MODAL') {
+              Navigator.of(context, rootNavigator: true).pop();
+            } else if (type == 'WCA_COPY_RESTRICTED') {
               _showCopyRestrictedToast();
             } else if (type == 'WCA_VIEWER_READY') {
               _loadTimeoutTimer?.cancel();
@@ -190,6 +203,15 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
     _loadTimeoutTimer?.cancel();
     _fullscreenSubscription?.cancel();
     _messageSubscription?.cancel();
+    _popStateSubscription?.cancel();
+    if (kIsWeb && !_poppedViaBrowserBack) {
+      try {
+        final state = html.window.history.state;
+        if (state is Map && state['wca_pdf_modal'] == true) {
+          html.window.history.back();
+        }
+      } catch (_) {}
+    }
     if (kIsWeb && _isFullScreen) {
       try {
         if (html.document.fullscreenElement != null) {
@@ -221,45 +243,60 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      backgroundColor: const Color(0xFF0F172A),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(_isFullScreen ? 0 : 16),
-      ),
-      clipBehavior: Clip.antiAlias,
-      insetPadding: _isFullScreen
-          ? EdgeInsets.zero
-          : const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      child: SelectionContainer.disabled(
-        child: Focus(
-          autofocus: true,
-          onKeyEvent: (node, event) {
-            if (event is KeyDownEvent) {
-              final isCtrlOrCmd = HardwareKeyboard.instance.isControlPressed ||
-                  HardwareKeyboard.instance.isMetaPressed;
-              if (isCtrlOrCmd) {
-                if (event.logicalKey == LogicalKeyboardKey.keyC ||
-                    event.logicalKey == LogicalKeyboardKey.keyX ||
-                    event.logicalKey == LogicalKeyboardKey.keyA ||
-                    event.logicalKey == LogicalKeyboardKey.keyP ||
-                    event.logicalKey == LogicalKeyboardKey.keyS) {
-                  _showCopyRestrictedToast();
-                  return KeyEventResult.handled;
+    final mediaQuery = MediaQuery.of(context);
+    final screenSize = mediaQuery.size;
+    final isMobile = screenSize.width < 768;
+    final dialogWidth = _isFullScreen
+        ? screenSize.width
+        : (isMobile
+            ? (screenSize.width - 24).clamp(280.0, 960.0)
+            : screenSize.width.clamp(320.0, 960.0));
+    final dialogHeight = _isFullScreen
+        ? screenSize.height
+        : (isMobile
+            ? (screenSize.height - 32).clamp(400.0, 840.0)
+            : screenSize.height.clamp(480.0, 780.0));
+
+    return PopScope(
+      canPop: true,
+      onPopInvokedWithResult: (didPop, result) {
+        // Let Flutter pop dialog route; browser history cleaned up in dispose
+      },
+      child: Dialog(
+        backgroundColor: const Color(0xFF0F172A),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(_isFullScreen ? 0 : 16),
+        ),
+        clipBehavior: Clip.antiAlias,
+        insetPadding: _isFullScreen
+            ? EdgeInsets.zero
+            : EdgeInsets.symmetric(
+                horizontal: isMobile ? 12 : 16,
+                vertical: isMobile ? 16 : 24,
+              ),
+        child: SelectionContainer.disabled(
+          child: Focus(
+            autofocus: true,
+            onKeyEvent: (node, event) {
+              if (event is KeyDownEvent) {
+                final isCtrlOrCmd = HardwareKeyboard.instance.isControlPressed ||
+                    HardwareKeyboard.instance.isMetaPressed;
+                if (isCtrlOrCmd) {
+                  if (event.logicalKey == LogicalKeyboardKey.keyC ||
+                      event.logicalKey == LogicalKeyboardKey.keyX ||
+                      event.logicalKey == LogicalKeyboardKey.keyA ||
+                      event.logicalKey == LogicalKeyboardKey.keyP ||
+                      event.logicalKey == LogicalKeyboardKey.keyS) {
+                    _showCopyRestrictedToast();
+                    return KeyEventResult.handled;
+                  }
                 }
               }
-            }
-            return KeyEventResult.ignored;
-          },
-          child: ConstrainedBox(
-            constraints: _isFullScreen
-                ? const BoxConstraints(
-                    maxWidth: double.infinity,
-                    maxHeight: double.infinity,
-                  )
-                : const BoxConstraints(maxWidth: 960, maxHeight: 780),
+              return KeyEventResult.ignored;
+            },
             child: SizedBox(
-              width: _isFullScreen ? MediaQuery.of(context).size.width : null,
-              height: _isFullScreen ? MediaQuery.of(context).size.height : null,
+              width: dialogWidth,
+              height: dialogHeight,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -320,7 +357,7 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
                           icon: const Icon(Icons.close_rounded,
                               color: Colors.white70, size: 22),
                           tooltip: 'Close',
-                          onPressed: () => Navigator.pop(context),
+                          onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
                         ),
                       ],
                     ),

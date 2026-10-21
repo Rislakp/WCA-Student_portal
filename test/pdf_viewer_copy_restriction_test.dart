@@ -230,6 +230,79 @@ void main() {
       // the timer is guarded with kIsWeb. We verify the modal remains stable.
       expect(find.text('Slow Document.pdf'), findsOneWidget);
     });
+
+    testWidgets('PdfViewerModal wraps dialog in PopScope allowing mobile back button dismissal',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => ElevatedButton(
+                onPressed: () {
+                  PdfViewerModal.show(
+                    ctx,
+                    pdfUrl: 'https://example.com/lecture_slides.pdf',
+                    title: 'Homeopathic Therapeutics',
+                  );
+                },
+                child: const Text('Open Slides'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('Open Slides'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Homeopathic Therapeutics'), findsOneWidget);
+
+      // Verify PopScope is present
+      final popScopeFinder = find.byWidgetPredicate((w) => w is PopScope);
+      expect(popScopeFinder, findsOneWidget);
+      final popScopeWidget = tester.widget<PopScope>(popScopeFinder);
+      expect(popScopeWidget.canPop, isTrue);
+
+      // Simulate system / mobile back navigation
+      final dynamic widgetsBinding = tester.binding;
+      await widgetsBinding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // Modal is dismissed, user is back on the underlying screen
+      expect(find.text('Homeopathic Therapeutics'), findsNothing);
+      expect(find.text('Open Slides'), findsOneWidget);
+    });
+
+    testWidgets('responsive dialog bounds stay within mobile viewport without overflowing',
+        (WidgetTester tester) async {
+      // Simulate mobile device dimensions (360 x 640)
+      tester.view.physicalSize = const Size(360, 640);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() => tester.view.resetPhysicalSize());
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: PdfViewerModal(
+              pdfUrl: 'https://example.com/mobile_notes.pdf',
+              title: 'Mobile Anatomy Notes',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Mobile Anatomy Notes'), findsOneWidget);
+      final dialogFinder = find.byType(Dialog);
+      expect(dialogFinder, findsOneWidget);
+
+      final renderBox = tester.renderObject(dialogFinder) as RenderBox;
+      expect(renderBox.size.width, lessThanOrEqualTo(360));
+      expect(renderBox.size.height, lessThanOrEqualTo(640));
+    });
   });
 }
 
