@@ -34,6 +34,7 @@ class CourseDetailScreen extends StatefulWidget {
 
     return Navigator.of(context).push(
       MaterialPageRoute(
+        settings: const RouteSettings(name: '/course-detail'),
         builder: (_) => courseProvider != null
             ? ChangeNotifierProvider.value(
                 value: courseProvider,
