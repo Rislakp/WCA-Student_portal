@@ -11,6 +11,8 @@ import 'package:student_frontend/utils/document_viewer_utils.dart';
 import 'package:student_frontend/utils/media_duration_formatter.dart';
 import 'package:student_frontend/utils/web_media_event_tracker.dart';
 
+enum _SkipFeedback { none, backward, forward }
+
 class VideoPlayerModal extends StatefulWidget {
   final String videoUrl;
   final String title;
@@ -53,7 +55,8 @@ class VideoPlayerModal extends StatefulWidget {
   State<VideoPlayerModal> createState() => _VideoPlayerModalState();
 }
 
-class _VideoPlayerModalState extends State<VideoPlayerModal> {
+class _VideoPlayerModalState extends State<VideoPlayerModal>
+    with TickerProviderStateMixin {
   VideoPlayerController? _controller;
   WebMediaEventTracker? _webTracker;
   Timer? _initTimeoutTimer;
@@ -62,7 +65,6 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
   bool _isInitialized = false;
   bool _hasError = false;
   String _errorMessage = '';
-  bool _showControls = true;
   bool _isRetrying = false;
   bool _didRetryRuntimeError = false;
   bool _isFullScreen = false;
@@ -86,6 +88,16 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
   bool _downloadRestrictionsApplied = false;
   DateTime? _lastProgressSent;
   int _activeSeekId = 0;
+
+  // Skip feedback overlay animation
+  _SkipFeedback _skipFeedback = _SkipFeedback.none;
+  late final AnimationController _skipFadeController;
+  late final Animation<double> _skipFadeAnimation;
+  Timer? _skipFeedbackTimer;
+
+  // Tap-indicator: brief play/pause icon shown after video-surface tap, then auto-hidden
+  bool _showTapIndicator = false;
+  Timer? _tapIndicatorTimer;
 
   @override
   void initState() {
@@ -113,6 +125,15 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
         }
       });
     }
+
+    _skipFadeController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 750),
+    );
+    _skipFadeAnimation = CurvedAnimation(
+      parent: _skipFadeController,
+      curve: Curves.easeOut,
+    );
   }
 
   Future<void> _initPlayer({bool refresh = false}) async {
@@ -548,6 +569,13 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
     final controller = _controller;
     if (controller == null || !controller.value.isInitialized) return;
 
+    // Show brief tap indicator then auto-hide after 600ms
+    _tapIndicatorTimer?.cancel();
+    if (mounted) setState(() => _showTapIndicator = true);
+    _tapIndicatorTimer = Timer(const Duration(milliseconds: 600), () {
+      if (mounted) setState(() => _showTapIndicator = false);
+    });
+
     _isTogglingPlayPause = true;
     try {
       final effectiveDur = _duration ?? controller.value.duration;
@@ -667,11 +695,21 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
     return Duration.zero;
   }
 
+  void _showSkipFeedback(_SkipFeedback type) {
+    _skipFeedbackTimer?.cancel();
+    setState(() => _skipFeedback = type);
+    _skipFadeController.forward(from: 0.0);
+    _skipFeedbackTimer = Timer(const Duration(milliseconds: 900), () {
+      if (mounted) setState(() => _skipFeedback = _SkipFeedback.none);
+    });
+  }
+
   Future<void> _seekBackward10() async {
     if (_controller == null || !_isInitialized) return;
     final current = _getCurrentPosition();
     final newPos = current - const Duration(seconds: 10);
     final target = newPos < Duration.zero ? Duration.zero : newPos;
+    _showSkipFeedback(_SkipFeedback.backward);
     await _seekTo(target);
   }
 
@@ -683,6 +721,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
     if (maxDur > Duration.zero) {
       final newPos = current + const Duration(seconds: 10);
       final target = newPos > maxDur ? maxDur : newPos;
+      _showSkipFeedback(_SkipFeedback.forward);
       await _seekTo(target);
     } else {
       // Unknown duration and no seekable/buffered range:
@@ -772,6 +811,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
   void dispose() {
     _initTimeoutTimer?.cancel();
     _seekSafetyTimer?.cancel();
+    _skipFeedbackTimer?.cancel();
+    _tapIndicatorTimer?.cancel();
+    _skipFadeController.dispose();
     _fullscreenSubscription?.cancel();
     _webTracker?.dispose();
     if (kIsWeb && _isFullScreen) {
@@ -1052,10 +1094,6 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
     final currentlyPlaying = _isPlaying || controller.value.isPlaying;
 
     return MouseRegion(
-      onEnter: (_) {
-        setState(() => _showControls = true);
-      },
-      onExit: (_) => setState(() => _showControls = false),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: _togglePlayPause,
@@ -1078,11 +1116,46 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
                   strokeWidth: 3.5,
                 ),
               ),
-            // Play/Pause central indicator on pause, end, or hover
-            if (!_isBuffering)
+            // Skip feedback overlay (YouTube-style): fades out after ~900ms
+            if (_skipFeedback != _SkipFeedback.none)
+              FadeTransition(
+                opacity: Tween<double>(begin: 1.0, end: 0.0)
+                    .animate(_skipFadeAnimation),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.55),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        _skipFeedback == _SkipFeedback.backward
+                            ? Icons.replay_10_rounded
+                            : Icons.forward_10_rounded,
+                        color: Colors.white,
+                        size: 38,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '10 seconds',
+                        style: GoogleFonts.inter(
+                          color: Colors.white,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else if (!_isBuffering && _showTapIndicator)
+              // Brief tap indicator: shown only after a deliberate video-surface tap, auto-hidden after 600ms
               AnimatedOpacity(
                 duration: const Duration(milliseconds: 200),
-                opacity: !currentlyPlaying || _showControls || isEnded ? 1.0 : 0.0,
+                opacity: 1.0,
                 child: Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
