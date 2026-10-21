@@ -455,31 +455,33 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     }
 
     // Position update (ignore if user is scrubbing or actively seeking)
-    if (!_isDragging && !_isSeeking && pos.inMilliseconds >= 0 && pos != _position) {
-      _position = pos;
-      if (_isBuffering) _isBuffering = false;
-      if (pos > Duration.zero) {
-        _savedPlaybackPosition = pos;
-      }
-    } else if (!_isDragging && !_isSeeking && isPlaying && pos.inMilliseconds < 0) {
-      // For WebM with Infinity duration, value.position might be negative.
-      controller.position.then((actualPos) {
-        if (mounted &&
-            actualPos != null &&
-            actualPos.inMilliseconds >= 0 &&
-            !_isDragging &&
-            !_isSeeking) {
-          if (actualPos != _position) {
-            setState(() {
-              _position = actualPos;
-              _isBuffering = false;
-            });
-            if (actualPos > Duration.zero) {
-              _savedPlaybackPosition = actualPos;
+    if (!kIsWeb || _webTracker == null) {
+      if (!_isDragging && !_isSeeking && pos.inMilliseconds >= 0 && pos != _position) {
+        _position = pos;
+        if (_isBuffering) _isBuffering = false;
+        if (pos > Duration.zero) {
+          _savedPlaybackPosition = pos;
+        }
+      } else if (!_isDragging && !_isSeeking && isPlaying && pos.inMilliseconds < 0) {
+        // For WebM with Infinity duration, value.position might be negative.
+        controller.position.then((actualPos) {
+          if (mounted &&
+              actualPos != null &&
+              actualPos.inMilliseconds >= 0 &&
+              !_isDragging &&
+              !_isSeeking) {
+            if (actualPos != _position) {
+              setState(() {
+                _position = actualPos;
+                _isBuffering = false;
+              });
+              if (actualPos > Duration.zero) {
+                _savedPlaybackPosition = actualPos;
+              }
             }
           }
-        }
-      });
+        });
+      }
     }
 
     // Update duration if finite and valid
@@ -632,7 +634,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
 
   void _onSeekStart(double val) {
     if (_controller == null) return;
-    _wasPlayingBeforeDrag = _isPlaying || (_controller != null && _controller!.value.isPlaying);
+    if (!_isDragging) {
+      _wasPlayingBeforeDrag = _isPlaying || (_controller != null && _controller!.value.isPlaying);
+    }
     // Pause playback while scrubbing so the decoder and network pipeline do not waste
     // bandwidth and decoding threads streaming the old position during drag
     if (_wasPlayingBeforeDrag) {
@@ -868,6 +872,11 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           if (!isAtEnd) {
             if (kIsWeb && _webTracker != null) {
               _webTracker?.play();
+              if (MediaDurationFormatter.isValidDuration(_controller!.value.duration) &&
+                  _controller!.value.duration > Duration.zero &&
+                  _controller!.value.position != _controller!.value.duration) {
+                _controller?.play().catchError((_) {});
+              }
             } else {
               await _controller?.play();
             }

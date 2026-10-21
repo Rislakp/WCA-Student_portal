@@ -341,8 +341,10 @@ class WebMediaEventTracker {
     }));
     _subscriptions.add(el.onSeeked.listen((_) {
       if (!_isDisposed) {
-        onSeekStateChanged?.call(false);
-        onBufferingChanged?.call(false);
+        if (!_isSeekingInProgress) {
+          onSeekStateChanged?.call(false);
+          onBufferingChanged?.call(false);
+        }
         _handleDurationChanged();
       }
     }));
@@ -399,7 +401,7 @@ class WebMediaEventTracker {
             _handleDurationChanged();
             break;
           case 'canplay':
-            _notifyActiveSeekFrameReady();
+            _notifyActiveSeekFrameReady(force: true);
             onCanPlay?.call();
             onBufferingChanged?.call(false);
             break;
@@ -407,9 +409,11 @@ class WebMediaEventTracker {
             onSeekStateChanged?.call(true);
             break;
           case 'seeked':
-            _notifyActiveSeekFrameReady();
-            onSeekStateChanged?.call(false);
-            onBufferingChanged?.call(false);
+            _notifyActiveSeekFrameReady(force: false);
+            if (!_isSeekingInProgress) {
+              onSeekStateChanged?.call(false);
+              onBufferingChanged?.call(false);
+            }
             _handleDurationChanged();
             break;
           case 'waiting':
@@ -544,11 +548,19 @@ class WebMediaEventTracker {
     return false;
   }
 
-  void _notifyActiveSeekFrameReady() {
+  void _notifyActiveSeekFrameReady({bool force = false}) {
     if (_isSeekingInProgress &&
         _pendingSeekCompleter != null &&
         !_pendingSeekCompleter!.isCompleted) {
-      _pendingSeekCompleter!.complete(true);
+      if (force) {
+        _pendingSeekCompleter!.complete(true);
+        return;
+      }
+      final rs = _getReadyState();
+      final isSeeking = _isElementSeeking();
+      if (!isSeeking && (rs >= 2 || isDataAvailableForPlayback())) {
+        _pendingSeekCompleter!.complete(true);
+      }
     }
   }
 
@@ -999,14 +1011,16 @@ class WebMediaEventTracker {
         }
 
         if (_attachedElement != null) {
-          // Native browser events indicate the seek operation has completed immediately
-          seekSub = _attachedElement!.onSeeked.listen((_) => finish(true));
+          seekSub = _attachedElement!.onSeeked.listen((_) => checkFrameReady());
           canPlaySub = _attachedElement!.onCanPlay.listen((_) => finish(true));
           playingSub = _attachedElement!.onPlaying.listen((_) => finish(true));
         }
 
         // Apply currentTime to active element safely across direct DOM & JS wrappers
         _setCurrentTimeSec(targetSec);
+
+        // Immediate check in case the target position is already in the buffered range
+        checkFrameReady();
 
         // Poll every 50ms to detect frame availability and completion
         pollTimer = Timer.periodic(const Duration(milliseconds: 50), (t) {
@@ -1039,6 +1053,8 @@ class WebMediaEventTracker {
       if (seekGen == _activeSeekGeneration) {
         _isSeekingInProgress = false;
         _lastAdvancingTimestamp = DateTime.now();
+        _lastStallRecoveryAttempt = null;
+        _stallRecoveryAttempts = 0;
         onSeekStateChanged?.call(false);
         onBufferingChanged?.call(false);
         _emitPosition();
