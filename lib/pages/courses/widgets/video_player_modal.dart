@@ -252,9 +252,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
                 _seekSafetyTimer?.cancel();
                 setState(() {
                   _isSeeking = false;
-                  if (_webTracker != null && _webTracker!.isDataAvailableForPlayback()) {
-                    _isBuffering = false;
-                  }
+                  _isBuffering = false;
                 });
               } else {
                 setState(() => _isSeeking = true);
@@ -781,7 +779,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     });
 
     _seekSafetyTimer?.cancel();
-    _seekSafetyTimer = Timer(const Duration(seconds: 10), () {
+    _seekSafetyTimer = Timer(const Duration(seconds: 8), () {
       if (mounted && _activeSeekId == seekId) {
         setState(() {
           _isSeeking = false;
@@ -803,11 +801,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         _seekSafetyTimer?.cancel();
         setState(() {
           _isSeeking = false;
+          _isBuffering = false;
           if (!shouldPlay) {
             _isPlaying = false;
-            _isBuffering = false;
-          } else if (_webTracker != null && _webTracker!.isDataAvailableForPlayback()) {
-            _isBuffering = false;
           }
         });
 

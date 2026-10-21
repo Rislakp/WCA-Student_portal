@@ -473,5 +473,92 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.byType(CircularProgressIndicator), findsNothing);
     });
+
+    testWidgets('Seeking WebM video to 47:07 (2827s) in a 60-min video registers target without freeze',
+        (WidgetTester tester) async {
+      // 60 minute video (3600 seconds)
+      fakePlatform.simulatedDuration = const Duration(minutes: 60);
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://example.com/extended_lecture.webm',
+              title: 'Repertory 60min WebM',
+              initialDurationSeconds: 3600,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Slider at 47:07 (2827s / 3600s = 78.53%)
+      final sliderFinder = find.byType(Slider);
+      final sliderRect = tester.getRect(sliderFinder);
+      final targetFraction = 2827.0 / 3600.0;
+      await tester.tapAt(Offset(
+        sliderRect.left + sliderRect.width * targetFraction,
+        sliderRect.center.dy,
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(fakePlatform.lastSeekTarget, isNotNull);
+      expect(fakePlatform.lastSeekTarget!.inSeconds, closeTo(2827, 40));
+
+      // Verify no stuck loading spinner
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
+
+    testWidgets('Rapid repeated seeks supersede stale requests and settle on latest position',
+        (WidgetTester tester) async {
+      fakePlatform.simulatedDuration = const Duration(minutes: 60);
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://example.com/rapid_seek_lecture.webm',
+              title: 'Clinical WebM',
+              initialDurationSeconds: 3600,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final sliderFinder = find.byType(Slider);
+      final sliderRect = tester.getRect(sliderFinder);
+
+      // Seek 1: 10:00 (600s)
+      await tester.tapAt(Offset(
+        sliderRect.left + sliderRect.width * (600.0 / 3600.0),
+        sliderRect.center.dy,
+      ));
+      await tester.pump(const Duration(milliseconds: 20));
+
+      // Seek 2: 36:33 (2193s)
+      await tester.tapAt(Offset(
+        sliderRect.left + sliderRect.width * (2193.0 / 3600.0),
+        sliderRect.center.dy,
+      ));
+      await tester.pump(const Duration(milliseconds: 20));
+
+      // Seek 3: 47:07 (2827s)
+      await tester.tapAt(Offset(
+        sliderRect.left + sliderRect.width * (2827.0 / 3600.0),
+        sliderRect.center.dy,
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+
+      expect(fakePlatform.lastSeekTarget, isNotNull);
+      expect(fakePlatform.lastSeekTarget!.inSeconds, closeTo(2827, 40));
+
+      // Confirm loading spinner does not remain stuck
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
   });
 }

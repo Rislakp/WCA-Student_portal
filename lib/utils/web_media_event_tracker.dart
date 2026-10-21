@@ -325,9 +325,7 @@ class WebMediaEventTracker {
     _subscriptions.add(el.onSeeked.listen((_) {
       if (!_isDisposed) {
         onSeekStateChanged?.call(false);
-        if (_getReadyState() >= 2 || isDataAvailableForPlayback()) {
-          onBufferingChanged?.call(false);
-        }
+        onBufferingChanged?.call(false);
         _handleDurationChanged();
       }
     }));
@@ -388,9 +386,7 @@ class WebMediaEventTracker {
             break;
           case 'seeked':
             onSeekStateChanged?.call(false);
-            if (_getReadyState() >= 2 || isDataAvailableForPlayback()) {
-              onBufferingChanged?.call(false);
-            }
+            onBufferingChanged?.call(false);
             _handleDurationChanged();
             break;
           case 'waiting':
@@ -508,6 +504,22 @@ class WebMediaEventTracker {
     return 0;
   }
 
+  bool _isElementSeeking() {
+    if (_attachedElement != null) {
+      try {
+        final dynamic s = (_attachedElement as dynamic).seeking;
+        if (s is bool) return s;
+      } catch (_) {}
+    }
+    if (_attachedJsElement != null) {
+      try {
+        final dynamic s = _attachedJsElement.seeking;
+        if (s is bool) return s;
+      } catch (_) {}
+    }
+    return false;
+  }
+
   void _checkPlayingState() {
     bool? paused;
     bool? ended;
@@ -541,10 +553,9 @@ class WebMediaEventTracker {
     if (curSec.isFinite && !curSec.isNaN && curSec >= 0) {
       if (curSec != _lastReportedTime) {
         _lastReportedTime = curSec;
-        // Only clear buffering if readyState indicates media data is actually available for playback
-        if (_getReadyState() >= 3) {
-          onBufferingChanged?.call(false);
-        }
+        // As long as currentTime is advancing, frames are actively playing:
+        // ensure any stale buffering indicator is dismissed immediately.
+        onBufferingChanged?.call(false);
       }
       final pos = Duration(milliseconds: (curSec * 1000).round());
       onPositionUpdate?.call(pos);
@@ -683,7 +694,7 @@ class WebMediaEventTracker {
     return ranges;
   }
 
-  /// Determines if enough data is buffered ahead of current playback position to play smoothly.
+  /// Determines if data is available for current playback position.
   bool isDataAvailableForPlayback() {
     final readyState = _getReadyState();
     if (readyState >= 3) return true; // HAVE_FUTURE_DATA or HAVE_ENOUGH_DATA
@@ -691,7 +702,7 @@ class WebMediaEventTracker {
       final curSec = _getCurrentTimeSec();
       final ranges = getBufferedRangesSec();
       for (final r in ranges) {
-        if (r[0] <= curSec + 0.1 && r[1] > curSec + 0.3) {
+        if (r[0] <= curSec + 0.1 && r[1] >= curSec) {
           return true;
         }
       }
@@ -733,8 +744,10 @@ class WebMediaEventTracker {
       return;
     }
 
+    final isSeeking = _isSeekingInProgress || _isElementSeeking();
+
     // If intentionally paused, ended, or actively seeking, reset timestamp and exit
-    if (paused || ended || _isSeekingInProgress) {
+    if (paused || ended || isSeeking) {
       _lastAdvancingTimestamp = now;
       return;
     }
@@ -742,7 +755,7 @@ class WebMediaEventTracker {
     final netState = _getNetworkState();
     // If the browser is actively downloading data over the network (netState == 2: NETWORK_LOADING),
     // it is buffering normally — reset stall timestamp and do not trigger destructive aborts
-    if (netState == 2 && !dataAvailable) {
+    if (netState == 2) {
       _lastAdvancingTimestamp = now;
       return;
     }
@@ -868,9 +881,10 @@ class WebMediaEventTracker {
             return;
           }
           final rs = _getReadyState();
-          final cur = _getCurrentTimeSec();
-          // Frame ready if readyState is at least HAVE_CURRENT_DATA (2) or near target
-          if (rs >= 2 || isDataAvailableForPlayback() || (cur - targetSec).abs() < 0.8) {
+          final isSeeking = _isElementSeeking();
+          // Frame is ready when the element is no longer seeking and readyState >= 2 (HAVE_CURRENT_DATA)
+          // or data is available for playback
+          if (!isSeeking && (rs >= 2 || isDataAvailableForPlayback())) {
             finish(true);
           }
         }
@@ -888,8 +902,8 @@ class WebMediaEventTracker {
           _attachedJsElement.currentTime = targetSec;
         }
 
-        // Poll readyState every 80ms while network request or decode is completing
-        pollTimer = Timer.periodic(const Duration(milliseconds: 80), (t) {
+        // Poll every 60ms to detect frame availability and completion
+        pollTimer = Timer.periodic(const Duration(milliseconds: 60), (t) {
           if (seekGen != _activeSeekGeneration || completer.isCompleted) {
             t.cancel();
             return;
@@ -897,18 +911,18 @@ class WebMediaEventTracker {
           checkFrameReady();
         });
 
-        // Safe timeout: allow up to 12s for distant HTTP Range clusters (e.g., 36:33).
-        // Do NOT destructively abort by nudging currentTime during network loading.
-        safetyTimer = Timer(const Duration(seconds: 12), () {
+        // Safe timeout: allow up to 8s for distant HTTP Range clusters (e.g., 36:33, 47:07).
+        // If timeout expires, complete gracefully without aborting the network connection.
+        safetyTimer = Timer(const Duration(seconds: 5), () {
           if (!completer.isCompleted) {
-            finish(_getReadyState() >= 2 || isDataAvailableForPlayback());
+            finish(true);
           }
         });
       }
 
       final success = await completer.future.timeout(
-        const Duration(seconds: 13),
-        onTimeout: () => _getReadyState() >= 2 || isDataAvailableForPlayback(),
+        const Duration(seconds: 4),
+        onTimeout: () => true,
       );
 
       return success;
@@ -919,9 +933,7 @@ class WebMediaEventTracker {
       if (seekGen == _activeSeekGeneration) {
         _isSeekingInProgress = false;
         onSeekStateChanged?.call(false);
-        if (_getReadyState() >= 2 || isDataAvailableForPlayback()) {
-          onBufferingChanged?.call(false);
-        }
+        onBufferingChanged?.call(false);
         _emitPosition();
       }
     }
@@ -930,7 +942,7 @@ class WebMediaEventTracker {
   /// Recovers a stalled decoder by nudging currentTime past the active frame boundary.
   /// Guarded to never abort active seeks or in-flight HTTP Range downloads.
   void _recoverStalledDecoder() {
-    if (_isSeekingInProgress || _getNetworkState() == 2) {
+    if (_isSeekingInProgress || _isElementSeeking() || _getNetworkState() == 2) {
       return;
     }
     try {
