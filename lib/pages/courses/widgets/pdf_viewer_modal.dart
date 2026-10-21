@@ -31,7 +31,6 @@ class PdfViewerModal extends StatefulWidget {
     return showDialog(
       context: context,
       barrierDismissible: true,
-      routeSettings: const RouteSettings(name: '/pdf-viewer-modal'),
       builder: (_) => PdfViewerModal(pdfUrl: pdfUrl, title: title),
     );
   }
@@ -40,8 +39,7 @@ class PdfViewerModal extends StatefulWidget {
   State<PdfViewerModal> createState() => _PdfViewerModalState();
 }
 
-class _PdfViewerModalState extends State<PdfViewerModal>
-    with WidgetsBindingObserver {
+class _PdfViewerModalState extends State<PdfViewerModal> {
   late String _viewerUrl;
   late String _iframeId;
   bool _useGoogleDocs = false;
@@ -52,88 +50,22 @@ class _PdfViewerModalState extends State<PdfViewerModal>
   Timer? _loadTimeoutTimer;
   StreamSubscription<html.Event>? _fullscreenSubscription;
   StreamSubscription<html.MessageEvent>? _messageSubscription;
-  StreamSubscription<html.PopStateEvent>? _popStateSubscription;
   DateTime? _lastCopyToastTime;
 
-  // Single-close guard & Web history management
+  // Single-close guard to prevent duplicate pops
   bool _isClosing = false;
-  bool _modalHistoryPushed = false;
-  bool _ignoringNextBrowserPop = false;
 
-  void _pushModalHistory() {
-    if (!kIsWeb) return;
-    try {
-      if (!_modalHistoryPushed) {
-        html.window.history.pushState({'wca_pdf_modal': true}, '', null);
-        _modalHistoryPushed = true;
-      }
-    } catch (_) {}
-  }
-
-  void _revertModalHistory() {
-    if (!kIsWeb) return;
-    try {
-      final state = html.window.history.state;
-      if (state is Map && state['wca_pdf_modal'] == true) {
-        _ignoringNextBrowserPop = true;
-        html.window.history.back();
-      }
-    } catch (_) {}
-  }
-
-  void _closeModal({required bool fromBrowserBack, required String source}) {
+  void _closeModal() {
     if (_isClosing || !mounted) return;
     _isClosing = true;
-
-    // Verify that the route on top is indeed this modal dialog before popping!
-    final route = ModalRoute.of(context);
-    if (route != null && route.isCurrent) {
-      Navigator.of(context).pop();
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.pop();
     }
-
-    // If closed via UI (close button, barrier, or Android back) and not by browser Back,
-    // revert the temporary browser history entry so no phantom entry remains.
-    if (kIsWeb && !fromBrowserBack && _modalHistoryPushed) {
-      _modalHistoryPushed = false;
-      _revertModalHistory();
-    }
-  }
-
-  @override
-  Future<bool> didPopRoute() async {
-    // If a history cleanup is underway (from history.back()), absorb the pop event!
-    if (_ignoringNextBrowserPop) {
-      _ignoringNextBrowserPop = false;
-      return true;
-    }
-
-    // If modal is still open, close it and absorb the pop so CourseDetailScreen is NOT popped!
-    if (!_isClosing && mounted) {
-      _closeModal(fromBrowserBack: false, source: 'didPopRoute');
-      return true;
-    }
-
-    return false;
   }
 
   void _setupWebListeners() {
     if (!kIsWeb) return;
-
-    _pushModalHistory();
-
-    _popStateSubscription?.cancel();
-    _popStateSubscription = html.window.onPopState.listen((event) {
-      if (!mounted) return;
-      if (_ignoringNextBrowserPop) {
-        _ignoringNextBrowserPop = false;
-        return;
-      }
-      if (_isClosing) return;
-
-      // The browser Back button was pressed, which popped our synthetic history entry.
-      _modalHistoryPushed = false;
-      _closeModal(fromBrowserBack: true, source: 'window_onPopState');
-    });
 
     _fullscreenSubscription = html.document.onFullscreenChange.listen((_) {
       if (!mounted) return;
@@ -152,7 +84,7 @@ class _PdfViewerModalState extends State<PdfViewerModal>
         if (data is Map) {
           final type = data['type'];
           if (type == 'WCA_CLOSE_MODAL') {
-            _closeModal(fromBrowserBack: true, source: 'iframe_message');
+            _closeModal();
           } else if (type == 'WCA_COPY_RESTRICTED') {
             _showCopyRestrictedToast();
           } else if (type == 'WCA_VIEWER_READY') {
@@ -181,7 +113,6 @@ class _PdfViewerModalState extends State<PdfViewerModal>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _registerCurrentViewer();
     _setupWebListeners();
   }
@@ -273,17 +204,9 @@ class _PdfViewerModalState extends State<PdfViewerModal>
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _loadTimeoutTimer?.cancel();
     _fullscreenSubscription?.cancel();
     _messageSubscription?.cancel();
-    _popStateSubscription?.cancel();
-
-    // Safety cleanup in case dismissed via external barrier tap
-    if (kIsWeb && _modalHistoryPushed && !_ignoringNextBrowserPop) {
-      _modalHistoryPushed = false;
-      _revertModalHistory();
-    }
 
     if (kIsWeb && _isFullScreen) {
       try {
@@ -331,10 +254,12 @@ class _PdfViewerModalState extends State<PdfViewerModal>
             : screenSize.height.clamp(480.0, 780.0));
 
     return PopScope(
-      canPop: false,
+      canPop: !_isFullScreen,
       onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
-        _closeModal(fromBrowserBack: false, source: 'pop_scope');
+        if (_isFullScreen) {
+          _toggleFullScreen();
+        }
       },
       child: Dialog(
         backgroundColor: const Color(0xFF0F172A),
@@ -431,7 +356,7 @@ class _PdfViewerModalState extends State<PdfViewerModal>
                           icon: const Icon(Icons.close_rounded,
                               color: Colors.white70, size: 22),
                           tooltip: 'Close',
-                          onPressed: () => _closeModal(fromBrowserBack: false, source: 'close_button'),
+                          onPressed: _closeModal,
                         ),
                       ],
                     ),

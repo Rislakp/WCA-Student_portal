@@ -259,11 +259,11 @@ void main() {
 
       expect(find.text('Homeopathic Therapeutics'), findsOneWidget);
 
-      // Verify PopScope is present with canPop: false (stops cascading automatic pops)
+      // Verify PopScope is present with canPop: true when windowed (allows clean modal dismissal)
       final popScopeFinder = find.byWidgetPredicate((w) => w is PopScope);
       expect(popScopeFinder, findsOneWidget);
       final popScopeWidget = tester.widget<PopScope>(popScopeFinder);
-      expect(popScopeWidget.canPop, isFalse);
+      expect(popScopeWidget.canPop, isTrue);
 
       // Simulate system / mobile back navigation
       final dynamic widgetsBinding = tester.binding;
@@ -274,6 +274,57 @@ void main() {
       // Modal is dismissed, user is back on the underlying screen
       expect(find.text('Homeopathic Therapeutics'), findsNothing);
       expect(find.text('Open Slides'), findsOneWidget);
+    });
+
+    testWidgets('PopScope intercepts back button in fullscreen mode and exits fullscreen',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => ElevatedButton(
+                onPressed: () {
+                  PdfViewerModal.show(
+                    ctx,
+                    pdfUrl: 'https://example.com/lecture_slides.pdf',
+                    title: 'Homeopathic Therapeutics',
+                  );
+                },
+                child: const Text('Open Slides'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      await tester.tap(find.text('Open Slides'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('Homeopathic Therapeutics'), findsOneWidget);
+
+      // Enter fullscreen
+      await tester.tap(find.byTooltip('Full Screen'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.byTooltip('Exit Full Screen'), findsOneWidget);
+
+      // Verify PopScope has canPop: false in fullscreen
+      final popScopeFinder = find.byWidgetPredicate((w) => w is PopScope);
+      final popScopeWidget = tester.widget<PopScope>(popScopeFinder);
+      expect(popScopeWidget.canPop, isFalse);
+
+      // Trigger back button
+      final dynamic widgetsBinding = tester.binding;
+      await widgetsBinding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Fullscreen exited, modal still open
+      expect(find.text('Homeopathic Therapeutics'), findsOneWidget);
+      expect(find.byTooltip('Full Screen'), findsOneWidget);
     });
 
     testWidgets('mobile back navigation closes PDF modal and keeps user on Course Page without redirecting to Dashboard',
