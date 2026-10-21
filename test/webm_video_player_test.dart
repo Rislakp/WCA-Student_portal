@@ -560,5 +560,84 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.byType(CircularProgressIndicator), findsNothing);
     });
+
+    testWidgets('Mobile/Native WebM seek resumes playback without freezing or resetting',
+        (WidgetTester tester) async {
+      fakePlatform.simulatedDuration = const Duration(minutes: 50);
+      fakePlatform.isPlaying = true;
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://example.com/mobile_webm_lecture.webm',
+              title: 'Mobile WebM Case Analysis',
+              initialDurationSeconds: 3000,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final initialPlayCount = fakePlatform.playCount;
+
+      // Seek to 36:33 (2193s / 3000s = 73.1%)
+      final sliderFinder = find.byType(Slider);
+      final sliderRect = tester.getRect(sliderFinder);
+      await tester.tapAt(Offset(
+        sliderRect.left + sliderRect.width * (2193.0 / 3000.0),
+        sliderRect.center.dy,
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(fakePlatform.lastSeekTarget, isNotNull);
+      expect(fakePlatform.lastSeekTarget!.inSeconds, closeTo(2193, 40));
+
+      // Playback was resumed after seek despite duration being Duration.zero
+      expect(fakePlatform.playCount, greaterThan(initialPlayCount));
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
+
+    testWidgets('Mobile touch drag-to-seek to 47:07 clears loading indicator and resumes playback',
+        (WidgetTester tester) async {
+      fakePlatform.simulatedDuration = const Duration(minutes: 60);
+      fakePlatform.isPlaying = true;
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://example.com/touch_seek_lecture.webm',
+              title: 'Mobile Touch Drag WebM',
+              initialDurationSeconds: 3600,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final sliderFinder = find.byType(Slider);
+      final sliderRect = tester.getRect(sliderFinder);
+
+      // Simulate touch drag from current to 47:07 (2827s / 3600s = 78.53%)
+      final gesture = await tester.startGesture(sliderRect.centerLeft);
+      await tester.pump(const Duration(milliseconds: 50));
+      await gesture.moveTo(Offset(
+        sliderRect.left + sliderRect.width * (2827.0 / 3600.0),
+        sliderRect.center.dy,
+      ));
+      await tester.pump(const Duration(milliseconds: 50));
+      await gesture.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(fakePlatform.lastSeekTarget, isNotNull);
+      expect(fakePlatform.lastSeekTarget!.inSeconds, closeTo(2827, 40));
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(fakePlatform.isPlaying, isTrue);
+    });
   });
 }

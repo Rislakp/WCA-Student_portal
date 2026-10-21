@@ -378,6 +378,7 @@ class WebMediaEventTracker {
             _handleDurationChanged();
             break;
           case 'canplay':
+            _notifyActiveSeekFrameReady();
             onCanPlay?.call();
             onBufferingChanged?.call(false);
             break;
@@ -385,6 +386,7 @@ class WebMediaEventTracker {
             onSeekStateChanged?.call(true);
             break;
           case 'seeked':
+            _notifyActiveSeekFrameReady();
             onSeekStateChanged?.call(false);
             onBufferingChanged?.call(false);
             _handleDurationChanged();
@@ -396,6 +398,7 @@ class WebMediaEventTracker {
             _handleStallEvent();
             break;
           case 'playing':
+            _notifyActiveSeekFrameReady();
             onBufferingChanged?.call(false);
             onPlayStateChanged?.call(true);
             break;
@@ -517,6 +520,49 @@ class WebMediaEventTracker {
         if (s is bool) return s;
       } catch (_) {}
     }
+    return false;
+  }
+
+  void _notifyActiveSeekFrameReady() {
+    if (_isSeekingInProgress &&
+        _pendingSeekCompleter != null &&
+        !_pendingSeekCompleter!.isCompleted) {
+      _pendingSeekCompleter!.complete(true);
+    }
+  }
+
+  void _setCurrentTimeSec(double sec) {
+    if (_attachedElement != null) {
+      try {
+        _attachedElement!.currentTime = sec;
+        return;
+      } catch (_) {}
+    }
+    if (_attachedJsElement != null) {
+      try {
+        _attachedJsElement['currentTime'] = sec;
+        return;
+      } catch (_) {}
+      try {
+        _attachedJsElement.currentTime = sec;
+        return;
+      } catch (_) {}
+      try {
+        js.context.callMethod('eval', [
+          '(function(v, t) { if (v) v.currentTime = t; })'
+        ])?.apply([_attachedJsElement, sec]);
+      } catch (_) {}
+    }
+  }
+
+  bool _isDocumentHidden() {
+    try {
+      if (html.document.hidden == true) return true;
+    } catch (_) {}
+    try {
+      final dynamic doc = js.context['document'];
+      if (doc != null && doc['hidden'] == true) return true;
+    } catch (_) {}
     return false;
   }
 
@@ -746,8 +792,8 @@ class WebMediaEventTracker {
 
     final isSeeking = _isSeekingInProgress || _isElementSeeking();
 
-    // If intentionally paused, ended, or actively seeking, reset timestamp and exit
-    if (paused || ended || isSeeking) {
+    // If intentionally paused, ended, actively seeking, or page/screen hidden, reset timestamp and exit
+    if (paused || ended || isSeeking || _isDocumentHidden()) {
       _lastAdvancingTimestamp = now;
       return;
     }
@@ -895,12 +941,8 @@ class WebMediaEventTracker {
           playingSub = _attachedElement!.onPlaying.listen((_) => checkFrameReady());
         }
 
-        // Apply currentTime to active element
-        if (_attachedElement != null) {
-          _attachedElement!.currentTime = targetSec;
-        } else if (_attachedJsElement != null) {
-          _attachedJsElement.currentTime = targetSec;
-        }
+        // Apply currentTime to active element safely across direct DOM & JS wrappers
+        _setCurrentTimeSec(targetSec);
 
         // Poll every 60ms to detect frame availability and completion
         pollTimer = Timer.periodic(const Duration(milliseconds: 60), (t) {
@@ -948,11 +990,7 @@ class WebMediaEventTracker {
     try {
       final cur = _getCurrentTimeSec();
       final nudge = cur + 0.05;
-      if (_attachedElement != null) {
-        _attachedElement!.currentTime = nudge;
-      } else if (_attachedJsElement != null) {
-        _attachedJsElement.currentTime = nudge;
-      }
+      _setCurrentTimeSec(nudge);
     } catch (_) {}
   }
 
@@ -995,7 +1033,10 @@ class WebMediaEventTracker {
   void play() {
     if (_attachedElement != null) {
       try {
-        _attachedElement!.play();
+        final dynamic res = _attachedElement!.play();
+        if (res is Future) {
+          res.catchError((_) {});
+        }
         return;
       } catch (_) {}
     }
@@ -1017,7 +1058,9 @@ class WebMediaEventTracker {
     }
     if (_attachedJsElement != null) {
       try {
-        _attachedJsElement.pause();
+        js.context.callMethod('eval', [
+          '(function(v) { if (v && v.pause) v.pause(); })'
+        ])?.apply([_attachedJsElement]);
       } catch (_) {}
     }
   }

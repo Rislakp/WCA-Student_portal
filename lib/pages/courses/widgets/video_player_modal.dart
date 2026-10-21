@@ -641,6 +641,10 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   void _onSeekEnd(double val) async {
     final wasPlaying = _wasPlayingBeforeDrag;
     _wasPlayingBeforeDrag = false;
+    if (wasPlaying && kIsWeb) {
+      // Synchronously prime play state during user touch release to preserve mobile browser user activation
+      _webTracker?.play();
+    }
     await _handleSeek(val, playAfterSeek: wasPlaying);
   }
 
@@ -728,8 +732,12 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     final current = _getCurrentPosition();
     final newPos = current - const Duration(seconds: 10);
     final target = newPos < Duration.zero ? Duration.zero : newPos;
+    final wasPlaying = _isPlaying || (_controller != null && _controller!.value.isPlaying);
     _triggerCenterControls();
     _showSkipFeedback(_SkipFeedback.backward);
+    if (wasPlaying && kIsWeb) {
+      _webTracker?.play();
+    }
     await _seekTo(target);
   }
 
@@ -737,12 +745,16 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     if (_controller == null || !_isInitialized) return;
     final current = _getCurrentPosition();
     final maxDur = _getSeekableMaxDuration();
+    final wasPlaying = _isPlaying || (_controller != null && _controller!.value.isPlaying);
 
     if (maxDur > Duration.zero) {
       final newPos = current + const Duration(seconds: 10);
       final target = newPos > maxDur ? maxDur : newPos;
       _triggerCenterControls();
       _showSkipFeedback(_SkipFeedback.forward);
+      if (wasPlaying && kIsWeb) {
+        _webTracker?.play();
+      }
       await _seekTo(target);
     } else {
       // Unknown duration and no seekable/buffered range:
@@ -820,9 +832,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
                 await _controller?.play();
               }
             } else {
-              if (_controller!.value.position < _controller!.value.duration) {
-                await _controller?.play();
-              }
+              await _controller?.play();
             }
           }
           if (mounted) setState(() => _isPlaying = !isAtEnd);
