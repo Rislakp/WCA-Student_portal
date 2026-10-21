@@ -620,6 +620,15 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   void _onSeekStart(double val) {
     if (_controller == null) return;
     _wasPlayingBeforeDrag = _isPlaying || (_controller != null && _controller!.value.isPlaying);
+    // Pause playback while scrubbing so the decoder and network pipeline do not waste
+    // bandwidth and decoding threads streaming the old position during drag
+    if (_wasPlayingBeforeDrag) {
+      if (kIsWeb && _webTracker != null) {
+        _webTracker?.pause();
+      } else {
+        _controller?.pause();
+      }
+    }
     setState(() {
       _isDragging = true;
       _dragPositionMs = val;
@@ -638,10 +647,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     setState(() {
       _isDragging = false;
     });
-    if (wasPlaying && kIsWeb) {
-      // Synchronously prime play state during user touch release to preserve mobile browser user activation
-      _webTracker?.play();
-    }
+    // Do not call _webTracker?.play() here before seeking; playback will resume cleanly
+    // in _handleSeek once the target position has been reached and data is ready
     await _handleSeek(val, playAfterSeek: wasPlaying);
   }
 
@@ -788,7 +795,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     });
 
     _seekSafetyTimer?.cancel();
-    _seekSafetyTimer = Timer(const Duration(seconds: 8), () {
+    _seekSafetyTimer = Timer(const Duration(seconds: 10), () {
       if (mounted && _activeSeekId == seekId) {
         setState(() {
           _isSeeking = false;
@@ -821,23 +828,19 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
               _controller!.value.duration > Duration.zero &&
               _position >= _controller!.value.duration;
           if (!isAtEnd) {
-            if (kIsWeb) {
+            if (kIsWeb && _webTracker != null) {
               _webTracker?.play();
-              if (MediaDurationFormatter.isValidDuration(_controller!.value.duration) &&
-                  _controller!.value.duration > Duration.zero &&
-                  _controller!.value.position < _controller!.value.duration) {
-                await _controller?.play();
-              }
             } else {
               await _controller?.play();
             }
           }
           if (mounted) setState(() => _isPlaying = !isAtEnd);
         } else {
-          if (kIsWeb) {
+          if (kIsWeb && _webTracker != null) {
             _webTracker?.pause();
+          } else {
+            await _controller?.pause();
           }
-          await _controller?.pause();
           if (mounted) {
             setState(() {
               _isPlaying = false;

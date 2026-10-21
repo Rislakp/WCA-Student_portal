@@ -690,5 +690,133 @@ void main() {
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(fakePlatform.isPlaying, isTrue);
     });
+
+    testWidgets('Seeking forward and backward in a 1h37m WebM video seeks accurately without freeze',
+        (WidgetTester tester) async {
+      // 1h 37m = 97 minutes = 5820 seconds
+      fakePlatform.simulatedDuration = const Duration(minutes: 97);
+      fakePlatform.isPlaying = true;
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://example.com/PHARMACY_PART_3.webm',
+              title: 'PHARMACY PART 3.webm',
+              initialDurationSeconds: 5820,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final sliderFinder = find.byType(Slider);
+      final sliderRect = tester.getRect(sliderFinder);
+
+      // 1. Seek to distant unbuffered section far ahead: 1 hour 15 minutes (4500s / 5820s = 77.3%)
+      await tester.tapAt(Offset(
+        sliderRect.left + sliderRect.width * (4500.0 / 5820.0),
+        sliderRect.center.dy,
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(fakePlatform.lastSeekTarget, isNotNull);
+      expect(fakePlatform.lastSeekTarget!.inSeconds, closeTo(4500, 100));
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(fakePlatform.isPlaying, isTrue);
+
+      // 2. Seek backward to an already-played section: 15 minutes (900s / 5820s = 15.46%)
+      await tester.tapAt(Offset(
+        sliderRect.left + sliderRect.width * (900.0 / 5820.0),
+        sliderRect.center.dy,
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(fakePlatform.lastSeekTarget!.inSeconds, closeTo(900, 100));
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(fakePlatform.isPlaying, isTrue);
+
+      // 3. Pause video and seek while paused
+      final playPauseFinder = find.byKey(const Key('video_player_play_pause_button'));
+      await tester.tap(playPauseFinder);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(fakePlatform.isPlaying, isFalse);
+
+      // Seek to 30 minutes (1800s / 5820s = 30.9%) while paused
+      await tester.tapAt(Offset(
+        sliderRect.left + sliderRect.width * (1800.0 / 5820.0),
+        sliderRect.center.dy,
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(fakePlatform.lastSeekTarget!.inSeconds, closeTo(1800, 100));
+      // Remains paused after seek
+      expect(fakePlatform.isPlaying, isFalse);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+
+      // 4. Resume playback after seeking
+      await tester.tap(playPauseFinder);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(fakePlatform.isPlaying, isTrue);
+    });
+
+    testWidgets('Scrubbing seekbar pauses playback during drag and resumes cleanly upon release',
+        (WidgetTester tester) async {
+      fakePlatform.simulatedDuration = const Duration(minutes: 60);
+      fakePlatform.isPlaying = true;
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://example.com/scrub_lecture.webm',
+              title: 'Scrub Test WebM',
+              initialDurationSeconds: 3600,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final sliderFinder = find.byType(Slider);
+      final sliderRect = tester.getRect(sliderFinder);
+
+      // Begin drag at 10 minutes (600s / 3600s)
+      final gesture = await tester.startGesture(Offset(
+        sliderRect.left + sliderRect.width * (600.0 / 3600.0),
+        sliderRect.center.dy,
+      ));
+      await tester.pump(const Duration(milliseconds: 50));
+
+      // Video should be paused during scrubbing to prevent decoding/network contention
+      expect(fakePlatform.isPlaying, isFalse);
+
+      // Drag to 40 minutes (2400s / 3600s)
+      await gesture.moveTo(Offset(
+        sliderRect.left + sliderRect.width * (2400.0 / 3600.0),
+        sliderRect.center.dy,
+      ));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(fakePlatform.isPlaying, isFalse);
+
+      // Release gesture
+      await gesture.up();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      // Playback automatically resumes after drag release at the new position
+      expect(fakePlatform.lastSeekTarget!.inSeconds, closeTo(2400, 40));
+      expect(fakePlatform.isPlaying, isTrue);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
   });
 }

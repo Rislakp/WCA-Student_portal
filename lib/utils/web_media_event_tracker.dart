@@ -934,10 +934,9 @@ class WebMediaEventTracker {
           }
           final rs = _getReadyState();
           final isSeeking = _isElementSeeking();
-          final cur = _getCurrentTimeSec();
-          // Frame is ready when the element is no longer seeking and readyState >= 2 (HAVE_CURRENT_DATA)
-          // or data is available for playback or position has reached target
-          if (!isSeeking && (rs >= 2 || isDataAvailableForPlayback() || (cur - targetSec).abs() < 1.0)) {
+          // Frame is ready when the element is no longer seeking and
+          // either readyState >= 2 (HAVE_CURRENT_DATA) or data is available for playback
+          if (!isSeeking && (rs >= 2 || isDataAvailableForPlayback())) {
             finish(true);
           }
         }
@@ -961,9 +960,9 @@ class WebMediaEventTracker {
           checkFrameReady();
         });
 
-        // Safe timeout: allow up to 8s for distant HTTP Range clusters (e.g., 36:33, 47:07).
+        // Safe timeout: allow up to 10s for distant HTTP Range clusters in long WebM files (e.g. 1h37m PHARMACY PART 3.webm).
         // If timeout expires, complete gracefully without aborting the network connection.
-        safetyTimer = Timer(const Duration(seconds: 5), () {
+        safetyTimer = Timer(const Duration(seconds: 10), () {
           if (!completer.isCompleted) {
             finish(true);
           }
@@ -971,7 +970,7 @@ class WebMediaEventTracker {
       }
 
       final success = await completer.future.timeout(
-        const Duration(seconds: 4),
+        const Duration(seconds: 10),
         onTimeout: () => true,
       );
 
@@ -982,6 +981,7 @@ class WebMediaEventTracker {
     } finally {
       if (seekGen == _activeSeekGeneration) {
         _isSeekingInProgress = false;
+        _lastAdvancingTimestamp = DateTime.now();
         onSeekStateChanged?.call(false);
         onBufferingChanged?.call(false);
         _emitPosition();
