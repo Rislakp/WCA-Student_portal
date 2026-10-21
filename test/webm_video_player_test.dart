@@ -253,6 +253,17 @@ void main() {
       tracker.dispose();
     });
 
+    test('clampToSeekable permits seeking to 36:33 (2193 seconds) even when total duration is not yet discovered', () {
+      final tracker = WebMediaEventTracker(
+        videoUrl: 'https://example.com/unindexed_lecture.webm',
+      );
+      // Duration not yet known
+      final seekTargetSec = 36 * 60 + 33.0; // 2193.0 seconds
+      expect(tracker.clampToSeekable(seekTargetSec), 2193.0);
+
+      tracker.dispose();
+    });
+
     test('isDataAvailableForPlayback and getBufferedRangesSec return safe defaults when unattached', () {
       final tracker = WebMediaEventTracker(
         videoUrl: 'https://example.com/test_stall.webm',
@@ -424,6 +435,43 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
 
       expect(fakePlatform.lastSeekTarget, Duration.zero);
+    });
+
+    testWidgets('Seeking WebM video to 36:33 (2193s) registers target and clears loading spinner',
+        (WidgetTester tester) async {
+      // 45 minute video (2700 seconds)
+      fakePlatform.simulatedDuration = const Duration(minutes: 45);
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://example.com/long_lecture.webm',
+              title: 'Materia Medica 45min WebM',
+              initialDurationSeconds: 2700,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Slider at 36:33 (2193s / 2700s = 81.22%)
+      final sliderFinder = find.byType(Slider);
+      final sliderRect = tester.getRect(sliderFinder);
+      final targetFraction = 2193.0 / 2700.0;
+      await tester.tapAt(Offset(
+        sliderRect.left + sliderRect.width * targetFraction,
+        sliderRect.center.dy,
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(fakePlatform.lastSeekTarget, isNotNull);
+      expect(fakePlatform.lastSeekTarget!.inSeconds, closeTo(2193, 40));
+
+      // After seek finishes, buffering spinner is not stuck
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byType(CircularProgressIndicator), findsNothing);
     });
   });
 }

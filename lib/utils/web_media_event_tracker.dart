@@ -325,6 +325,9 @@ class WebMediaEventTracker {
     _subscriptions.add(el.onSeeked.listen((_) {
       if (!_isDisposed) {
         onSeekStateChanged?.call(false);
+        if (_getReadyState() >= 2 || isDataAvailableForPlayback()) {
+          onBufferingChanged?.call(false);
+        }
         _handleDurationChanged();
       }
     }));
@@ -385,6 +388,9 @@ class WebMediaEventTracker {
             break;
           case 'seeked':
             onSeekStateChanged?.call(false);
+            if (_getReadyState() >= 2 || isDataAvailableForPlayback()) {
+              onBufferingChanged?.call(false);
+            }
             _handleDurationChanged();
             break;
           case 'waiting':
@@ -733,30 +739,34 @@ class WebMediaEventTracker {
       return;
     }
 
+    final netState = _getNetworkState();
+    // If the browser is actively downloading data over the network (netState == 2: NETWORK_LOADING),
+    // it is buffering normally — reset stall timestamp and do not trigger destructive aborts
+    if (netState == 2 && !dataAvailable) {
+      _lastAdvancingTimestamp = now;
+      return;
+    }
+
     // 3. Playback stall detection:
-    // Video is supposed to be playing (!paused && !ended), but currentTime hasn't moved for >= 3.0s
+    // Video is supposed to be playing (!paused && !ended), but currentTime hasn't moved for >= 6.0s
     final stallMs = now.difference(_lastAdvancingTimestamp).inMilliseconds;
-    if (stallMs >= 3000 && (!dataAvailable || readyState < 3)) {
+    if (stallMs >= 6000 && (!dataAvailable || readyState < 3)) {
       onBufferingChanged?.call(true);
 
       if (_lastStallRecoveryAttempt == null ||
-          now.difference(_lastStallRecoveryAttempt!).inMilliseconds >= 3500) {
+          now.difference(_lastStallRecoveryAttempt!).inMilliseconds >= 5000) {
         _lastStallRecoveryAttempt = now;
         _stallRecoveryAttempts++;
 
         debugPrint('[WebMediaEventTracker] Playback stall detected at ${curSec.toStringAsFixed(2)}s '
-            '(stallMs: $stallMs, readyState: $readyState, netState: ${_getNetworkState()}, attempt: $_stallRecoveryAttempts)');
+            '(stallMs: $stallMs, readyState: $readyState, netState: $netState, attempt: $_stallRecoveryAttempts)');
 
         if (_stallRecoveryAttempts <= 2) {
-          // Attempt 1-2: decoder & Range socket nudge crossing frame boundary
-          _recoverStalledDecoder();
           play();
         } else if (_stallRecoveryAttempts == 3) {
-          // Attempt 3: Keyframe seek to reset pipeline
-          seekTo(curSec * 1000.0);
+          _recoverStalledDecoder();
           play();
-        } else if (_stallRecoveryAttempts == 4) {
-          // Attempt 4 (~14s of continuous stall): trigger external recovery once
+        } else if (_stallRecoveryAttempts >= 4) {
           onStallTimeout?.call();
         }
       }
@@ -802,37 +812,38 @@ class WebMediaEventTracker {
       return targetSec.clamp(0.0, durSec);
     }
 
-    final ranges = getSeekableRangesSec();
-    if (ranges.isNotEmpty) {
-      final lastEnd = ranges.last[1];
-      if (lastEnd.isFinite && lastEnd > 60.0) {
-        if (targetSec > lastEnd) {
-          return (lastEnd - 0.1).clamp(0.0, double.infinity);
-        }
-      }
-    }
-
+    // Do NOT restrict seeking to currently downloaded ranges;
+    // servers supporting HTTP Range requests allow seeking anywhere in the file.
     return targetSec;
   }
 
   int _activeSeekGeneration = 0;
+  Completer<bool>? _pendingSeekCompleter;
 
   /// Seeks the active video element to the specified position in milliseconds asynchronously.
-  /// Handles unbuffered target ranges, serializes concurrent seeks, monitors readyState,
+  /// Handles unbuffered target ranges, supersedes stale pending requests, monitors readyState,
   /// and maintains genuine buffering state until the target frame is rendered.
   Future<bool> seekTo(double targetMs) async {
     if (_isDisposed) return false;
+
+    // Newer seek requests supersede any stale pending requests
+    if (_pendingSeekCompleter != null && !_pendingSeekCompleter!.isCompleted) {
+      _pendingSeekCompleter!.complete(false);
+    }
 
     final seekGen = ++_activeSeekGeneration;
     _isSeekingInProgress = true;
     onSeekStateChanged?.call(true);
     onBufferingChanged?.call(true);
 
+    final completer = Completer<bool>();
+    _pendingSeekCompleter = completer;
+
     try {
       final targetSec = clampToSeekable(targetMs / 1000.0);
-      final completer = Completer<bool>();
       StreamSubscription? seekSub;
       StreamSubscription? canPlaySub;
+      StreamSubscription? playingSub;
       Timer? pollTimer;
       Timer? safetyTimer;
 
@@ -840,6 +851,7 @@ class WebMediaEventTracker {
         if (!completer.isCompleted) {
           seekSub?.cancel();
           canPlaySub?.cancel();
+          playingSub?.cancel();
           pollTimer?.cancel();
           safetyTimer?.cancel();
           completer.complete(success);
@@ -855,7 +867,10 @@ class WebMediaEventTracker {
             finish(false);
             return;
           }
-          if (_getReadyState() >= 2) {
+          final rs = _getReadyState();
+          final cur = _getCurrentTimeSec();
+          // Frame ready if readyState is at least HAVE_CURRENT_DATA (2) or near target
+          if (rs >= 2 || isDataAvailableForPlayback() || (cur - targetSec).abs() < 0.8) {
             finish(true);
           }
         }
@@ -863,6 +878,7 @@ class WebMediaEventTracker {
         if (_attachedElement != null) {
           seekSub = _attachedElement!.onSeeked.listen((_) => checkFrameReady());
           canPlaySub = _attachedElement!.onCanPlay.listen((_) => checkFrameReady());
+          playingSub = _attachedElement!.onPlaying.listen((_) => checkFrameReady());
         }
 
         // Apply currentTime to active element
@@ -881,22 +897,18 @@ class WebMediaEventTracker {
           checkFrameReady();
         });
 
-        // Safety timeout to avoid hang if browser never fires seeked
-        safetyTimer = Timer(const Duration(milliseconds: 4000), () {
+        // Safe timeout: allow up to 12s for distant HTTP Range clusters (e.g., 36:33).
+        // Do NOT destructively abort by nudging currentTime during network loading.
+        safetyTimer = Timer(const Duration(seconds: 12), () {
           if (!completer.isCompleted) {
-            if (seekGen == _activeSeekGeneration) {
-              if (_getReadyState() < 2) {
-                _recoverStalledDecoder();
-              }
-            }
-            finish(_getReadyState() >= 2);
+            finish(_getReadyState() >= 2 || isDataAvailableForPlayback());
           }
         });
       }
 
       final success = await completer.future.timeout(
-        const Duration(seconds: 5),
-        onTimeout: () => false,
+        const Duration(seconds: 13),
+        onTimeout: () => _getReadyState() >= 2 || isDataAvailableForPlayback(),
       );
 
       return success;
@@ -915,14 +927,14 @@ class WebMediaEventTracker {
     }
   }
 
-  /// Recovers a stalled decoder after seeking by nudging currentTime or re-triggering compositor render.
-  /// Recovers a stalled decoder by nudging currentTime past the active frame boundary
-  /// to abort hung HTTP Range sockets in Chromium's demuxer and re-issue a fresh stream request.
+  /// Recovers a stalled decoder by nudging currentTime past the active frame boundary.
+  /// Guarded to never abort active seeks or in-flight HTTP Range downloads.
   void _recoverStalledDecoder() {
+    if (_isSeekingInProgress || _getNetworkState() == 2) {
+      return;
+    }
     try {
       final cur = _getCurrentTimeSec();
-      // Nudge by 50ms (~1.5 video frames at 30fps) to ensure presentation timestamp moves
-      // past the current sample, forcing Chromium's WebMediaPlayerImpl to issue a demuxer seek.
       final nudge = cur + 0.05;
       if (_attachedElement != null) {
         _attachedElement!.currentTime = nudge;
