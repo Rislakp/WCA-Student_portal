@@ -189,6 +189,13 @@ class FileDownloadHelper {
       context,
       pdfUrl: resolvedUrl,
       title: title ?? 'Document',
+      refreshPdfUrl: () => MediaAccessService().resolveMediaUrl(
+        rawUrl,
+        s3Key: s3Key,
+        storageProvider: storageProvider,
+        courseId: courseId,
+        forceRefresh: true,
+      ),
     );
   }
 }

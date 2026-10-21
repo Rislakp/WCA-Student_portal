@@ -149,6 +149,29 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     );
   }
 
+  bool _isMobileEnv() {
+    if (mounted) {
+      try {
+        if (MediaQuery.of(context).size.width < 768) return true;
+      } catch (_) {}
+    }
+    if (kIsWeb) {
+      try {
+        final ua = html.window.navigator.userAgent.toLowerCase();
+        if (ua.contains('mobile') ||
+            ua.contains('android') ||
+            ua.contains('iphone') ||
+            ua.contains('ipad')) {
+          return true;
+        }
+        final w = html.window.innerWidth;
+        if (w != null && w < 768) return true;
+      } catch (_) {}
+    }
+    return defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS;
+  }
+
   Future<void> _initPlayer({bool refresh = false}) async {
     try {
       if (refresh) {
@@ -180,22 +203,28 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         _duration = Duration(milliseconds: (cachedSec * 1000).round());
       }
 
+      final isMobile = _isMobileEnv();
+      final initTimeoutDuration =
+          isMobile ? const Duration(seconds: 25) : const Duration(seconds: 12);
+      final safetyTimeoutDuration =
+          isMobile ? const Duration(seconds: 30) : const Duration(seconds: 15);
+
       // Start safety timeout to prevent infinite loading spinner
       _initTimeoutTimer?.cancel();
-      _initTimeoutTimer = Timer(const Duration(seconds: 15), () {
+      _initTimeoutTimer = Timer(safetyTimeoutDuration, () {
         if (mounted && !_isInitialized && !_hasError) {
           setState(() {
             _hasError = true;
             _isRetrying = false;
             _errorMessage =
-                'Video loading timed out. The server may be slow or the format may not be supported.';
+                'Video loading timed out. The server or network may be slow. Tap Retry to reconnect.';
           });
         }
       });
 
       final uri = Uri.parse(resolved);
       _controller = VideoPlayerController.networkUrl(uri);
-      await _controller!.initialize().timeout(const Duration(seconds: 12));
+      await _controller!.initialize().timeout(initTimeoutDuration);
 
       if (mounted) {
         _initTimeoutTimer?.cancel();
@@ -394,10 +423,15 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         return;
       }
       if (mounted) {
+        String msg = e.toString().replaceAll('Exception: ', '').trim();
+        if (e is TimeoutException || msg.contains('TimeoutException')) {
+          msg =
+              'Video initialization timed out. The network connection may be slow. Tap Retry to reconnect.';
+        }
         setState(() {
           _hasError = true;
           _isRetrying = false;
-          _errorMessage = e.toString().replaceAll('Exception: ', '').trim();
+          _errorMessage = msg;
         });
       }
     }

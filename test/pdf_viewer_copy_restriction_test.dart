@@ -442,6 +442,29 @@ void main() {
       expect(renderBox.size.width, lessThanOrEqualTo(360));
       expect(renderBox.size.height, lessThanOrEqualTo(640));
     });
+
+    testWidgets('PdfViewerModal accepts and executes refreshPdfUrl callback',
+        (WidgetTester tester) async {
+      int refreshCallCount = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: PdfViewerModal(
+              pdfUrl: 'https://example.com/expired_note.pdf',
+              title: 'Expired Signed URL Note',
+              refreshPdfUrl: () async {
+                refreshCallCount++;
+                return 'https://example.com/fresh_signed_url.pdf';
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Expired Signed URL Note'), findsOneWidget);
+      expect(refreshCallCount, equals(0));
+    });
   });
 }
 

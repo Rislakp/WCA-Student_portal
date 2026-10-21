@@ -15,11 +15,13 @@ import 'pdf_view_factory_stub.dart'
 class PdfViewerModal extends StatefulWidget {
   final String pdfUrl;
   final String title;
+  final Future<String> Function()? refreshPdfUrl;
 
   const PdfViewerModal({
     super.key,
     required this.pdfUrl,
     required this.title,
+    this.refreshPdfUrl,
   });
 
   /// Convenience helper - shows the modal as a full-screen-ish Dialog.
@@ -27,11 +29,16 @@ class PdfViewerModal extends StatefulWidget {
     BuildContext context, {
     required String pdfUrl,
     required String title,
+    Future<String> Function()? refreshPdfUrl,
   }) {
     return showDialog(
       context: context,
       barrierDismissible: true,
-      builder: (_) => PdfViewerModal(pdfUrl: pdfUrl, title: title),
+      builder: (_) => PdfViewerModal(
+        pdfUrl: pdfUrl,
+        title: title,
+        refreshPdfUrl: refreshPdfUrl,
+      ),
     );
   }
 
@@ -40,9 +47,11 @@ class PdfViewerModal extends StatefulWidget {
 }
 
 class _PdfViewerModalState extends State<PdfViewerModal> {
+  late String _currentPdfUrl;
   late String _viewerUrl;
   late String _iframeId;
   bool _useGoogleDocs = false;
+  bool _isRefreshingUrl = false;
   bool _frameRegistered = false;
   bool _isFullScreen = false;
   bool _isViewerReady = false;
@@ -95,6 +104,8 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
                 _viewerError = null;
               });
             }
+          } else if (type == 'WCA_VIEWER_RETRY') {
+            _retryLoading();
           } else if (type == 'WCA_VIEWER_ERROR') {
             _loadTimeoutTimer?.cancel();
             final errorMsg =
@@ -103,7 +114,7 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
               _viewerError = errorMsg;
             });
             debugPrint(
-                '[PdfViewerModal] Protected viewer error: $errorMsg for ${_sanitizeUrlForLog(widget.pdfUrl)}');
+                '[PdfViewerModal] Protected viewer error: $errorMsg for ${_sanitizeUrlForLog(_currentPdfUrl)}');
           }
         }
       } catch (_) {}
@@ -113,8 +124,32 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
   @override
   void initState() {
     super.initState();
+    _currentPdfUrl = widget.pdfUrl;
     _registerCurrentViewer();
     _setupWebListeners();
+  }
+
+  bool _isMobileEnv() {
+    if (mounted) {
+      try {
+        if (MediaQuery.of(context).size.width < 768) return true;
+      } catch (_) {}
+    }
+    if (kIsWeb) {
+      try {
+        final ua = html.window.navigator.userAgent.toLowerCase();
+        if (ua.contains('mobile') ||
+            ua.contains('android') ||
+            ua.contains('iphone') ||
+            ua.contains('ipad')) {
+          return true;
+        }
+        final w = html.window.innerWidth;
+        if (w != null && w < 768) return true;
+      } catch (_) {}
+    }
+    return defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS;
   }
 
   String _sanitizeUrlForLog(String url) {
@@ -159,15 +194,15 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
     _viewerError = null;
 
     if (_useGoogleDocs) {
-      final encoded = Uri.encodeComponent(widget.pdfUrl);
+      final encoded = Uri.encodeComponent(_currentPdfUrl);
       _viewerUrl = 'https://docs.google.com/viewer?url=$encoded&embedded=true';
     } else {
-      final raw = widget.pdfUrl;
+      final raw = _currentPdfUrl;
       _viewerUrl = raw.contains('#') ? raw : '$raw#toolbar=0&navpanes=0&view=FitH';
     }
 
     _iframeId =
-        'pdf-viewer-${widget.pdfUrl.hashCode}-${_useGoogleDocs ? "gdocs" : "direct"}-${DateTime.now().microsecondsSinceEpoch}';
+        'pdf-viewer-${_currentPdfUrl.hashCode}-${_useGoogleDocs ? "gdocs" : "direct"}-${DateTime.now().microsecondsSinceEpoch}';
 
     registerPdfIframe(
       iframeId: _iframeId,
@@ -177,14 +212,17 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
     _frameRegistered = true;
 
     if (kIsWeb) {
-      _loadTimeoutTimer = Timer(const Duration(seconds: 15), () {
+      final isMobile = _isMobileEnv();
+      final timeoutDuration =
+          isMobile ? const Duration(seconds: 30) : const Duration(seconds: 15);
+      _loadTimeoutTimer = Timer(timeoutDuration, () {
         if (!mounted || _isViewerReady) return;
         setState(() {
           _viewerError =
               'The document took too long to load. You can retry or switch to the Alternate Viewer.';
         });
         debugPrint(
-            '[PdfViewerModal] Document load timed out for: ${_sanitizeUrlForLog(widget.pdfUrl)}');
+            '[PdfViewerModal] Document load timed out for: ${_sanitizeUrlForLog(_currentPdfUrl)}');
       });
     }
   }
@@ -196,10 +234,33 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
     });
   }
 
-  void _retryLoading() {
-    setState(() {
-      _registerCurrentViewer();
-    });
+  Future<void> _retryLoading() async {
+    if (_isRefreshingUrl) return;
+    if (widget.refreshPdfUrl != null) {
+      setState(() {
+        _isRefreshingUrl = true;
+        _viewerError = null;
+      });
+      try {
+        final freshUrl = await widget.refreshPdfUrl!();
+        if (freshUrl.isNotEmpty) {
+          _currentPdfUrl = freshUrl;
+        }
+      } catch (e) {
+        debugPrint('[PdfViewerModal] Error refreshing PDF URL on retry: $e');
+      } finally {
+        if (mounted) {
+          setState(() {
+            _isRefreshingUrl = false;
+          });
+        }
+      }
+    }
+    if (mounted) {
+      setState(() {
+        _registerCurrentViewer();
+      });
+    }
   }
 
   @override
@@ -418,8 +479,40 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
                                       ),
                                     ),
                                   ),
+                                // Refreshing signed URL overlay
+                                if (_isRefreshingUrl)
+                                  Positioned.fill(
+                                    child: Container(
+                                      color: const Color(0xFF0F172A),
+                                      padding: const EdgeInsets.all(24),
+                                      child: Center(
+                                        child: Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const SizedBox(
+                                              width: 44,
+                                              height: 44,
+                                              child: CircularProgressIndicator(
+                                                color: AppColors.primary,
+                                                strokeWidth: 3.5,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 16),
+                                            Text(
+                                              'Refreshing document access...',
+                                              style: GoogleFonts.inter(
+                                                color: Colors.white70,
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
                                 // Error state overlay with clear message and Retry/Switch options
-                                if (_viewerError != null)
+                                if (!_isRefreshingUrl && _viewerError != null)
                                   Positioned.fill(
                                     child: Container(
                                       color: const Color(0xFF0F172A),

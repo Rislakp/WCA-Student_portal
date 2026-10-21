@@ -433,6 +433,12 @@
   });
 
   retryBtn.addEventListener('click', () => {
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'WCA_VIEWER_RETRY' }, '*');
+        return;
+      }
+    } catch (_) {}
     loadDocument(getPdfUrl());
   });
 
@@ -607,15 +613,22 @@
     }, 100);
   });
 
-  // Window resize handler
+  // Window resize and mobile orientation change handler
   let resizeThrottle = null;
-  window.addEventListener('resize', () => {
-    if (resizeThrottle) return;
+  function handleLayoutResize() {
+    if (resizeThrottle) clearTimeout(resizeThrottle);
     resizeThrottle = setTimeout(() => {
       resizeThrottle = null;
-      // Maintain scale on resize
-    }, 200);
-  });
+      if (pdfDoc && naturalPageWidth && !isPinching) {
+        calculateFitWidthScale();
+        zoomLevelText.textContent = Math.round(currentScale * 100) + '%';
+        reRenderAllPages(false);
+      }
+    }, 150);
+  }
+
+  window.addEventListener('resize', handleLayoutResize);
+  window.addEventListener('orientationchange', handleLayoutResize);
 
   // 7. Initial load
   const documentUrl = getPdfUrl();
