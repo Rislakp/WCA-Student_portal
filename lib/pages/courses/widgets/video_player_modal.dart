@@ -88,6 +88,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   bool _downloadRestrictionsApplied = false;
   DateTime? _lastProgressSent;
   int _activeSeekId = 0;
+  double? _discoveredAspectRatio;
 
   // Skip feedback overlay animation
   _SkipFeedback _skipFeedback = _SkipFeedback.none;
@@ -124,6 +125,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           setState(() {
             _isFullScreen = isBrowserFullscreen;
           });
+          _applyFullScreenState(isBrowserFullscreen);
         }
       });
     }
@@ -217,6 +219,17 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
             // ignore: invalid_use_of_visible_for_testing_member
             playerId: _controller?.playerId,
             knownDuration: _duration,
+            onDimensionsDiscovered: (w, h) {
+              if (!mounted) return;
+              if (w > 0 && h > 0) {
+                final ratio = w / h;
+                if (_discoveredAspectRatio != ratio) {
+                  setState(() {
+                    _discoveredAspectRatio = ratio;
+                  });
+                }
+              }
+            },
             onDurationDiscovered: (discovered) {
               if (!mounted) return;
               if (MediaDurationFormatter.isValidDuration(discovered)) {
@@ -697,6 +710,31 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     return Duration.zero;
   }
 
+  double _getVideoAspectRatio() {
+    if (_controller != null) {
+      final size = _controller!.value.size;
+      if (size.width > 0 && size.height > 0) {
+        return size.width / size.height;
+      }
+    }
+    if (_discoveredAspectRatio != null && _discoveredAspectRatio! > 0) {
+      return _discoveredAspectRatio!;
+    }
+    if (kIsWeb && _webTracker != null) {
+      final intrinsic = _webTracker!.getIntrinsicAspectRatio();
+      if (intrinsic != null && intrinsic > 0) {
+        return intrinsic;
+      }
+    }
+    if (_controller != null) {
+      final ar = _controller!.value.aspectRatio;
+      if (ar > 0 && ar != 1.0 && ar.isFinite) {
+        return ar;
+      }
+    }
+    return 16.0 / 9.0;
+  }
+
   void _triggerCenterControls() {
     _centerControlsInactivityTimer?.cancel();
     if (!_showCenterControls) {
@@ -866,11 +904,16 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     _skipFadeController.dispose();
     _fullscreenSubscription?.cancel();
     _webTracker?.dispose();
+    try {
+      SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    } catch (_) {}
     if (kIsWeb && _isFullScreen) {
       try {
         if (html.document.fullscreenElement != null) {
           html.document.exitFullscreen();
         }
+        html.window.screen?.orientation?.unlock();
       } catch (_) {}
     }
     final effectiveDur = _duration ?? _controller?.value.duration ?? Duration.zero;
@@ -887,19 +930,45 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   }
 
   void _toggleFullScreen() {
+    final targetFullScreen = !_isFullScreen;
     setState(() {
-      _isFullScreen = !_isFullScreen;
+      _isFullScreen = targetFullScreen;
     });
+    _triggerCenterControls();
+    _applyFullScreenState(targetFullScreen);
+  }
+
+  void _applyFullScreenState(bool isFull) {
+    try {
+      if (isFull) {
+        SystemChrome.setPreferredOrientations([
+          DeviceOrientation.landscapeLeft,
+          DeviceOrientation.landscapeRight,
+          DeviceOrientation.portraitUp,
+        ]);
+        SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      } else {
+        SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+        SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      }
+    } catch (_) {}
+
     try {
       if (kIsWeb) {
-        if (_isFullScreen) {
+        if (isFull) {
           if (html.document.fullscreenElement == null) {
             html.document.documentElement?.requestFullscreen();
           }
+          try {
+            html.window.screen?.orientation?.lock('landscape').catchError((_) {});
+          } catch (_) {}
         } else {
           if (html.document.fullscreenElement != null) {
             html.document.exitFullscreen();
           }
+          try {
+            html.window.screen?.orientation?.unlock();
+          } catch (_) {}
         }
       }
     } catch (_) {}
@@ -914,6 +983,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           if (node is html.Element) {
             node.setAttribute('controlsList', 'nodownload');
             node.setAttribute('disablePictureInPicture', 'true');
+            node.style.objectFit = 'contain';
             if (node.getAttribute('data-context-blocked') != 'true') {
               node.setAttribute('data-context-blocked', 'true');
               node.onContextMenu.listen((e) => e.preventDefault());
@@ -936,114 +1006,218 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       insetPadding: _isFullScreen
           ? EdgeInsets.zero
           : const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      child: Focus(
-        autofocus: true,
-        onKeyEvent: (node, event) {
-          if (event is KeyDownEvent) {
-            if (event.logicalKey == LogicalKeyboardKey.space ||
-                event.logicalKey == LogicalKeyboardKey.keyK) {
-              _togglePlayPause();
-              return KeyEventResult.handled;
-            } else if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-              _seekForward10();
-              return KeyEventResult.handled;
-            } else if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-              _seekBackward10();
-              return KeyEventResult.handled;
-            } else if (event.logicalKey == LogicalKeyboardKey.keyM) {
-              if (_controller != null) {
-                setState(() {
-                  _controller!.setVolume(_controller!.value.volume > 0 ? 0.0 : 1.0);
-                });
-              }
-              return KeyEventResult.handled;
-            }
+      child: PopScope(
+        canPop: !_isFullScreen,
+        onPopInvokedWithResult: (didPop, result) {
+          if (didPop) return;
+          if (_isFullScreen) {
+            _toggleFullScreen();
           }
-          return KeyEventResult.ignored;
         },
-        child: ConstrainedBox(
-          constraints: _isFullScreen
-              ? const BoxConstraints(
-                  maxWidth: double.infinity,
-                  maxHeight: double.infinity,
-                )
-              : const BoxConstraints(maxWidth: 880, maxHeight: 620),
-          child: SizedBox(
-            width: _isFullScreen ? MediaQuery.of(context).size.width : null,
-            height: _isFullScreen ? MediaQuery.of(context).size.height : null,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // Top Bar
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-                  decoration: const BoxDecoration(
-                    color: Color(0xFF1E293B),
-                    border: Border(bottom: BorderSide(color: Color(0xFF334155))),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.play_circle_fill_rounded,
-                        color: AppColors.primary,
-                        size: 22,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          widget.title,
-                          style: GoogleFonts.inter(
-                            color: Colors.white,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      IconButton(
-                        icon: Icon(
-                          _isFullScreen
-                              ? Icons.fullscreen_exit_rounded
-                              : Icons.fullscreen_rounded,
-                          color: Colors.white70,
-                          size: 22,
-                        ),
-                        tooltip:
-                            _isFullScreen ? 'Exit Full Screen' : 'Full Screen',
-                        onPressed: _toggleFullScreen,
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.close_rounded,
-                            color: Colors.white70, size: 22),
-                        tooltip: 'Close',
-                        onPressed: () => Navigator.pop(context),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // Video Player Body
-                Expanded(
-                  child: Container(
-                    color: Colors.black,
-                    child: Center(
-                      child: _hasError
-                          ? _buildErrorView()
-                          : !_isInitialized || _controller == null
-                              ? _buildLoadingView()
-                              : _buildVideoSurface(),
-                    ),
-                  ),
-                ),
-
-                // Controls Bar (if initialized)
-                if (_isInitialized && _controller != null) _buildControlsBar(),
-              ],
+        child: Focus(
+          autofocus: true,
+          onKeyEvent: (node, event) {
+            if (event is KeyDownEvent) {
+              if (event.logicalKey == LogicalKeyboardKey.space ||
+                  event.logicalKey == LogicalKeyboardKey.keyK) {
+                _togglePlayPause();
+                return KeyEventResult.handled;
+              } else if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
+                _seekForward10();
+                return KeyEventResult.handled;
+              } else if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
+                _seekBackward10();
+                return KeyEventResult.handled;
+              } else if (event.logicalKey == LogicalKeyboardKey.keyM) {
+                if (_controller != null) {
+                  setState(() {
+                    _controller!.setVolume(_controller!.value.volume > 0 ? 0.0 : 1.0);
+                  });
+                }
+                return KeyEventResult.handled;
+              }
+            }
+            return KeyEventResult.ignored;
+          },
+          child: ConstrainedBox(
+            constraints: _isFullScreen
+                ? const BoxConstraints(
+                    maxWidth: double.infinity,
+                    maxHeight: double.infinity,
+                  )
+                : const BoxConstraints(maxWidth: 880, maxHeight: 620),
+            child: SizedBox(
+              width: _isFullScreen ? MediaQuery.of(context).size.width : null,
+              height: _isFullScreen ? MediaQuery.of(context).size.height : null,
+              child: _isFullScreen
+                  ? _buildFullScreenLayout()
+                  : _buildWindowedLayout(),
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildTopBar({bool isOverlay = false}) {
+    return Container(
+      padding: EdgeInsets.only(
+        left: 18,
+        right: 18,
+        top: isOverlay ? (MediaQuery.of(context).padding.top + 8) : 14,
+        bottom: 14,
+      ),
+      decoration: BoxDecoration(
+        color: isOverlay ? null : const Color(0xFF1E293B),
+        gradient: isOverlay
+            ? LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.black.withValues(alpha: 0.85),
+                  Colors.transparent,
+                ],
+              )
+            : null,
+        border: isOverlay
+            ? null
+            : const Border(bottom: BorderSide(color: Color(0xFF334155))),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.play_circle_fill_rounded,
+            color: AppColors.primary,
+            size: 22,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              widget.title,
+              style: GoogleFonts.inter(
+                color: Colors.white,
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          IconButton(
+            icon: Icon(
+              _isFullScreen
+                  ? Icons.fullscreen_exit_rounded
+                  : Icons.fullscreen_rounded,
+              color: Colors.white70,
+              size: 22,
+            ),
+            tooltip: _isFullScreen ? 'Exit Full Screen' : 'Full Screen',
+            onPressed: _toggleFullScreen,
+          ),
+          IconButton(
+            icon: const Icon(Icons.close_rounded,
+                color: Colors.white70, size: 22),
+            tooltip: 'Close',
+            onPressed: () => Navigator.pop(context),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFullScreenLayout() {
+    final hasError = _hasError;
+    final isInit = _isInitialized && _controller != null;
+
+    return Container(
+      color: Colors.black,
+      width: double.infinity,
+      height: double.infinity,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Background tap surface to reveal controls when clicking outside video in pillarbox/letterbox areas
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _triggerCenterControls,
+            child: const SizedBox.expand(),
+          ),
+
+          // Edge-to-edge video layer, fitted via aspect ratio without layout squashing
+          Center(
+            child: hasError
+                ? _buildErrorView()
+                : !isInit
+                    ? _buildLoadingView()
+                    : _buildVideoSurface(),
+          ),
+
+          // Floating Top Bar Overlay
+          _buildControlsOverlay(
+            isTop: true,
+            child: _buildTopBar(isOverlay: true),
+          ),
+
+          // Floating Bottom Controls Bar Overlay
+          if (isInit)
+            _buildControlsOverlay(
+              isTop: false,
+              child: _buildControlsBar(isOverlay: true),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWindowedLayout() {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildTopBar(isOverlay: false),
+        Expanded(
+          child: Container(
+            color: Colors.black,
+            child: Center(
+              child: _hasError
+                  ? _buildErrorView()
+                  : !_isInitialized || _controller == null
+                      ? _buildLoadingView()
+                      : _buildVideoSurface(),
+            ),
+          ),
+        ),
+        if (_isInitialized && _controller != null)
+          _buildControlsBar(isOverlay: false),
+      ],
+    );
+  }
+
+  Widget _buildControlsOverlay({required Widget child, required bool isTop}) {
+    return Positioned(
+      top: isTop ? 0 : null,
+      bottom: isTop ? null : 0,
+      left: 0,
+      right: 0,
+      child: AnimatedBuilder(
+        animation: _centerControlsFadeAnimation,
+        builder: (context, _) {
+          final bool shouldShow = _showCenterControls ||
+              _centerControlsFadeAnimation.value > 0.0 ||
+              _isDragging;
+          final double opacity =
+              _isDragging ? 1.0 : _centerControlsFadeAnimation.value;
+          if (!shouldShow && opacity == 0.0) {
+            return const SizedBox.shrink();
+          }
+          return IgnorePointer(
+            ignoring: !shouldShow,
+            child: Opacity(
+              opacity: opacity.clamp(0.0, 1.0),
+              child: child,
+            ),
+          );
+        },
       ),
     );
   }
@@ -1244,9 +1418,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           alignment: Alignment.center,
           children: [
             AspectRatio(
-              aspectRatio: controller.value.aspectRatio > 0
-                  ? controller.value.aspectRatio
-                  : 16 / 9,
+              aspectRatio: _getVideoAspectRatio(),
               child: VideoPlayer(controller),
             ),
             // Buffering spinner: shown when genuinely buffering and not ended
@@ -1308,7 +1480,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     );
   }
 
-  Widget _buildControlsBar() {
+  Widget _buildControlsBar({bool isOverlay = false}) {
     final controller = _controller!;
     final effectiveDur = _duration ?? controller.value.duration;
     final hasValidDur = MediaDurationFormatter.isValidDuration(effectiveDur);
@@ -1333,10 +1505,27 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     final currentlyPlaying = _isPlaying || controller.value.isPlaying;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: const BoxDecoration(
-        color: Color(0xFF1E293B),
-        border: Border(top: BorderSide(color: Color(0xFF334155))),
+      padding: EdgeInsets.only(
+        left: 16,
+        right: 16,
+        top: 10,
+        bottom: isOverlay ? (MediaQuery.of(context).padding.bottom + 10) : 10,
+      ),
+      decoration: BoxDecoration(
+        color: isOverlay ? null : const Color(0xFF1E293B),
+        gradient: isOverlay
+            ? LinearGradient(
+                begin: Alignment.bottomCenter,
+                end: Alignment.topCenter,
+                colors: [
+                  Colors.black.withValues(alpha: 0.85),
+                  Colors.transparent,
+                ],
+              )
+            : null,
+        border: isOverlay
+            ? null
+            : const Border(top: BorderSide(color: Color(0xFF334155))),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,

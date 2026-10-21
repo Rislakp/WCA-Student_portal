@@ -17,6 +17,7 @@ class FakeVideoPlayerPlatformWebm extends VideoPlayerPlatform {
   Duration currentPosition = Duration.zero;
   Duration? lastSeekTarget;
   Duration simulatedDuration = const Duration(seconds: 120);
+  Size simulatedSize = const Size(1920, 1080);
   int seekCount = 0;
   int playCount = 0;
   int pauseCount = 0;
@@ -83,7 +84,7 @@ class FakeVideoPlayerPlatformWebm extends VideoPlayerPlatform {
           VideoEvent(
             eventType: VideoEventType.initialized,
             duration: simulatedDuration,
-            size: const Size(1920, 1080),
+            size: simulatedSize,
           ),
         );
       }
@@ -817,6 +818,150 @@ void main() {
       expect(fakePlatform.lastSeekTarget!.inSeconds, closeTo(2400, 40));
       expect(fakePlatform.isPlaying, isTrue);
       expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
+  });
+
+  group('6. VideoPlayerModal - Fullscreen & Aspect Ratio Scaling Tests', () {
+    late FakeVideoPlayerPlatformWebm fakePlatform;
+
+    setUp(() {
+      fakePlatform = FakeVideoPlayerPlatformWebm();
+      VideoPlayerPlatform.instance = fakePlatform;
+    });
+
+    testWidgets('Fullscreen toggle expands modal to full screen and uses overlay stack layout',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(800, 400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      fakePlatform.simulatedDuration = const Duration(minutes: 60);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://example.com/PHARMACY_PART_2.webm',
+              title: 'PHARMACY PART 2.webm',
+              initialDurationSeconds: 3600,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // In windowed mode:
+      // Inset padding is non-zero
+      final dialogFinder = find.byType(Dialog);
+      final initialDialog = tester.widget<Dialog>(dialogFinder);
+      expect(initialDialog.insetPadding, isNot(EdgeInsets.zero));
+      expect(find.byIcon(Icons.fullscreen_rounded), findsWidgets);
+
+      // Find AspectRatio in windowed mode
+      final initialAspectRatio = tester.widget<AspectRatio>(find.byType(AspectRatio).first);
+      expect(initialAspectRatio.aspectRatio, closeTo(16 / 9, 0.05));
+
+      // Enter fullscreen by tapping the fullscreen button in the top bar
+      final fullscreenBtn = find.byIcon(Icons.fullscreen_rounded).first;
+      await tester.tap(fullscreenBtn);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Now in fullscreen mode:
+      // 1. Dialog has zero insetPadding to use entire screen
+      final fullscreenDialog = tester.widget<Dialog>(dialogFinder);
+      expect(fullscreenDialog.insetPadding, EdgeInsets.zero);
+
+      // 2. Fullscreen exit button is displayed
+      expect(find.byIcon(Icons.fullscreen_exit_rounded), findsWidgets);
+
+      // 3. AspectRatio is preserved (approx 16:9) without being squashed into a square
+      final fsAspectRatio = tester.widget<AspectRatio>(find.byType(AspectRatio).first);
+      expect(fsAspectRatio.aspectRatio, closeTo(16 / 9, 0.05));
+
+      // 4. In fullscreen, Stack overlays are present for top and bottom controls
+      expect(find.byType(Stack), findsWidgets);
+      expect(find.byKey(const Key('video_player_play_pause_button')), findsOneWidget);
+
+      // Exit fullscreen by tapping exit fullscreen button
+      final exitFullscreenBtn = find.byIcon(Icons.fullscreen_exit_rounded).first;
+      await tester.tap(exitFullscreenBtn);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Restored to windowed layout
+      final restoredDialog = tester.widget<Dialog>(dialogFinder);
+      expect(restoredDialog.insetPadding, isNot(EdgeInsets.zero));
+      expect(find.byIcon(Icons.fullscreen_rounded), findsWidgets);
+    });
+
+    testWidgets('WebM video with zero size defaults to 16:9 widescreen aspect ratio instead of 1.0 square',
+        (WidgetTester tester) async {
+      fakePlatform.simulatedSize = Size.zero; // Simulates WebM video where size is not yet loaded
+      fakePlatform.simulatedDuration = const Duration(minutes: 77);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://example.com/PHARMACY_PART_2_UNSIZED.webm',
+              title: 'PHARMACY PART 2... WebM',
+              initialDurationSeconds: 4620,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Verify AspectRatio widget does NOT fall back to 1.0 (square), but to 16/9
+      final aspectRatioWidget = tester.widget<AspectRatio>(find.byType(AspectRatio).first);
+      expect(aspectRatioWidget.aspectRatio, closeTo(16 / 9, 0.01));
+      expect(aspectRatioWidget.aspectRatio, isNot(1.0));
+    });
+
+    testWidgets('PopScope intercepts back button in fullscreen mode and exits fullscreen',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://example.com/lecture.mp4',
+              title: 'PopScope Test',
+              initialDurationSeconds: 120,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Enter fullscreen
+      await tester.tap(find.byIcon(Icons.fullscreen_rounded).first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.byIcon(Icons.fullscreen_exit_rounded), findsWidgets);
+
+      // Simulate back navigation (e.g. Android back button or browser back)
+      final popScopeFinder = find.byWidgetPredicate((w) => w is PopScope);
+      expect(popScopeFinder, findsWidgets);
+      final dynamic popScopeWidget = tester.widgetList(popScopeFinder).last;
+      expect(popScopeWidget.canPop, isFalse);
+
+      // Trigger pop route
+      final didPop = await tester.binding.handlePopRoute();
+      expect(didPop, isTrue); // Pop was handled by app/PopScope
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Exited fullscreen: modal is still open, but restored to windowed mode
+      expect(find.byType(VideoPlayerModal), findsOneWidget);
+      expect(find.byIcon(Icons.fullscreen_rounded), findsWidgets);
     });
   });
 }

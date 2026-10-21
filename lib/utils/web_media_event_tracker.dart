@@ -13,6 +13,7 @@ typedef OnMediaError = void Function(String errorMessage);
 typedef OnCanPlay = void Function();
 typedef OnBufferingChanged = void Function(bool isBuffering);
 typedef OnEnded = void Function();
+typedef OnDimensionsDiscovered = void Function(int width, int height);
 
 /// Connects directly to the underlying browser HTML5 VideoElement for
 /// reliable metadata discovery, seeking, and media lifecycle events on Web.
@@ -35,6 +36,7 @@ class WebMediaEventTracker {
   final OnMediaError? onMediaError;
   final OnBufferingChanged? onBufferingChanged;
   final OnEnded? onEnded;
+  final OnDimensionsDiscovered? onDimensionsDiscovered;
   final VoidCallback? onStallTimeout;
 
   html.VideoElement? _attachedElement;
@@ -48,6 +50,8 @@ class WebMediaEventTracker {
   bool _isSeekingInProgress = false;
   double _lastReportedTime = -1.0;
   String? _jsCallbackKey;
+  int _lastDiscoveredWidth = 0;
+  int _lastDiscoveredHeight = 0;
 
   double _lastAdvancingTime = -1.0;
   DateTime _lastAdvancingTimestamp = DateTime.now();
@@ -66,6 +70,7 @@ class WebMediaEventTracker {
     this.onMediaError,
     this.onBufferingChanged,
     this.onEnded,
+    this.onDimensionsDiscovered,
     this.onStallTimeout,
   }) : _knownDuration = (knownDuration != null && knownDuration > Duration.zero)
             ? knownDuration
@@ -283,12 +288,14 @@ class WebMediaEventTracker {
 
       _emitPosition();
       _checkAndUpdateDuration();
+      _checkDimensions();
       _checkPlayingState();
       _checkBufferingAndStallWatchdog();
     });
 
     if (_getReadyState() >= 1) {
       _handleMetadataLoaded();
+      _checkDimensions();
     }
     // readyState >= 2 (HAVE_CURRENT_DATA) means the first frame has been decoded and is renderable
     if (_getReadyState() >= 2) {
@@ -314,7 +321,11 @@ class WebMediaEventTracker {
   }
 
   void _attachDartListeners(html.VideoElement el) {
-    _subscriptions.add(el.onLoadedMetadata.listen((_) => _handleMetadataLoaded()));
+    _subscriptions.add(el.onLoadedMetadata.listen((_) {
+      _handleMetadataLoaded();
+      _checkDimensions();
+    }));
+    _subscriptions.add(el.on['resize'].listen((_) => _checkDimensions()));
     _subscriptions.add(el.onDurationChange.listen((_) => _handleDurationChanged()));
     _subscriptions.add(el.onTimeUpdate.listen((_) {
       if (!_isDisposed) _emitPosition();
@@ -379,6 +390,10 @@ class WebMediaEventTracker {
             break;
           case 'loadedmetadata':
             _handleMetadataLoaded();
+            _checkDimensions();
+            break;
+          case 'resize':
+            _checkDimensions();
             break;
           case 'durationchange':
             _handleDurationChanged();
@@ -425,7 +440,7 @@ class WebMediaEventTracker {
         '''
         (function(video, key) {
           if (!video || !video.addEventListener) return;
-          var events = ['loadedmetadata', 'durationchange', 'timeupdate', 'canplay', 'seeking', 'seeked', 'waiting', 'stalled', 'playing', 'pause', 'ended', 'error'];
+          var events = ['loadedmetadata', 'resize', 'durationchange', 'timeupdate', 'canplay', 'seeking', 'seeked', 'waiting', 'stalled', 'playing', 'pause', 'ended', 'error'];
           for (var i = 0; i < events.length; i++) {
             (function(evt) {
               video.addEventListener(evt, function(e) {
@@ -721,6 +736,48 @@ class WebMediaEventTracker {
   void setKnownDuration(Duration duration) {
     if (duration.inMilliseconds > 0) {
       _knownDuration = duration;
+    }
+  }
+
+  /// Returns the intrinsic width of the video element in pixels, or 0 if unknown.
+  int getVideoWidth() {
+    try {
+      dynamic el = _attachedElement ?? _attachedJsElement;
+      if (el != null && el.videoWidth is num) {
+        return (el.videoWidth as num).toInt();
+      }
+    } catch (_) {}
+    return 0;
+  }
+
+  /// Returns the intrinsic height of the video element in pixels, or 0 if unknown.
+  int getVideoHeight() {
+    try {
+      dynamic el = _attachedElement ?? _attachedJsElement;
+      if (el != null && el.videoHeight is num) {
+        return (el.videoHeight as num).toInt();
+      }
+    } catch (_) {}
+    return 0;
+  }
+
+  /// Returns the intrinsic aspect ratio (width / height) if known, or null.
+  double? getIntrinsicAspectRatio() {
+    final w = getVideoWidth();
+    final h = getVideoHeight();
+    if (w > 0 && h > 0) {
+      return w / h;
+    }
+    return null;
+  }
+
+  void _checkDimensions() {
+    final w = getVideoWidth();
+    final h = getVideoHeight();
+    if (w > 0 && h > 0 && (w != _lastDiscoveredWidth || h != _lastDiscoveredHeight)) {
+      _lastDiscoveredWidth = w;
+      _lastDiscoveredHeight = h;
+      onDimensionsDiscovered?.call(w, h);
     }
   }
 
