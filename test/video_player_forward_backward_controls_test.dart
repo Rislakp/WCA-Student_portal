@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:video_player/video_player.dart';
 // ignore: depend_on_referenced_packages
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 import 'package:student_frontend/pages/courses/widgets/video_player_modal.dart';
@@ -486,6 +487,79 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
       expect(fakePlatform.lastSeekTarget!.inSeconds, 50);
+    });
+
+    testWidgets('13. YouTube-style center controls appear upon interaction and fade out after inactivity',
+        (WidgetTester tester) async {
+      fakePlatform.simulatedDuration = const Duration(seconds: 120);
+      fakePlatform.currentPosition = const Duration(seconds: 30);
+      await tester.pumpWidget(
+        buildPlayer(
+          videoUrl: 'https://example.com/test_video.mp4',
+          title: 'Center Controls Inactivity Test',
+          initialDurationSeconds: 120,
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Initially center controls are not built
+      expect(find.byKey(const Key('center_backward_10_button')), findsNothing);
+      expect(find.byKey(const Key('center_play_pause_button')), findsNothing);
+      expect(find.byKey(const Key('center_forward_10_button')), findsNothing);
+
+      // Simulate mouse hover / tap on video surface
+      await tester.tap(find.byType(VideoPlayer).first, warnIfMissed: false);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Now center controls are visible
+      expect(find.byKey(const Key('center_backward_10_button')), findsOneWidget);
+      expect(find.byKey(const Key('center_play_pause_button')), findsOneWidget);
+      expect(find.byKey(const Key('center_forward_10_button')), findsOneWidget);
+
+      // Advance past inactivity period (1800ms) and settle fade-out animation
+      await tester.pump(const Duration(milliseconds: 1900));
+      await tester.pumpAndSettle();
+
+      // Center controls fade out and are removed from tree
+      expect(find.byKey(const Key('center_backward_10_button')), findsNothing);
+      expect(find.byKey(const Key('center_play_pause_button')), findsNothing);
+      expect(find.byKey(const Key('center_forward_10_button')), findsNothing);
+    });
+
+    testWidgets('14. Center backward 10s and forward 10s controls seek accurately',
+        (WidgetTester tester) async {
+      fakePlatform.simulatedDuration = const Duration(seconds: 120);
+      fakePlatform.currentPosition = const Duration(seconds: 40);
+      await tester.pumpWidget(
+        buildPlayer(
+          videoUrl: 'https://example.com/test_video.mp4',
+          title: 'Center Seek Test',
+          initialDurationSeconds: 120,
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Tap to reveal center controls
+      await tester.tap(find.byType(VideoPlayer).first, warnIfMissed: false);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Tap center forward 10s
+      fakePlatform.currentPosition = const Duration(seconds: 40);
+      await tester.tap(find.byKey(const Key('center_forward_10_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(fakePlatform.lastSeekTarget!.inSeconds, 50);
+
+      // Tap center backward 10s
+      fakePlatform.currentPosition = const Duration(seconds: 50);
+      await tester.tap(find.byKey(const Key('center_backward_10_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(fakePlatform.lastSeekTarget!.inSeconds, 40);
     });
   });
 }

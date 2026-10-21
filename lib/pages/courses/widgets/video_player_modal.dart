@@ -95,9 +95,11 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   late final Animation<double> _skipFadeAnimation;
   Timer? _skipFeedbackTimer;
 
-  // Tap-indicator: brief play/pause icon shown after video-surface tap, then auto-hidden
-  bool _showTapIndicator = false;
-  Timer? _tapIndicatorTimer;
+  // YouTube-style center playback controls (Backward 10s, Play/Pause, Forward 10s)
+  bool _showCenterControls = false;
+  late final AnimationController _centerControlsFadeController;
+  late final Animation<double> _centerControlsFadeAnimation;
+  Timer? _centerControlsInactivityTimer;
 
   @override
   void initState() {
@@ -132,6 +134,15 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     );
     _skipFadeAnimation = CurvedAnimation(
       parent: _skipFadeController,
+      curve: Curves.easeOut,
+    );
+
+    _centerControlsFadeController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 250),
+    );
+    _centerControlsFadeAnimation = CurvedAnimation(
+      parent: _centerControlsFadeController,
       curve: Curves.easeOut,
     );
   }
@@ -569,12 +580,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     final controller = _controller;
     if (controller == null || !controller.value.isInitialized) return;
 
-    // Show brief tap indicator then auto-hide after 600ms
-    _tapIndicatorTimer?.cancel();
-    if (mounted) setState(() => _showTapIndicator = true);
-    _tapIndicatorTimer = Timer(const Duration(milliseconds: 600), () {
-      if (mounted) setState(() => _showTapIndicator = false);
-    });
+    _triggerCenterControls();
 
     _isTogglingPlayPause = true;
     try {
@@ -695,6 +701,31 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     return Duration.zero;
   }
 
+  void _triggerCenterControls() {
+    _centerControlsInactivityTimer?.cancel();
+    if (!_showCenterControls) {
+      if (mounted) {
+        setState(() => _showCenterControls = true);
+      }
+    }
+    _centerControlsFadeController.forward();
+    _resetCenterControlsInactivityTimer();
+  }
+
+  void _resetCenterControlsInactivityTimer() {
+    _centerControlsInactivityTimer?.cancel();
+    _centerControlsInactivityTimer =
+        Timer(const Duration(milliseconds: 1800), () {
+      if (mounted && _showCenterControls) {
+        _centerControlsFadeController.reverse().then((_) {
+          if (mounted && _centerControlsFadeController.value == 0.0) {
+            setState(() => _showCenterControls = false);
+          }
+        });
+      }
+    });
+  }
+
   void _showSkipFeedback(_SkipFeedback type) {
     _skipFeedbackTimer?.cancel();
     setState(() => _skipFeedback = type);
@@ -709,6 +740,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     final current = _getCurrentPosition();
     final newPos = current - const Duration(seconds: 10);
     final target = newPos < Duration.zero ? Duration.zero : newPos;
+    _triggerCenterControls();
     _showSkipFeedback(_SkipFeedback.backward);
     await _seekTo(target);
   }
@@ -721,6 +753,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     if (maxDur > Duration.zero) {
       final newPos = current + const Duration(seconds: 10);
       final target = newPos > maxDur ? maxDur : newPos;
+      _triggerCenterControls();
       _showSkipFeedback(_SkipFeedback.forward);
       await _seekTo(target);
     } else {
@@ -812,7 +845,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     _initTimeoutTimer?.cancel();
     _seekSafetyTimer?.cancel();
     _skipFeedbackTimer?.cancel();
-    _tapIndicatorTimer?.cancel();
+    _centerControlsInactivityTimer?.cancel();
+    _centerControlsFadeController.dispose();
     _skipFadeController.dispose();
     _fullscreenSubscription?.cancel();
     _webTracker?.dispose();
@@ -1085,6 +1119,94 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     );
   }
 
+  Widget _buildCenterCircularButton({
+    Key? key,
+    required IconData icon,
+    required double iconSize,
+    required double buttonSize,
+    required VoidCallback onPressed,
+  }) {
+    return Material(
+      key: key,
+      color: Colors.transparent,
+      shape: const CircleBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onPressed,
+        customBorder: const CircleBorder(),
+        splashColor: Colors.white24,
+        highlightColor: Colors.white10,
+        child: Ink(
+          width: buttonSize,
+          height: buttonSize,
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.5),
+            shape: BoxShape.circle,
+          ),
+          child: Center(
+            child: Icon(
+              icon,
+              color: Colors.white,
+              size: iconSize,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCenterControls(bool isEnded, bool currentlyPlaying) {
+    return FadeTransition(
+      opacity: _centerControlsFadeAnimation,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          // 10-second backward control
+          _buildCenterCircularButton(
+            key: const Key('center_backward_10_button'),
+            icon: Icons.replay_10_rounded,
+            iconSize: 32,
+            buttonSize: 52,
+            onPressed: () {
+              _triggerCenterControls();
+              _seekBackward10();
+            },
+          ),
+          const SizedBox(width: 44),
+          // Center Play/Pause/Replay control
+          _buildCenterCircularButton(
+            key: const Key('center_play_pause_button'),
+            icon: isEnded
+                ? Icons.replay_rounded
+                : (currentlyPlaying
+                    ? Icons.pause_rounded
+                    : Icons.play_arrow_rounded),
+            iconSize: 42,
+            buttonSize: 68,
+            onPressed: () {
+              _triggerCenterControls();
+              _togglePlayPause();
+            },
+          ),
+          const SizedBox(width: 44),
+          // 10-second forward control
+          _buildCenterCircularButton(
+            key: const Key('center_forward_10_button'),
+            icon: Icons.forward_10_rounded,
+            iconSize: 32,
+            buttonSize: 52,
+            onPressed: () {
+              _triggerCenterControls();
+              _seekForward10();
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildVideoSurface() {
     final controller = _controller!;
     final effectiveDur = _duration ?? controller.value.duration;
@@ -1094,9 +1216,14 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     final currentlyPlaying = _isPlaying || controller.value.isPlaying;
 
     return MouseRegion(
+      onHover: (_) => _triggerCenterControls(),
+      onEnter: (_) => _triggerCenterControls(),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: _togglePlayPause,
+        onTap: () {
+          _triggerCenterControls();
+          _togglePlayPause();
+        },
         child: Stack(
           alignment: Alignment.center,
           children: [
@@ -1116,60 +1243,46 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
                   strokeWidth: 3.5,
                 ),
               ),
+            // YouTube-style center playback controls (Backward 10s, Play/Pause, Forward 10s)
+            if (!_isBuffering &&
+                (_showCenterControls ||
+                    _centerControlsFadeAnimation.value > 0.0))
+              _buildCenterControls(isEnded, currentlyPlaying),
             // Skip feedback overlay (YouTube-style): fades out after ~900ms
             if (_skipFeedback != _SkipFeedback.none)
-              FadeTransition(
-                opacity: Tween<double>(begin: 1.0, end: 0.0)
-                    .animate(_skipFadeAnimation),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.55),
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        _skipFeedback == _SkipFeedback.backward
-                            ? Icons.replay_10_rounded
-                            : Icons.forward_10_rounded,
-                        color: Colors.white,
-                        size: 38,
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '10 seconds',
-                        style: GoogleFonts.inter(
+              IgnorePointer(
+                child: FadeTransition(
+                  opacity: Tween<double>(begin: 1.0, end: 0.0)
+                      .animate(_skipFadeAnimation),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 20, vertical: 14),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.65),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          _skipFeedback == _SkipFeedback.backward
+                              ? Icons.replay_10_rounded
+                              : Icons.forward_10_rounded,
                           color: Colors.white,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: 0.3,
+                          size: 38,
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-              )
-            else if (!_isBuffering && _showTapIndicator)
-              // Brief tap indicator: shown only after a deliberate video-surface tap, auto-hidden after 600ms
-              AnimatedOpacity(
-                duration: const Duration(milliseconds: 200),
-                opacity: 1.0,
-                child: Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.5),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    isEnded
-                        ? Icons.replay_rounded
-                        : (currentlyPlaying
-                            ? Icons.pause_rounded
-                            : Icons.play_arrow_rounded),
-                    color: Colors.white,
-                    size: 40,
+                        const SizedBox(height: 4),
+                        Text(
+                          '10 seconds',
+                          style: GoogleFonts.inter(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.3,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
