@@ -85,6 +85,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
   bool _isTogglingPlayPause = false;
   bool _downloadRestrictionsApplied = false;
   DateTime? _lastProgressSent;
+  int _activeSeekId = 0;
 
   @override
   void initState() {
@@ -595,7 +596,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
 
   void _onSeekEnd(double val) async {
     final wasPlaying = _wasPlayingBeforeDrag;
-    await _handleSeek(val);
+    _wasPlayingBeforeDrag = false;
+    await _handleSeek(val, playAfterSeek: wasPlaying);
     if (!mounted) return;
 
     if (wasPlaying) {
@@ -620,11 +622,84 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
     }
   }
 
-  Future<void> _handleSeek(double targetMs) async {
+  Duration _getCurrentPosition() {
+    if (_isSeeking || _isDragging) {
+      return _savedPlaybackPosition ?? _position;
+    }
+    if (kIsWeb && _webTracker != null) {
+      final sec = _webTracker!.getCurrentTimeSec();
+      if (sec >= 0 && sec.isFinite) {
+        final trackerPos = Duration(milliseconds: (sec * 1000).round());
+        if (trackerPos >= Duration.zero) {
+          return trackerPos;
+        }
+      }
+    }
+    if (_savedPlaybackPosition != null && _savedPlaybackPosition! >= Duration.zero) {
+      return _savedPlaybackPosition!;
+    }
+    if (_position >= Duration.zero) {
+      return _position;
+    }
+    if (_controller != null && _controller!.value.position >= Duration.zero) {
+      return _controller!.value.position;
+    }
+    return Duration.zero;
+  }
+
+  Duration _getSeekableMaxDuration() {
+    final effectiveDur = _duration ?? _controller?.value.duration;
+    if (effectiveDur != null &&
+        effectiveDur > Duration.zero &&
+        MediaDurationFormatter.isValidDuration(effectiveDur)) {
+      return effectiveDur;
+    }
+    if (kIsWeb && _webTracker != null) {
+      final seekable = _webTracker!.getSeekableRangeMs();
+      if (seekable != null && seekable.length >= 2 && seekable[1] > 0) {
+        return Duration(milliseconds: seekable[1].round());
+      }
+      final buffered = _webTracker!.getBufferedRangesSec();
+      if (buffered.isNotEmpty && buffered.last[1] > 0) {
+        return Duration(milliseconds: (buffered.last[1] * 1000).round());
+      }
+    }
+    return Duration.zero;
+  }
+
+  Future<void> _seekBackward10() async {
+    if (_controller == null || !_isInitialized) return;
+    final current = _getCurrentPosition();
+    final newPos = current - const Duration(seconds: 10);
+    final target = newPos < Duration.zero ? Duration.zero : newPos;
+    await _seekTo(target);
+  }
+
+  Future<void> _seekForward10() async {
+    if (_controller == null || !_isInitialized) return;
+    final current = _getCurrentPosition();
+    final maxDur = _getSeekableMaxDuration();
+
+    if (maxDur > Duration.zero) {
+      final newPos = current + const Duration(seconds: 10);
+      final target = newPos > maxDur ? maxDur : newPos;
+      await _seekTo(target);
+    } else {
+      // Unknown duration and no seekable/buffered range:
+      // Avoid seeking beyond a valid known position or using negative/invalid duration values.
+      debugPrint('[VideoPlayerModal] Forward seek skipped: unknown duration and no seekable range.');
+    }
+  }
+
+  Future<void> _handleSeek(double targetMs, {bool? playAfterSeek}) async {
     if (_controller == null) {
       setState(() => _isDragging = false);
       return;
     }
+
+    final seekId = ++_activeSeekId;
+    final bool shouldPlay = playAfterSeek ??
+        (_isPlaying || (_controller != null && _controller!.value.isPlaying));
 
     final effectiveDur = _duration ?? _controller!.value.duration;
     final maxDurMs = MediaDurationFormatter.isValidDuration(effectiveDur)
@@ -645,7 +720,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
 
     _seekSafetyTimer?.cancel();
     _seekSafetyTimer = Timer(const Duration(seconds: 4), () {
-      if (mounted && _isSeeking) {
+      if (mounted && _isSeeking && _activeSeekId == seekId) {
         setState(() {
           _isSeeking = false;
           _isBuffering = false;
@@ -667,16 +742,24 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
     } catch (e) {
       debugPrint('[VideoPlayerModal] seek error: $e');
     } finally {
-      if (mounted) {
+      if (mounted && _activeSeekId == seekId) {
         _seekSafetyTimer?.cancel();
         setState(() {
           _isSeeking = false;
           // Clear buffering if data is ready or if user was paused
-          if (!_wasPlayingBeforeDrag ||
-              (_webTracker != null && _webTracker!.isDataAvailableForPlayback())) {
+          if (!shouldPlay) {
+            _isPlaying = false;
+            _isBuffering = false;
+          } else if (_webTracker != null && _webTracker!.isDataAvailableForPlayback()) {
             _isBuffering = false;
           }
         });
+        if (!shouldPlay) {
+          if (kIsWeb) {
+            _webTracker?.pause();
+          }
+          await _controller?.pause();
+        }
       }
     }
   }
@@ -770,15 +853,10 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
               _togglePlayPause();
               return KeyEventResult.handled;
             } else if (event.logicalKey == LogicalKeyboardKey.arrowRight) {
-              final dur = _duration ?? _controller?.value.duration ?? Duration.zero;
-              final current = _savedPlaybackPosition ?? _position;
-              final newPos = current + const Duration(seconds: 10);
-              _seekTo(newPos > dur && dur > Duration.zero ? dur : newPos);
+              _seekForward10();
               return KeyEventResult.handled;
             } else if (event.logicalKey == LogicalKeyboardKey.arrowLeft) {
-              final current = _savedPlaybackPosition ?? _position;
-              final newPos = current - const Duration(seconds: 10);
-              _seekTo(newPos < Duration.zero ? Duration.zero : newPos);
+              _seekBackward10();
               return KeyEventResult.handled;
             } else if (event.logicalKey == LogicalKeyboardKey.keyM) {
               if (_controller != null) {
@@ -1108,6 +1186,19 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
           Row(
             children: [
               IconButton(
+                key: const Key('video_player_backward_10_button'),
+                icon: const Icon(
+                  Icons.replay_10_rounded,
+                  color: Colors.white,
+                  size: 22,
+                ),
+                tooltip: 'Backward 10 seconds',
+                onPressed: _seekBackward10,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+              ),
+              IconButton(
+                key: const Key('video_player_play_pause_button'),
                 icon: Icon(
                   isEnded
                       ? Icons.replay_rounded
@@ -1121,6 +1212,18 @@ class _VideoPlayerModalState extends State<VideoPlayerModal> {
                     ? 'Replay'
                     : (currentlyPlaying ? 'Pause' : 'Play'),
                 onPressed: _togglePlayPause,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+              ),
+              IconButton(
+                key: const Key('video_player_forward_10_button'),
+                icon: const Icon(
+                  Icons.forward_10_rounded,
+                  color: Colors.white,
+                  size: 22,
+                ),
+                tooltip: 'Forward 10 seconds',
+                onPressed: _seekForward10,
                 padding: EdgeInsets.zero,
                 constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
               ),
