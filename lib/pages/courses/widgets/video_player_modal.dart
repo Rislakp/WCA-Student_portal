@@ -152,7 +152,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   bool _isMobileEnv() {
     if (mounted) {
       try {
-        if (MediaQuery.of(context).size.width < 768) return true;
+        if (MediaQuery.of(context).size.width <= 1024) return true;
       } catch (_) {}
     }
     if (kIsWeb) {
@@ -161,11 +161,14 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         if (ua.contains('mobile') ||
             ua.contains('android') ||
             ua.contains('iphone') ||
-            ua.contains('ipad')) {
+            ua.contains('ipad') ||
+            ua.contains('tablet') ||
+            ((html.window.navigator.maxTouchPoints ?? 0) > 0 &&
+                (html.window.innerWidth ?? 1200) <= 1024)) {
           return true;
         }
         final w = html.window.innerWidth;
-        if (w != null && w < 768) return true;
+        if (w != null && w <= 1024) return true;
       } catch (_) {}
     }
     return defaultTargetPlatform == TargetPlatform.android ||
@@ -988,6 +991,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           DeviceOrientation.landscapeLeft,
           DeviceOrientation.landscapeRight,
           DeviceOrientation.portraitUp,
+          DeviceOrientation.portraitDown,
         ]);
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       } else {
@@ -1040,6 +1044,20 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
 
   @override
   Widget build(BuildContext context) {
+    final mediaQuery = MediaQuery.of(context);
+    final screenSize = mediaQuery.size;
+    final isMobile = screenSize.width < 600;
+    final isTablet = screenSize.width >= 600 && screenSize.width < 1024;
+    final double horizPadding = _isFullScreen
+        ? 0.0
+        : (isMobile ? 12.0 : (isTablet ? 16.0 : 24.0));
+    final double vertPadding = _isFullScreen
+        ? 0.0
+        : (isMobile ? 16.0 : (isTablet ? 20.0 : 24.0));
+
+    final double availableWidth = (screenSize.width - (horizPadding * 2)).clamp(280.0, screenSize.width);
+    final double availableHeight = (screenSize.height - (vertPadding * 2)).clamp(360.0, screenSize.height);
+
     return Dialog(
       backgroundColor: const Color(0xFF0F172A),
       shape: RoundedRectangleBorder(
@@ -1048,7 +1066,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       clipBehavior: Clip.antiAlias,
       insetPadding: _isFullScreen
           ? EdgeInsets.zero
-          : const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          : EdgeInsets.symmetric(horizontal: horizPadding, vertical: vertPadding),
       child: PopScope(
         canPop: !_isFullScreen,
         onPopInvokedWithResult: (didPop, result) {
@@ -1088,10 +1106,13 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
                     maxWidth: double.infinity,
                     maxHeight: double.infinity,
                   )
-                : const BoxConstraints(maxWidth: 880, maxHeight: 620),
+                : BoxConstraints(
+                    maxWidth: availableWidth.clamp(280.0, 960.0),
+                    maxHeight: availableHeight.clamp(360.0, 680.0),
+                  ),
             child: SizedBox(
-              width: _isFullScreen ? MediaQuery.of(context).size.width : null,
-              height: _isFullScreen ? MediaQuery.of(context).size.height : null,
+              width: _isFullScreen ? screenSize.width : null,
+              height: _isFullScreen ? screenSize.height : null,
               child: _isFullScreen
                   ? _buildFullScreenLayout()
                   : _buildWindowedLayout(),

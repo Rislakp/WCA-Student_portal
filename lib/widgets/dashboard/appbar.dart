@@ -217,19 +217,33 @@ class _CustomAppBarState extends State<CustomAppBar> {
         children: [
           _buildLogoSection(),
           const Spacer(),
-          const _NavMenuItem(
-              title: "Mock Tests", routePath: "/dashboard/mocktest"),
-          const SizedBox(width: 4),
-          const _NavMenuItem(title: "Courses", routePath: "/dashboard/courses"),
-          const SizedBox(width: 4),
-          const _NavMenuItem(title: "Faculty", routePath: "/dashboard/faculty"),
+          Flexible(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: const [
+                  _NavMenuItem(
+                      title: "Mock Tests", routePath: "/dashboard/mocktest"),
+                  SizedBox(width: 4),
+                  _NavMenuItem(
+                      title: "Courses", routePath: "/dashboard/courses"),
+                  SizedBox(width: 4),
+                  _NavMenuItem(
+                      title: "Faculty", routePath: "/dashboard/faculty"),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
       actions: [
         _buildSearchIcon(context),
         const SizedBox(width: 10),
         if (_isLoggedIn && _currentUser != null)
-          _buildUserProfileCard(context, _currentUser!, isCompact: true),
+          _buildUserProfileCard(context, _currentUser!, isCompact: true)
+        else
+          _buildSignInButton(context),
         const SizedBox(width: 16),
       ],
     );

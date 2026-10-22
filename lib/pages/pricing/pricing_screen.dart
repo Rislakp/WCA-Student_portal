@@ -26,8 +26,8 @@ class _PricingScreenContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.of(context).size.width;
-    final isMobile = width < 768;
-    final isTablet = width >= 768 && width < 1200;
+    final isMobile = width < 600;
+    final isTablet = width >= 600 && width < 1024;
 
     return Scaffold(
       backgroundColor: scaffoldBg,

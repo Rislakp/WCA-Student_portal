@@ -22,6 +22,8 @@ extension ResponsiveContext on BuildContext {
   bool get isTablet => screenType == ScreenType.tablet;
   bool get isDesktop => screenType == ScreenType.desktop;
   bool get isLargeDesktop => screenWidth >= ResponsiveConstants.largeDesktopMin;
+  bool get isTabletOrMobile => isMobile || isTablet;
+  bool get isTabletOrDesktop => isTablet || isDesktop;
 
   double get responsiveHorizontalPadding {
     if (isSmallMobile) return 12.0;
