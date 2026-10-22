@@ -963,5 +963,83 @@ void main() {
       expect(find.byType(VideoPlayerModal), findsOneWidget);
       expect(find.byIcon(Icons.fullscreen_rounded), findsWidgets);
     });
+
+    testWidgets('VideoPlayerModal adapts to tablet portrait viewport (768 x 1024) without overflowing',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(768, 1024);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      fakePlatform.simulatedDuration = const Duration(minutes: 45);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://example.com/tablet_portrait_lecture.webm',
+              title: 'Tablet Organon Lecture WebM',
+              initialDurationSeconds: 2700,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('Tablet Organon Lecture WebM'), findsOneWidget);
+      expect(find.byTooltip('Close'), findsOneWidget);
+      expect(find.byTooltip('Full Screen'), findsWidgets);
+      expect(find.byKey(const Key('video_player_play_pause_button')), findsOneWidget);
+      expect(find.byKey(const Key('video_player_backward_10_button')), findsOneWidget);
+      expect(find.byKey(const Key('video_player_forward_10_button')), findsOneWidget);
+
+      final dialogFinder = find.byType(Dialog);
+      expect(dialogFinder, findsOneWidget);
+
+      final renderBox = tester.renderObject(dialogFinder) as RenderBox;
+      expect(renderBox.size.width, lessThanOrEqualTo(768));
+      expect(renderBox.size.height, lessThanOrEqualTo(1024));
+    });
+
+    testWidgets('VideoPlayerModal adapts to tablet landscape viewport (1024 x 768) without overflowing',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1024, 768);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      fakePlatform.simulatedDuration = const Duration(minutes: 45);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://example.com/tablet_landscape_lecture.webm',
+              title: 'Tablet Landscape Lecture WebM',
+              initialDurationSeconds: 2700,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('Tablet Landscape Lecture WebM'), findsOneWidget);
+      expect(find.byTooltip('Close'), findsOneWidget);
+      expect(find.byTooltip('Full Screen'), findsWidgets);
+      expect(find.byKey(const Key('video_player_play_pause_button')), findsOneWidget);
+
+      final dialogFinder = find.byType(Dialog);
+      expect(dialogFinder, findsOneWidget);
+
+      final renderBox = tester.renderObject(dialogFinder) as RenderBox;
+      expect(renderBox.size.width, lessThanOrEqualTo(1024));
+      expect(renderBox.size.height, lessThanOrEqualTo(768));
+    });
   });
 }

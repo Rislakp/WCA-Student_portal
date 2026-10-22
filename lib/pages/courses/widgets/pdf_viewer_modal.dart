@@ -132,7 +132,7 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
   bool _isMobileEnv() {
     if (mounted) {
       try {
-        if (MediaQuery.of(context).size.width < 768) return true;
+        if (MediaQuery.of(context).size.width <= 1024) return true;
       } catch (_) {}
     }
     if (kIsWeb) {
@@ -141,11 +141,14 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
         if (ua.contains('mobile') ||
             ua.contains('android') ||
             ua.contains('iphone') ||
-            ua.contains('ipad')) {
+            ua.contains('ipad') ||
+            ua.contains('tablet') ||
+            ((html.window.navigator.maxTouchPoints ?? 0) > 0 &&
+                (html.window.innerWidth ?? 1200) <= 1024)) {
           return true;
         }
         final w = html.window.innerWidth;
-        if (w != null && w < 768) return true;
+        if (w != null && w <= 1024) return true;
       } catch (_) {}
     }
     return defaultTargetPlatform == TargetPlatform.android ||
@@ -302,17 +305,24 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
   Widget build(BuildContext context) {
     final mediaQuery = MediaQuery.of(context);
     final screenSize = mediaQuery.size;
-    final isMobile = screenSize.width < 768;
+    final isMobile = screenSize.width < 600;
+    final isTablet = screenSize.width >= 600 && screenSize.width < 1024;
+    final double horizPadding = _isFullScreen
+        ? 0.0
+        : (isMobile ? 12.0 : (isTablet ? 16.0 : 24.0));
+    final double vertPadding = _isFullScreen
+        ? 0.0
+        : (isMobile ? 16.0 : (isTablet ? 20.0 : 24.0));
+
+    final double availableWidth = (screenSize.width - (horizPadding * 2)).clamp(280.0, screenSize.width);
+    final double availableHeight = (screenSize.height - (vertPadding * 2)).clamp(360.0, screenSize.height);
+
     final dialogWidth = _isFullScreen
         ? screenSize.width
-        : (isMobile
-            ? (screenSize.width - 24).clamp(280.0, 960.0)
-            : screenSize.width.clamp(320.0, 960.0));
+        : availableWidth.clamp(280.0, 960.0);
     final dialogHeight = _isFullScreen
         ? screenSize.height
-        : (isMobile
-            ? (screenSize.height - 32).clamp(400.0, 840.0)
-            : screenSize.height.clamp(480.0, 780.0));
+        : availableHeight.clamp(360.0, 840.0);
 
     return PopScope(
       canPop: !_isFullScreen,
@@ -331,8 +341,8 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
         insetPadding: _isFullScreen
             ? EdgeInsets.zero
             : EdgeInsets.symmetric(
-                horizontal: isMobile ? 12 : 16,
-                vertical: isMobile ? 16 : 24,
+                horizontal: horizPadding,
+                vertical: vertPadding,
               ),
         child: SelectionContainer.disabled(
           child: Focus(

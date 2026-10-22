@@ -303,14 +303,13 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     bool? pdfDownloaded,
   }) {
     if (moduleId.isEmpty || lessonId.isEmpty) return;
-    final previous =
-        _localLessonProgress[lessonId] ?? _serverLessonProgress[lessonId] ?? const <String, dynamic>{};
+    final previous = _localLessonProgress[lessonId] ??
+        _serverLessonProgress[lessonId] ??
+        const <String, dynamic>{};
     final wasCompleted = _isLessonComplete(previous);
 
     // Guard: Reopening or replaying an already-completed video must not un-complete it
-    final bool? effectiveVideoWatched = wasCompleted
-        ? true
-        : videoWatched;
+    final bool? effectiveVideoWatched = wasCompleted ? true : videoWatched;
 
     final next = <String, dynamic>{
       ...previous,
@@ -346,9 +345,34 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     )
         .then((success) {
       if (success) {
-        _courseService
-            .getCourseProgress(_course.courseId)
-            .then((freshProgress) {
+          // Optimistic UI update for lesson completion when using mock services
+          if (_apiProgress != null && effectiveVideoWatched == true) {
+            if (!_apiProgress!.completedItemIds.contains(lessonId)) {
+              final newCompleted = _apiProgress!.completedItems + 1;
+              final newIds = List<String>.from(_apiProgress!.completedItemIds)..add(lessonId);
+              final newPct = (newCompleted / _apiProgress!.totalItems) * 100.0;
+              setState(() {
+                _apiProgress = CourseProgressModel(
+                  courseId: _apiProgress!.courseId,
+                  totalItems: _apiProgress!.totalItems,
+                  completedItems: newCompleted,
+                  completedItemIds: newIds,
+                  totalLessons: _apiProgress!.totalLessons,
+                  completedLessons: _apiProgress!.completedLessons,
+                  completedLessonIds: _apiProgress!.completedLessonIds,
+                  progressPercentage: newPct,
+                  progress: newCompleted / _apiProgress!.totalItems,
+                  status: _apiProgress!.status,
+                  studyTimeSeconds: _apiProgress!.studyTimeSeconds,
+                  studyTimeHours: _apiProgress!.studyTimeHours,
+                  totalDurationMinutes: _apiProgress!.totalDurationMinutes,
+                );
+              });
+            }
+          }
+          _courseService
+              .getCourseProgress(_course.courseId)
+              .then((freshProgress) {
           if (freshProgress != null && mounted) {
             final parsed = CourseProgressModel.fromJson(freshProgress);
             debugPrint(
@@ -578,7 +602,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     final course = _course;
     final screenWidth = MediaQuery.of(context).size.width;
     final isDesktop = screenWidth >= 1024;
-    final isTablet = screenWidth >= 700 && screenWidth < 1024;
+    final isTablet = screenWidth >= 600 && screenWidth < 1024;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -1026,47 +1050,10 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 ),
               ],
             ),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFEF3C7),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: const Icon(
-                    Icons.lock_person_rounded,
-                    color: Color(0xFFD97706),
-                    size: 22,
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Course Access Restricted (Preview Mode)',
-                        style: GoogleFonts.inter(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: const Color(0xFF92400E),
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        'Enroll or subscribe to unlock lifetime access to all interactive HD video lectures and downloadable PDF notes.',
-                        style: GoogleFonts.inter(
-                          fontSize: 12,
-                          color: const Color(0xFFB45309),
-                          height: 1.4,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                ElevatedButton.icon(
+            child: LayoutBuilder(
+              builder: (context, bannerConstraints) {
+                final isNarrow = bannerConstraints.maxWidth < 480;
+                final enrollButton = ElevatedButton.icon(
                   onPressed: () => CourseEnrollDialog.show(context, course),
                   icon: const Icon(Icons.school_rounded, size: 16),
                   label: const Text('Enroll Now'),
@@ -1084,8 +1071,105 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                ),
-              ],
+                );
+                if (isNarrow) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFEF3C7),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: const Icon(
+                              Icons.lock_person_rounded,
+                              color: Color(0xFFD97706),
+                              size: 22,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Course Access Restricted',
+                                  style: GoogleFonts.inter(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: const Color(0xFF92400E),
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  'Enroll to unlock all video lectures and PDFs.',
+                                  style: GoogleFonts.inter(
+                                    fontSize: 11.5,
+                                    color: const Color(0xFFB45309),
+                                    height: 1.4,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: enrollButton,
+                      ),
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF3C7),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(
+                        Icons.lock_person_rounded,
+                        color: Color(0xFFD97706),
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Course Access Restricted (Preview Mode)',
+                            style: GoogleFonts.inter(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: const Color(0xFF92400E),
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            'Enroll or subscribe to unlock lifetime access to all interactive HD video lectures and downloadable PDF notes.',
+                            style: GoogleFonts.inter(
+                              fontSize: 12,
+                              color: const Color(0xFFB45309),
+                              height: 1.4,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    enrollButton,
+                  ],
+                );
+              },
             ),
           ),
 
@@ -2832,11 +2916,14 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 ...?_serverLessonProgress[lessonId],
                 ...?_localLessonProgress[lessonId],
               };
-              final bool alreadyCompleted = _isLessonComplete(previousLessonProgress) ||
-                  _localCompletedItemIds.contains(itemId) ||
-                  _localCompletedItemIds.contains(lessonId) ||
-                  (_apiProgress?.completedItemIds.contains(itemId) ?? false) ||
-                  (_apiProgress?.completedLessonIds.contains(lessonId) ?? false);
+              final bool alreadyCompleted =
+                  _isLessonComplete(previousLessonProgress) ||
+                      _localCompletedItemIds.contains(itemId) ||
+                      _localCompletedItemIds.contains(lessonId) ||
+                      (_apiProgress?.completedItemIds.contains(itemId) ??
+                          false) ||
+                      (_apiProgress?.completedLessonIds.contains(lessonId) ??
+                          false);
 
               bool videoCompletionTriggered = alreadyCompleted;
 
@@ -3799,9 +3886,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             ? _apiProgress!.totalLessons
             : 0);
 
-    final int effectiveTotalItems = apiTotal > 0
-        ? apiTotal
-        : (localTotalItems > 0 ? localTotalItems : 1);
+    final int effectiveTotalItems =
+        apiTotal > 0 ? apiTotal : (localTotalItems > 0 ? localTotalItems : 1);
 
     final int apiCompleted = _apiProgress != null
         ? (_apiProgress!.completedItems > 0
@@ -3813,16 +3899,15 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     : 0)))
         : 0;
 
-    final int effectiveCompletedItems =
-        math.max(apiCompleted, localCompletedItems).clamp(0, effectiveTotalItems);
+    final int effectiveCompletedItems = math
+        .max(apiCompleted, localCompletedItems)
+        .clamp(0, effectiveTotalItems);
 
     final int completedItems = isEnrolled ? effectiveCompletedItems : 0;
     final int totalItems = isEnrolled ? effectiveTotalItems : localTotalItems;
 
     final double progressRatio = isEnrolled
-        ? (totalItems > 0
-            ? (completedItems / totalItems).clamp(0.0, 1.0)
-            : 0.0)
+        ? (totalItems > 0 ? (completedItems / totalItems).clamp(0.0, 1.0) : 0.0)
         : 0.0;
 
     final int progressPercent = isEnrolled
@@ -3902,45 +3987,44 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         children: [
           // Header Row
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: AppColors.primaryLight,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: const Icon(
-                      Icons.trending_up_rounded,
-                      color: AppColors.primary,
-                      size: 20,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Progress History',
-                        style: GoogleFonts.inter(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
-                        ),
-                      ),
-                      Text(
-                        'Course Activity & Metrics',
-                        style: GoogleFonts.inter(
-                          fontSize: 11,
-                          color: AppColors.textMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: AppColors.primaryLight,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Icon(
+                  Icons.trending_up_rounded,
+                  color: AppColors.primary,
+                  size: 20,
+                ),
               ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Progress History',
+                      style: GoogleFonts.inter(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    Text(
+                      'Course Activity & Metrics',
+                      style: GoogleFonts.inter(
+                        fontSize: 11,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                 decoration: BoxDecoration(
@@ -3983,36 +4067,39 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: const Color(0xFFE2E8F0)),
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _buildMetricCol(
-                  label: 'Completed',
-                  value: '$completedItems / $totalItems',
-                  icon: Icons.task_alt_rounded,
-                  color: AppColors.primary,
-                ),
-                Container(width: 1, height: 26, color: const Color(0xFFCBD5E1)),
-                _buildMetricCol(
-                  key: const Key('course_duration_metric'),
-                  label: 'Course Duration',
-                  aliasLabel: 'Study Time',
-                  value: formattedCourseDuration,
-                  icon: Icons.access_time_rounded,
-                  color: AppColors.primaryHover,
-                ),
-                Container(width: 1, height: 26, color: const Color(0xFFCBD5E1)),
-                _buildMetricCol(
-                  label: 'Status',
-                  value: effectiveStatus,
-                  icon: Icons.flag_rounded,
-                  color: isEnrolled &&
-                          (effectiveStatus == 'In Progress' ||
-                              effectiveStatus == 'Completed')
-                      ? AppColors.primaryDark
-                      : AppColors.textMuted,
-                ),
-              ],
+            child: IntrinsicHeight(
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _buildMetricCol(
+                    label: 'Completed',
+                    value: '$completedItems / $totalItems',
+                    icon: Icons.task_alt_rounded,
+                    color: AppColors.primary,
+                  ),
+                  _buildMetricCol(
+                    key: const Key('course_duration_metric'),
+                    label: 'Duration',
+                    aliasLabel: 'Study Time',
+                    value: formattedCourseDuration,
+                    icon: Icons.access_time_rounded,
+                    color: AppColors.primaryHover,
+                  ),
+                  _buildMetricCol(
+                    label: 'Status',
+                    value: effectiveStatus,
+                    icon: Icons.flag_rounded,
+                    color: isEnrolled &&
+                            (effectiveStatus == 'In Progress' ||
+                                effectiveStatus == 'Completed')
+                        ? AppColors.primaryDark
+                        : AppColors.textMuted,
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 18),
@@ -4084,46 +4171,58 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     required Color color,
     String? aliasLabel,
   }) {
-    return Column(
+    return Padding(
       key: key,
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 13, color: color),
-            const SizedBox(width: 4),
-            Text(
-              label,
-              style: GoogleFonts.inter(
-                fontSize: 11,
-                color: AppColors.textMuted,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            if (aliasLabel != null)
-              SizedBox(
-                width: 0,
-                height: 0,
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 13, color: color),
+              const SizedBox(width: 4),
+              Flexible(
                 child: Text(
-                  aliasLabel,
-                  style: const TextStyle(
-                    fontSize: 0,
-                    color: Colors.transparent,
+                  label,
+                  style: GoogleFonts.inter(
+                    fontSize: 11,
+                    color: AppColors.textMuted,
+                    fontWeight: FontWeight.w500,
                   ),
+                  overflow: TextOverflow.ellipsis,
+                  maxLines: 1,
                 ),
               ),
-          ],
-        ),
-        const SizedBox(height: 3),
-        Text(
-          value,
-          style: GoogleFonts.inter(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            color: AppColors.textPrimary,
+              if (aliasLabel != null)
+                SizedBox(
+                  width: 0,
+                  height: 0,
+                  child: Text(
+                    aliasLabel,
+                    style: const TextStyle(
+                      fontSize: 0,
+                      color: Colors.transparent,
+                    ),
+                  ),
+                ),
+            ],
           ),
-        ),
-      ],
+          const SizedBox(height: 3),
+          Text(
+            value,
+            style: GoogleFonts.inter(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: AppColors.textPrimary,
+            ),
+            overflow: TextOverflow.ellipsis,
+            maxLines: 1,
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ),
     );
   }
 

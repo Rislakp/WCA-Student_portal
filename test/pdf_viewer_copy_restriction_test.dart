@@ -465,6 +465,74 @@ void main() {
       expect(find.text('Expired Signed URL Note'), findsOneWidget);
       expect(refreshCallCount, equals(0));
     });
+
+    testWidgets('responsive dialog bounds adapt to tablet portrait viewport (768 x 1024) without overflowing',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(768, 1024);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: PdfViewerModal(
+              pdfUrl: 'https://example.com/tablet_notes.pdf',
+              title: 'Tablet Pathology Notes',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Tablet Pathology Notes'), findsOneWidget);
+      expect(find.byTooltip('Close'), findsOneWidget);
+      expect(find.byTooltip('Full Screen'), findsOneWidget);
+      expect(find.byTooltip('Switch to Alternate Viewer'), findsOneWidget);
+
+      final dialogFinder = find.byType(Dialog);
+      expect(dialogFinder, findsOneWidget);
+
+      final renderBox = tester.renderObject(dialogFinder) as RenderBox;
+      expect(renderBox.size.width, lessThanOrEqualTo(768));
+      expect(renderBox.size.height, lessThanOrEqualTo(1024));
+    });
+
+    testWidgets('responsive dialog bounds adapt to tablet landscape viewport (1024 x 768) without overflowing',
+        (WidgetTester tester) async {
+      tester.view.physicalSize = const Size(1024, 768);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: PdfViewerModal(
+              pdfUrl: 'https://example.com/tablet_landscape_notes.pdf',
+              title: 'Tablet Landscape Notes',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('Tablet Landscape Notes'), findsOneWidget);
+      expect(find.byTooltip('Close'), findsOneWidget);
+      expect(find.byTooltip('Full Screen'), findsOneWidget);
+      expect(find.byTooltip('Switch to Alternate Viewer'), findsOneWidget);
+
+      final dialogFinder = find.byType(Dialog);
+      expect(dialogFinder, findsOneWidget);
+
+      final renderBox = tester.renderObject(dialogFinder) as RenderBox;
+      expect(renderBox.size.width, lessThanOrEqualTo(1024));
+      expect(renderBox.size.height, lessThanOrEqualTo(768));
+    });
   });
 }
 

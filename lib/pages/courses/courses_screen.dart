@@ -22,8 +22,8 @@ class _CoursesScreenContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final double width = MediaQuery.of(context).size.width;
-    final bool isMobile = width < 680;
-    final bool isTablet = width >= 680 && width < 1024;
+    final bool isMobile = width < 600;
+    final bool isTablet = width >= 600 && width < 1024;
 
     return Scaffold(
       backgroundColor: Colors.white,
