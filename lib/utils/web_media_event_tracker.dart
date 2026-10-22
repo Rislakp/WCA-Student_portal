@@ -62,6 +62,24 @@ class WebMediaEventTracker {
   Timer? _decoderWatchdogTimer;
   int _frozenTickCount = 0;
   double _watchdogLastTime = -1.0;
+  Timer? _bufferingAutoClearTimer;
+
+  void _emitBuffering(bool buffering) {
+    if (_isDisposed) return;
+    _bufferingAutoClearTimer?.cancel();
+    if (buffering) {
+      onBufferingChanged?.call(true);
+      // Aggressive safety timeout: unconditionally force buffering to false after 1000ms
+      // so student is never blocked behind a stuck buffering spinner.
+      _bufferingAutoClearTimer = Timer(const Duration(milliseconds: 1000), () {
+        if (!_isDisposed) {
+          onBufferingChanged?.call(false);
+        }
+      });
+    } else {
+      onBufferingChanged?.call(false);
+    }
+  }
 
   WebMediaEventTracker({
     required this.videoUrl,
@@ -317,7 +335,7 @@ class WebMediaEventTracker {
     // readyState >= 2 (HAVE_CURRENT_DATA) means the first frame has been decoded and is renderable
     if (_getReadyState() >= 2) {
       onCanPlay?.call();
-      onBufferingChanged?.call(false);
+      _emitBuffering(false);
     }
   }
 
@@ -350,7 +368,7 @@ class WebMediaEventTracker {
     _subscriptions.add(el.onCanPlay.listen((_) {
       if (!_isDisposed) {
         onCanPlay?.call();
-        onBufferingChanged?.call(false);
+        _emitBuffering(false);
       }
     }));
     _subscriptions.add(el.onSeeking.listen((_) {
@@ -360,7 +378,7 @@ class WebMediaEventTracker {
       if (!_isDisposed) {
         if (!_isSeekingInProgress) {
           onSeekStateChanged?.call(false);
-          onBufferingChanged?.call(false);
+          _emitBuffering(false);
         }
         _handleDurationChanged();
       }
@@ -375,14 +393,14 @@ class WebMediaEventTracker {
       }
     }));
     _subscriptions.add(el.on['waiting'].listen((_) {
-      if (!_isDisposed) onBufferingChanged?.call(true);
+      if (!_isDisposed) _emitBuffering(true);
     }));
     _subscriptions.add(el.on['stalled'].listen((_) {
       if (!_isDisposed) _handleStallEvent();
     }));
     _subscriptions.add(el.onPlaying.listen((_) {
       if (!_isDisposed) {
-        onBufferingChanged?.call(false);
+        _emitBuffering(false);
         onPlayStateChanged?.call(true);
       }
     }));
@@ -420,7 +438,7 @@ class WebMediaEventTracker {
           case 'canplay':
             _notifyActiveSeekFrameReady(force: true);
             onCanPlay?.call();
-            onBufferingChanged?.call(false);
+            _emitBuffering(false);
             break;
           case 'seeking':
             onSeekStateChanged?.call(true);
@@ -429,19 +447,19 @@ class WebMediaEventTracker {
             _notifyActiveSeekFrameReady(force: false);
             if (!_isSeekingInProgress) {
               onSeekStateChanged?.call(false);
-              onBufferingChanged?.call(false);
+              _emitBuffering(false);
             }
             _handleDurationChanged();
             break;
           case 'waiting':
-            onBufferingChanged?.call(true);
+            _emitBuffering(true);
             break;
           case 'stalled':
             _handleStallEvent();
             break;
           case 'playing':
             _notifyActiveSeekFrameReady();
-            onBufferingChanged?.call(false);
+            _emitBuffering(false);
             onPlayStateChanged?.call(true);
             break;
           case 'pause':
@@ -651,7 +669,7 @@ class WebMediaEventTracker {
         _lastReportedTime = curSec;
         // As long as currentTime is advancing, frames are actively playing:
         // ensure any stale buffering indicator is dismissed immediately.
-        onBufferingChanged?.call(false);
+        _emitBuffering(false);
       }
       final pos = Duration(milliseconds: (curSec * 1000).round());
       onPositionUpdate?.call(pos);
@@ -851,7 +869,7 @@ class WebMediaEventTracker {
   void _handleStallEvent() {
     if (_isDisposed) return;
     if (!isPaused() && !isEnded() && !isDataAvailableForPlayback()) {
-      onBufferingChanged?.call(true);
+      _emitBuffering(true);
     }
   }
 
@@ -868,7 +886,7 @@ class WebMediaEventTracker {
 
     // 1. Clear stale buffering state if data is ready for playback
     if (dataAvailable || (readyState >= 3 && !_isSeekingInProgress)) {
-      onBufferingChanged?.call(false);
+      _emitBuffering(false);
     }
 
     final now = DateTime.now();
@@ -878,7 +896,7 @@ class WebMediaEventTracker {
       _lastAdvancingTime = curSec;
       _lastAdvancingTimestamp = now;
       _stallRecoveryAttempts = 0;
-      onBufferingChanged?.call(false);
+      _emitBuffering(false);
       return;
     }
 
@@ -892,15 +910,15 @@ class WebMediaEventTracker {
       return;
     }
 
-    // 3. Fast-recovery watchdog (1.5 s):
+    // 3. Fast-recovery watchdog (1.0 s):
     //    If the element is paused, has decodable data (readyState >= 2), but
     //    playback was expected (the modal thinks we're playing), nudge play().
     //    This catches the case where a seek completed and the browser paused
     //    the element while play() was swallowed by a DOMException.
-    if (paused && dataAvailable && readyState >= 2 && stallMs >= 1500) {
+    if (paused && dataAvailable && readyState >= 2 && stallMs >= 1000) {
       debugPrint('[WebMediaEventTracker] Fast-recovery: element paused with data ready – nudging play()');
       _safePlay();
-      onBufferingChanged?.call(false);
+      _emitBuffering(false);
       return;
     }
 
@@ -910,32 +928,25 @@ class WebMediaEventTracker {
       return;
     }
 
-    // If the browser is actively downloading data over the network (netState == 2: NETWORK_LOADING),
-    // it is buffering normally — reset stall timestamp and do not trigger destructive aborts
-    if (netState == 2) {
-      _lastAdvancingTimestamp = now;
-      return;
-    }
-
-    // 4. Playback stall detection:
-    // Video is supposed to be playing (!paused && !ended), but currentTime hasn't moved for >= 3.0s
-    if (stallMs >= 3000 && (!dataAvailable || readyState < 3)) {
-      onBufferingChanged?.call(true);
+    // 4. Aggressive Playback stall detection (1-second threshold):
+    // Video is supposed to be playing (!paused && !ended), but currentTime hasn't moved for >= 1.0s (1000ms).
+    // Note: When streaming large WebM recordings, an HTTP Range request can stall indefinitely even if
+    // netState == 2 (NETWORK_LOADING). Rather than hanging for up to 1 minute, we immediately trigger
+    // forceAggressiveRecovery() to nudge the cluster offset and force a Range re-request.
+    if (stallMs >= 1000 && (!dataAvailable || readyState < 3)) {
+      _emitBuffering(true);
 
       if (_lastStallRecoveryAttempt == null ||
-          now.difference(_lastStallRecoveryAttempt!).inMilliseconds >= 3000) {
+          now.difference(_lastStallRecoveryAttempt!).inMilliseconds >= 1000) {
         _lastStallRecoveryAttempt = now;
         _stallRecoveryAttempts++;
 
         debugPrint('[WebMediaEventTracker] Playback stall detected at ${curSec.toStringAsFixed(2)}s '
             '(stallMs: $stallMs, readyState: $readyState, netState: $netState, attempt: $_stallRecoveryAttempts)');
 
-        if (_stallRecoveryAttempts <= 2) {
-          play();
-        } else if (_stallRecoveryAttempts == 3) {
-          _recoverStalledDecoder();
-          play();
-        } else if (_stallRecoveryAttempts >= 4) {
+        forceAggressiveRecovery();
+
+        if (_stallRecoveryAttempts >= 4) {
           onStallTimeout?.call();
         }
       }
@@ -945,10 +956,10 @@ class WebMediaEventTracker {
   /// Dedicated decoder freeze watchdog — runs every 1 second.
   ///
   /// Tracks whether `currentTime` has changed between ticks while the video
-  /// is supposed to be playing.  If `currentTime` stays frozen for 2
-  /// consecutive ticks (≈2 seconds), the WebM cluster decoder is assumed
-  /// stuck on an unindexed boundary.  Recovery: micro-seek nudge (+50 ms)
-  /// followed by `_safePlay()` to break the lock.
+  /// is supposed to be playing. If `currentTime` stays frozen for 1 full second
+  /// (1 tick without advance), the WebM cluster decoder or HTTP Range request is
+  /// assumed stuck on an unindexed boundary. Recovery: immediate micro-seek nudge (+50 ms)
+  /// and `_safePlay()` to break the lock and force Range re-request.
   void _startDecoderWatchdog() {
     _decoderWatchdogTimer?.cancel();
     _frozenTickCount = 0;
@@ -975,7 +986,7 @@ class WebMediaEventTracker {
       // Check if currentTime has advanced since last tick
       if (_watchdogLastTime >= 0 &&
           (curSec - _watchdogLastTime).abs() < 0.01) {
-        // currentTime did NOT advance
+        // currentTime did NOT advance for 1 full second
         _frozenTickCount++;
       } else {
         // Playback is progressing normally
@@ -983,16 +994,16 @@ class WebMediaEventTracker {
       }
       _watchdogLastTime = curSec;
 
-      // 2 consecutive frozen ticks → decoder freeze detected
-      if (_frozenTickCount >= 2) {
+      // 1-second threshold (1 full second frozen): trigger aggressive recovery immediately
+      if (_frozenTickCount >= 1) {
         debugPrint(
-          '[WebMediaEventTracker] Decoder freeze detected at '
+          '[WebMediaEventTracker] Decoder freeze / stall detected at '
           '${curSec.toStringAsFixed(2)}s '
-          '(frozen $_frozenTickCount ticks, readyState: ${_getReadyState()}) '
-          '– performing nudge + safePlay recovery',
+          '(frozen $_frozenTickCount tick(s), readyState: ${_getReadyState()}) '
+          '– triggering aggressive recovery',
         );
         _frozenTickCount = 0;
-        _recoverStalledDecoder();
+        forceAggressiveRecovery();
       }
     });
   }
@@ -1058,7 +1069,7 @@ class WebMediaEventTracker {
     final seekGen = ++_activeSeekGeneration;
     _isSeekingInProgress = true;
     onSeekStateChanged?.call(true);
-    onBufferingChanged?.call(true);
+    _emitBuffering(true);
 
     final completer = Completer<bool>();
     _pendingSeekCompleter = completer;
@@ -1146,7 +1157,7 @@ class WebMediaEventTracker {
         _lastStallRecoveryAttempt = null;
         _stallRecoveryAttempts = 0;
         onSeekStateChanged?.call(false);
-        onBufferingChanged?.call(false);
+        _emitBuffering(false);
         _emitPosition();
       }
     }
@@ -1261,23 +1272,29 @@ class WebMediaEventTracker {
     }
   }
 
-  /// Recovers a stalled decoder by nudging currentTime past the active frame boundary.
-  /// Guarded to never abort active seeks or in-flight HTTP Range downloads.
-  void _recoverStalledDecoder() {
-    if (_isSeekingInProgress || _isElementSeeking() || _getNetworkState() == 2) {
+  double _getVideoCurrentTime() => _getCurrentTimeSec();
+  void _setVideoCurrentTime(double sec) => _setCurrentTimeSec(sec);
+
+  /// Forces aggressive recovery when a stall or decoder freeze is detected.
+  /// Executes a tiny seek nudge to break decoder locks and force the browser
+  /// to re-issue HTTP Range requests for stalled cluster streams.
+  void forceAggressiveRecovery() {
+    if (_isSeekingInProgress || _isElementSeeking()) {
       return;
     }
     try {
-      final cur = _getCurrentTimeSec();
-      final nudge = cur + 0.05;
-      _setCurrentTimeSec(nudge);
-      // After nudging currentTime, explicitly call play() to break the
-      // decoder lock.  _safePlay() wraps in try/catch so DOMExceptions
-      // from rapid scrubbing are silently ignored.
+      final current = _getVideoCurrentTime();
+      // Tiny seek nudge forward and back to force browser to re-issue Range request
+      _setVideoCurrentTime(current + 0.05);
       _safePlay();
     } catch (e) {
-      debugPrint('[WebMediaEventTracker] Stall recovery nudge error: $e');
+      debugPrint('Aggressive recovery error: $e');
     }
+  }
+
+  /// Recovers a stalled decoder by delegating to forceAggressiveRecovery.
+  void recoverStalledDecoder() {
+    forceAggressiveRecovery();
   }
 
   /// Synchronous fallback for legacy seek calls
@@ -1436,6 +1453,7 @@ class WebMediaEventTracker {
     _searchTimer?.cancel();
     _pollTimer?.cancel();
     _decoderWatchdogTimer?.cancel();
+    _bufferingAutoClearTimer?.cancel();
 
     if (_jsCallbackKey != null) {
       try {

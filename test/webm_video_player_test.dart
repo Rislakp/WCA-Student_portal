@@ -276,6 +276,37 @@ void main() {
 
       tracker.dispose();
     });
+
+    test('forceAggressiveRecovery executes safely and recovers stalled decoder without throwing', () {
+      final tracker = WebMediaEventTracker(
+        videoUrl: 'https://example.com/test_aggressive_stall.webm',
+      );
+
+      expect(() => tracker.forceAggressiveRecovery(), returnsNormally);
+      expect(() => tracker.recoverStalledDecoder(), returnsNormally);
+
+      tracker.dispose();
+    });
+
+    test('Tracker buffering callback auto-clears to false after 1000ms safety timeout', () async {
+      bool? lastBufferingState;
+      final tracker = WebMediaEventTracker(
+        videoUrl: 'https://example.com/test_buffering_clear.webm',
+        onBufferingChanged: (buffering) {
+          lastBufferingState = buffering;
+        },
+      );
+
+      // Trigger seek which emits buffering
+      tracker.seekTo(10000.0);
+      expect(lastBufferingState, isTrue);
+
+      // Wait past 1000ms safety timeout
+      await Future.delayed(const Duration(milliseconds: 1100));
+      expect(lastBufferingState, isFalse);
+
+      tracker.dispose();
+    });
   });
 
   group('5. VideoPlayerModal - WebM Playback & Controls Tests', () {

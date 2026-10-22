@@ -150,6 +150,28 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     );
   }
 
+  /// Unconditionally forces buffering spinner off after 1 second (1000ms)
+  /// so the student can always interact with the player without getting trapped.
+  void _setBuffering(bool buffering) {
+    if (!mounted) return;
+    if (buffering) {
+      if (!_isBuffering) {
+        setState(() => _isBuffering = true);
+      }
+      _bufferingWatchdogTimer?.cancel();
+      _bufferingWatchdogTimer = Timer(const Duration(milliseconds: 1000), () {
+        if (mounted && _isBuffering) {
+          setState(() => _isBuffering = false);
+        }
+      });
+    } else {
+      _bufferingWatchdogTimer?.cancel();
+      if (_isBuffering) {
+        setState(() => _isBuffering = false);
+      }
+    }
+  }
+
   bool _isMobileEnv() {
     if (mounted) {
       try {
@@ -341,10 +363,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
               });
             },
             onBufferingChanged: (buffering) {
-              if (!mounted) return;
-              if (_isBuffering != buffering) {
-                setState(() => _isBuffering = buffering);
-              }
+              _setBuffering(buffering);
             },
             onEnded: () {
               if (!mounted) return;
@@ -478,17 +497,17 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       // actual readyState and buffered ranges, avoiding video_player_web's stale waiting state.
       if (_webTracker != null && _webTracker!.isDataAvailableForPlayback()) {
         if (_isBuffering) {
-          _isBuffering = false;
+          _setBuffering(false);
         }
       } else if (isBuffering && (isPlaying || _isPlaying)) {
-        _isBuffering = false;
+        _setBuffering(false);
       }
     } else {
       // Only show buffering spinner if video is NOT actively playing
       if (isBuffering && (isPlaying || _isPlaying)) {
-        _isBuffering = false;
+        _setBuffering(false);
       } else if (isBuffering != _isBuffering) {
-        _isBuffering = isBuffering;
+        _setBuffering(isBuffering);
       }
     }
 
@@ -1504,14 +1523,16 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
               aspectRatio: _getVideoAspectRatio(),
               child: VideoPlayer(controller),
             ),
-            // Buffering spinner: shown when genuinely buffering and not ended
+            // Buffering spinner: shown when genuinely buffering and not ended (never blocks interaction)
             if (_isBuffering && !isEnded)
-              const SizedBox(
-                width: 44,
-                height: 44,
-                child: CircularProgressIndicator(
-                  color: AppColors.primary,
-                  strokeWidth: 3.5,
+              const IgnorePointer(
+                child: SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: CircularProgressIndicator(
+                    color: AppColors.primary,
+                    strokeWidth: 3.5,
+                  ),
                 ),
               ),
             // YouTube-style center playback controls (Backward 10s, Play/Pause, Forward 10s)
