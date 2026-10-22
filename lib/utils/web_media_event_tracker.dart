@@ -58,6 +58,11 @@ class WebMediaEventTracker {
   int _stallRecoveryAttempts = 0;
   DateTime? _lastStallRecoveryAttempt;
 
+  // Dedicated decoder freeze watchdog state
+  Timer? _decoderWatchdogTimer;
+  int _frozenTickCount = 0;
+  double _watchdogLastTime = -1.0;
+
   WebMediaEventTracker({
     required this.videoUrl,
     this.playerId,
@@ -301,6 +306,9 @@ class WebMediaEventTracker {
       _checkPlayingState();
       _checkBufferingAndStallWatchdog();
     });
+
+    // Start dedicated 1-second decoder freeze watchdog
+    _startDecoderWatchdog();
 
     if (_getReadyState() >= 1) {
       _handleMetadataLoaded();
@@ -934,6 +942,61 @@ class WebMediaEventTracker {
     }
   }
 
+  /// Dedicated decoder freeze watchdog — runs every 1 second.
+  ///
+  /// Tracks whether `currentTime` has changed between ticks while the video
+  /// is supposed to be playing.  If `currentTime` stays frozen for 2
+  /// consecutive ticks (≈2 seconds), the WebM cluster decoder is assumed
+  /// stuck on an unindexed boundary.  Recovery: micro-seek nudge (+50 ms)
+  /// followed by `_safePlay()` to break the lock.
+  void _startDecoderWatchdog() {
+    _decoderWatchdogTimer?.cancel();
+    _frozenTickCount = 0;
+    _watchdogLastTime = -1.0;
+
+    _decoderWatchdogTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (_isDisposed) {
+        timer.cancel();
+        return;
+      }
+
+      final curSec = _getCurrentTimeSec();
+      final paused = isPaused();
+      final ended = isEnded();
+      final seeking = _isSeekingInProgress || _isElementSeeking();
+
+      // Only monitor while the video is supposed to be playing
+      if (paused || ended || seeking || _isDocumentHidden()) {
+        _frozenTickCount = 0;
+        _watchdogLastTime = curSec;
+        return;
+      }
+
+      // Check if currentTime has advanced since last tick
+      if (_watchdogLastTime >= 0 &&
+          (curSec - _watchdogLastTime).abs() < 0.01) {
+        // currentTime did NOT advance
+        _frozenTickCount++;
+      } else {
+        // Playback is progressing normally
+        _frozenTickCount = 0;
+      }
+      _watchdogLastTime = curSec;
+
+      // 2 consecutive frozen ticks → decoder freeze detected
+      if (_frozenTickCount >= 2) {
+        debugPrint(
+          '[WebMediaEventTracker] Decoder freeze detected at '
+          '${curSec.toStringAsFixed(2)}s '
+          '(frozen $_frozenTickCount ticks, readyState: ${_getReadyState()}) '
+          '– performing nudge + safePlay recovery',
+        );
+        _frozenTickCount = 0;
+        _recoverStalledDecoder();
+      }
+    });
+  }
+
   /// Returns all seekable ranges in seconds [[start, end], ...].
   List<List<double>> getSeekableRangesSec() {
     final List<List<double>> ranges = [];
@@ -1208,7 +1271,13 @@ class WebMediaEventTracker {
       final cur = _getCurrentTimeSec();
       final nudge = cur + 0.05;
       _setCurrentTimeSec(nudge);
-    } catch (_) {}
+      // After nudging currentTime, explicitly call play() to break the
+      // decoder lock.  _safePlay() wraps in try/catch so DOMExceptions
+      // from rapid scrubbing are silently ignored.
+      _safePlay();
+    } catch (e) {
+      debugPrint('[WebMediaEventTracker] Stall recovery nudge error: $e');
+    }
   }
 
   /// Synchronous fallback for legacy seek calls
@@ -1366,6 +1435,7 @@ class WebMediaEventTracker {
     _isDisposed = true;
     _searchTimer?.cancel();
     _pollTimer?.cancel();
+    _decoderWatchdogTimer?.cancel();
 
     if (_jsCallbackKey != null) {
       try {
