@@ -885,7 +885,10 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
 
     try {
       if (kIsWeb && _webTracker != null) {
-        await _webTracker!.seekTo(clampedMs);
+        // Use seekAndPlay() which awaits the seek, then defers play() until
+        // readyState >= 2 (canplay), preventing the "play() interrupted by seek"
+        // DOMException that fires when play() races an in-flight HTTP-Range fetch.
+        await _webTracker!.seekAndPlay(clampedMs, shouldPlay: shouldPlay);
       } else {
         await _controller!.seekTo(targetDuration);
       }
@@ -906,23 +909,28 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           final isAtEnd = MediaDurationFormatter.isValidDuration(_controller!.value.duration) &&
               _controller!.value.duration > Duration.zero &&
               _position >= _controller!.value.duration;
+          // seekAndPlay() already triggered play() on the HTML5 element.
+          // Still sync the controller state so the controller-level value.isPlaying
+          // stays consistent with the tracker. For native MP4 we call play() here.
           if (!isAtEnd) {
-            if (kIsWeb && _webTracker != null) {
-              _webTracker?.play();
-              if (MediaDurationFormatter.isValidDuration(_controller!.value.duration) &&
-                  _controller!.value.duration > Duration.zero &&
-                  _controller!.value.position != _controller!.value.duration) {
-                _controller?.play().catchError((_) {});
-              }
-            } else {
+            if (!kIsWeb) {
               await _controller?.play();
+            }
+            // For Web: tracker play() was already issued inside seekAndPlay().
+            // Guard: if the controller duration is known and valid, keep the
+            // controller state in sync (it is a lightweight no-op on web).
+            if (kIsWeb &&
+                MediaDurationFormatter.isValidDuration(_controller!.value.duration) &&
+                _controller!.value.duration > Duration.zero &&
+                _controller!.value.position != _controller!.value.duration) {
+              _controller?.play().catchError((_) {});
             }
           }
           if (mounted) setState(() => _isPlaying = !isAtEnd);
         } else {
-          if (kIsWeb && _webTracker != null) {
-            _webTracker?.pause();
-          } else {
+          // Paused case – seekAndPlay() already called pause() on the tracker.
+          // Mirror state to native controller for consistency.
+          if (!kIsWeb) {
             await _controller?.pause();
           }
           if (mounted) {

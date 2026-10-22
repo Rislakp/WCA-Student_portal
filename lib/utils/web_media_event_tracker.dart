@@ -1062,6 +1062,115 @@ class WebMediaEventTracker {
     }
   }
 
+  /// Seeks to [targetMs] and then—only once the browser has a decodable frame
+  /// ready (readyState ≥ 2 / canplay event)—calls play() if [shouldPlay] is true.
+  ///
+  /// This prevents the "play() request was interrupted by a call to pause()" /
+  /// "play() request was interrupted because the media was removed" DOMException
+  /// that occurs on WebM when play() is fired before the browser finishes
+  /// delivering the HTTP-Range data for the new position.
+  ///
+  /// Strategy:
+  ///  1. Await seekTo() – it already awaits the `seeked` DOM event + readyState poll.
+  ///  2. If the element still lacks data (readyState < 2), wait for the next
+  ///     `canplay` / `playing` event (up to 3 s) before calling play().
+  ///  3. play() is wrapped in try/catch so rapid scrubbing never surfaces as an error.
+  Future<void> seekAndPlay(double targetMs, {bool shouldPlay = true}) async {
+    if (_isDisposed) return;
+
+    // 1. Perform the seek and wait for the element to stop seeking.
+    await seekTo(targetMs);
+
+    if (_isDisposed) return;
+
+    // 2. If playback is not requested, just ensure the element is paused.
+    if (!shouldPlay) {
+      pause();
+      return;
+    }
+
+    // 3. Check whether the browser already has enough data to start decoding.
+    //    readyState values:
+    //      0 = HAVE_NOTHING, 1 = HAVE_METADATA,
+    //      2 = HAVE_CURRENT_DATA, 3 = HAVE_FUTURE_DATA, 4 = HAVE_ENOUGH_DATA
+    final rs = _getReadyState();
+    final dataReady = rs >= 2 || isDataAvailableForPlayback();
+
+    if (dataReady) {
+      // Data is already available – play immediately.
+      _safePlay();
+    } else {
+      // Data not yet decoded: wait for canplay / playing (max 3 s) then play.
+      final readyCompleter = Completer<void>();
+      StreamSubscription? canPlaySub;
+      StreamSubscription? playingSub;
+      Timer? fallbackTimer;
+
+      void resolveAndPlay() {
+        if (!readyCompleter.isCompleted) {
+          canPlaySub?.cancel();
+          playingSub?.cancel();
+          fallbackTimer?.cancel();
+          readyCompleter.complete();
+        }
+      }
+
+      // Listen on the Dart element when available, otherwise rely on the
+      // existing JS hook (the poll in seekTo already registered these).
+      if (_attachedElement != null) {
+        canPlaySub = _attachedElement!.onCanPlay.listen((_) => resolveAndPlay());
+        playingSub = _attachedElement!.onPlaying.listen((_) => resolveAndPlay());
+      } else {
+        // For JS-only elements, poll readyState every 50 ms.
+        Timer.periodic(const Duration(milliseconds: 50), (t) {
+          if (_isDisposed || readyCompleter.isCompleted) {
+            t.cancel();
+            return;
+          }
+          if (_getReadyState() >= 2 || isDataAvailableForPlayback()) {
+            t.cancel();
+            resolveAndPlay();
+          }
+        });
+      }
+
+      // 3 s safety net – call play anyway so the student is never stuck waiting.
+      fallbackTimer = Timer(const Duration(seconds: 3), resolveAndPlay);
+
+      await readyCompleter.future;
+
+      if (!_isDisposed) {
+        _safePlay();
+      }
+    }
+  }
+
+  /// Calls play() on the underlying HTML5 element with a defensive try/catch
+  /// so that a "play() interrupted" DOMException from rapid scrubbing is
+  /// silently ignored rather than surfacing as an unhandled error.
+  void _safePlay() {
+    if (_attachedElement != null) {
+      try {
+        final dynamic res = _attachedElement!.play();
+        if (res is Future) {
+          res.catchError((e) {
+            debugPrint('[WebMediaEventTracker] play() interrupted (ignored): $e');
+          });
+        }
+        return;
+      } catch (e) {
+        debugPrint('[WebMediaEventTracker] play() synchronous error (ignored): $e');
+      }
+    }
+    if (_attachedJsElement != null) {
+      try {
+        js.context.callMethod('eval', [
+          '(function(v) { if (v && v.play) { var p = v.play(); if (p && p.catch) p.catch(function(e){ /* interrupted seek – ignored */ }); } })'
+        ])?.apply([_attachedJsElement]);
+      } catch (_) {}
+    }
+  }
+
   /// Recovers a stalled decoder by nudging currentTime past the active frame boundary.
   /// Guarded to never abort active seeks or in-flight HTTP Range downloads.
   void _recoverStalledDecoder() {
