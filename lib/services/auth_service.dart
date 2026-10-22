@@ -249,6 +249,11 @@ class AuthService {
         } else if (response.statusCode == 403) {
           errorMessage =
               'Your account has been rejected by the admin. You cannot log in.';
+        } else if (response.statusCode == 504 ||
+            response.statusCode == 502 ||
+            response.statusCode == 503) {
+          errorMessage =
+              'The server gateway is warming up and took longer than expected to respond. Please try logging in again in a moment.';
         } else {
           errorMessage =
               'Login failed (Status ${response.statusCode}). Please check your credentials.';

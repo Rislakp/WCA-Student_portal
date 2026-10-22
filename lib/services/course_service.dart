@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -18,8 +19,16 @@ class CourseService {
   /// Fetches the complete authenticated enrollment list from `/api/student/courses`.
   /// This endpoint is already scoped to the student; never narrow it to the
   /// legacy single-course profile field.
+  /// Default timeout for curriculum loading that accommodates Render cold starts
+  /// and complex course module queries without prematurely failing.
+  static const Duration curriculumRequestTimeout = Duration(seconds: 35);
+
   static final Map<String, Future<List<CourseModel>>> _inFlightActiveCourses =
       {};
+  static final Map<String, Future<CourseModel?>> _inFlightCourseById = {};
+
+  @visibleForTesting
+  static void clearInFlightCourseById() => _inFlightCourseById.clear();
 
   @visibleForTesting
   static Map<String, dynamic>? extractCoursePayload(dynamic decoded) {
@@ -490,16 +499,34 @@ class CourseService {
     final cleanId = id.trim();
     if (cleanId.isEmpty) return null;
 
-    UserModel? currentUser = await _authService.getCurrentUser();
-    if (currentUser == null ||
-        (currentUser.registeredCourseId == null &&
-            currentUser.course == null)) {
-      try {
-        currentUser = await _authService.fetchUserProfile();
-      } catch (_) {}
+    final token = await _authService.getToken();
+    final cacheKey = '$cleanId|${token?.hashCode ?? 'unauth'}';
+    if (_inFlightCourseById.containsKey(cacheKey)) {
+      debugPrint(
+          'CourseService: Deduplicating in-flight getCourseById: $cacheKey');
+      return _inFlightCourseById[cacheKey]!;
     }
 
-    final registeredCourseId = currentUser?.registeredCourseId ?? cleanId;
+    final future = _getCourseByIdInternal(
+      primaryId: cleanId,
+      token: token,
+    );
+    _inFlightCourseById[cacheKey] = future;
+    try {
+      final res = await future;
+      return res;
+    } finally {
+      _inFlightCourseById.remove(cacheKey);
+    }
+  }
+
+  Future<CourseModel?> _getCourseByIdInternal({
+    required String primaryId,
+    String? token,
+  }) async {
+    UserModel? currentUser = await _authService.getCurrentUser();
+
+    final registeredCourseId = currentUser?.registeredCourseId ?? primaryId;
     final registeredCourseName =
         currentUser?.registeredCourseName ?? currentUser?.name ?? "Student";
 
@@ -508,23 +535,27 @@ class CourseService {
     debugPrint('registeredCourseName: $registeredCourseName');
 
     final candidateUrls = [
-      Uri.parse(ApiConstants.studentCourseLearn(cleanId)),
-      Uri.parse(ApiConstants.courseLearn(cleanId)),
-      Uri.parse(ApiConstants.directCourseLearn(cleanId)),
+      Uri.parse(ApiConstants.studentCourseLearn(primaryId)),
+      Uri.parse(ApiConstants.courseLearn(primaryId)),
+      Uri.parse(ApiConstants.directCourseLearn(primaryId)),
     ];
 
-    final token = await _authService.getToken();
     final headers = {
       'Accept': 'application/json',
       if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
     };
 
-    for (final url in candidateUrls) {
+    Object? lastError;
+
+    for (var i = 0; i < candidateUrls.length; i++) {
+      final url = candidateUrls[i];
+      final isLastCandidate = i == candidateUrls.length - 1;
+
       try {
         debugPrint('CourseService.getCourseById -> GET $url');
         final response = await _client
             .get(url, headers: headers)
-            .timeout(const Duration(seconds: 12));
+            .timeout(curriculumRequestTimeout);
 
         debugPrint('[LEARNING API]');
         debugPrint('GET $url');
@@ -585,7 +616,7 @@ class CourseService {
             final courseIdVal = (courseData['_id'] ??
                     courseData['id'] ??
                     courseData['courseId'] ??
-                    cleanId)
+                    primaryId)
                 .toString();
             final courseTitleVal = (courseData['courseTitle'] ??
                     courseData['title'] ??
@@ -706,7 +737,11 @@ class CourseService {
           throw Exception('Authentication required. Please log in again.');
         } else if (response.statusCode == 403) {
           throw Exception('You do not have access to this course content.');
-        } else if (response.statusCode != 404) {
+        } else if (!isLastCandidate) {
+          debugPrint(
+              'Non-200 status ${response.statusCode} on $url, falling through to next candidate');
+          continue;
+        } else {
           final message = _responseMessage(
             response.body,
             'Unable to load course curriculum (HTTP ${response.statusCode}).',
@@ -714,9 +749,30 @@ class CourseService {
           throw Exception(message);
         }
       } catch (e) {
+        if (e is Exception &&
+            (e.toString().contains('Authentication required') ||
+                e.toString().contains('do not have access'))) {
+          rethrow;
+        }
         debugPrint('CourseService.getCourseById request error for $url: $e');
-        rethrow;
+        lastError = e;
+        if (e is TimeoutException) {
+          lastError = Exception(
+            'Course curriculum request timed out. Please check your connection and tap Retry.',
+          );
+        }
+        if (isLastCandidate) {
+          if (lastError is Exception) throw lastError;
+          throw Exception(lastError.toString());
+        }
+        // Fall through to next candidate URL
+        continue;
       }
+    }
+
+    if (lastError != null) {
+      if (lastError is Exception) throw lastError;
+      throw Exception(lastError.toString());
     }
     throw Exception('Course curriculum was not found (HTTP 404).');
   }

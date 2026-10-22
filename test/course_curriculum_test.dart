@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -85,4 +86,78 @@ void main() {
     );
     expect(requestCount, 1);
   });
+
+  test('curriculumRequestTimeout is bounded to allow for Render cold starts', () {
+    expect(CourseService.curriculumRequestTimeout.inSeconds, greaterThanOrEqualTo(30));
+    expect(CourseService.curriculumRequestTimeout.inSeconds, lessThanOrEqualTo(60));
+  });
+
+  test('getCourseById falls through to alternate candidate URL on 404', () async {
+    final requestedPaths = <String>[];
+    final service = CourseService(
+      authService: _FakeAuthService(),
+      client: MockClient((request) async {
+        requestedPaths.add(request.url.path);
+        if (request.url.path.contains('/student/courses/')) {
+          return http.Response('{"message":"Not found"}', 404);
+        }
+        return http.Response(
+          '{"success":true,"data":{"course":{"_id":"course-alt-id","title":"Fallback Course"},"modules":[]}}',
+          200,
+        );
+      }),
+    );
+
+    final course = await service.getCourseById('course-alt-id');
+    expect(course, isNotNull);
+    expect(course!.title, 'Fallback Course');
+    expect(requestedPaths.length, greaterThanOrEqualTo(2));
+  });
+
+  test('getCourseById deduplicates simultaneous in-flight requests', () async {
+    CourseService.clearInFlightCourseById();
+    var backendCalls = 0;
+    final service = CourseService(
+      authService: _FakeAuthService(),
+      client: MockClient((request) async {
+        backendCalls++;
+        await Future.delayed(const Duration(milliseconds: 50));
+        return http.Response(
+          '{"success":true,"data":{"course":{"_id":"course-dedup-id","title":"Dedup Course"},"modules":[]}}',
+          200,
+        );
+      }),
+    );
+
+    final results = await Future.wait([
+      service.getCourseById('course-dedup-id'),
+      service.getCourseById('course-dedup-id'),
+      service.getCourseById('course-dedup-id'),
+    ]);
+
+    expect(backendCalls, 1);
+    expect(results[0]?.title, 'Dedup Course');
+    expect(results[1]?.title, 'Dedup Course');
+    expect(results[2]?.title, 'Dedup Course');
+  });
+
+  test('getCourseById transforms TimeoutException to helpful message', () async {
+    CourseService.clearInFlightCourseById();
+    final service = CourseService(
+      authService: _FakeAuthService(),
+      client: MockClient((_) async {
+        throw TimeoutException('Connection timed out');
+      }),
+    );
+
+    await expectLater(
+      service.getCourseById('slow-course-id'),
+      throwsA(isA<Exception>().having(
+        (e) => e.toString(),
+        'message',
+        contains('timed out. Please check your connection and tap Retry.'),
+      )),
+    );
+  });
 }
+

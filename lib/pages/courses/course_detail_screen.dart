@@ -88,33 +88,23 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     }
   }
 
-  Future<void> _fetchCourseDetails() async {
+  Future<void> _fetchCourseDetails({bool isRetry = false}) async {
+    if (_isLoadingCourse && !isRetry) return;
     setState(() {
       _isLoadingCourse = true;
       _courseLoadError = null;
     });
     try {
-      final detailedCourse =
+      CourseModel? fetched =
           await _courseService.getCourseById(_course.courseId);
-      final progressData =
-          await _courseService.getCourseProgress(_course.courseId);
-      if (detailedCourse != null && mounted) {
-        CourseProgressModel? parsedProgress;
-        if (progressData != null) {
-          parsedProgress = CourseProgressModel.fromJson(progressData);
-          debugPrint(
-            '[COURSE PROGRESS RESPONSE]\n'
-            'totalItems: ${parsedProgress.totalItems}\n'
-            'completedItems: ${parsedProgress.completedItems}\n'
-            'completedItemIds: ${parsedProgress.completedItemIds}\n'
-            'progressPercentage: ${parsedProgress.progressPercentage}%\n'
-            'progress: ${parsedProgress.progress}\n'
-            'studyTimeSeconds: ${parsedProgress.studyTimeSeconds}\n'
-            'studyTimeHours: ${parsedProgress.studyTimeHours}\n'
-            'status: ${parsedProgress.status}',
-          );
-        }
+      if (fetched == null &&
+          _course.id.isNotEmpty &&
+          _course.id != _course.courseId) {
+        fetched = await _courseService.getCourseById(_course.id);
+      }
 
+      final detailedCourse = fetched;
+      if (detailedCourse != null && mounted) {
         final resolvedDuration = (detailedCourse.totalDurationMinutes != null &&
                 detailedCourse.totalDurationMinutes! > 0)
             ? detailedCourse.totalDurationMinutes
@@ -134,19 +124,45 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             totalDurationMinutes: resolvedDuration,
             modules: resolvedModules,
           );
-          _apiProgress = parsedProgress;
           _courseLoadError = null;
-          _serverLessonProgress
-            ..clear()
-            ..addAll(_extractLessonProgress(progressData));
-          _apiStudyTimeHours = parsedProgress?.studyTimeHours ??
-              _extractStudyTimeHours(progressData);
-          _hydrateActivityLogs();
-          _logContentItemBreakdown(detailedCourse);
           if (_course.modules.isNotEmpty) {
             _expandedModules[0] = true;
           }
         });
+        _hydrateActivityLogs();
+        _logContentItemBreakdown(detailedCourse);
+
+        // Fetch independent progress asynchronously so it does not block or fail curriculum
+        try {
+          final progressData =
+              await _courseService.getCourseProgress(_course.courseId);
+          if (progressData != null && mounted) {
+            final parsedProgress = CourseProgressModel.fromJson(progressData);
+            debugPrint(
+              '[COURSE PROGRESS RESPONSE]\n'
+              'totalItems: ${parsedProgress.totalItems}\n'
+              'completedItems: ${parsedProgress.completedItems}\n'
+              'completedItemIds: ${parsedProgress.completedItemIds}\n'
+              'progressPercentage: ${parsedProgress.progressPercentage}%\n'
+              'progress: ${parsedProgress.progress}\n'
+              'studyTimeSeconds: ${parsedProgress.studyTimeSeconds}\n'
+              'studyTimeHours: ${parsedProgress.studyTimeHours}\n'
+              'status: ${parsedProgress.status}',
+            );
+            setState(() {
+              _apiProgress = parsedProgress;
+              _serverLessonProgress
+                ..clear()
+                ..addAll(_extractLessonProgress(progressData));
+              _apiStudyTimeHours = parsedProgress.studyTimeHours > 0
+                  ? parsedProgress.studyTimeHours
+                  : _extractStudyTimeHours(progressData);
+              _hydrateActivityLogs();
+            });
+          }
+        } catch (progressErr) {
+          debugPrint('Non-blocking progress error: $progressErr');
+        }
       } else if (mounted) {
         setState(() {
           _courseLoadError =
@@ -1183,11 +1199,16 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         const SizedBox(height: 18),
 
         // Modules List
-        if (_isLoadingCourse) ...[
-          const SizedBox.shrink(),
-        ] else if (_courseLoadError != null) ...[
+        if (_isLoadingCourse && modules.isEmpty) ...[
+          _buildCurriculumLoadingCard(),
+        ] else if (_courseLoadError != null && modules.isEmpty) ...[
           _buildErrorCard(_courseLoadError!),
         ] else if (modules.isNotEmpty) ...[
+          if (_courseLoadError != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 16),
+              child: _buildErrorCard(_courseLoadError!),
+            ),
           ...modules.asMap().entries.map((entry) {
             final modIndex = entry.key;
             final mod = entry.value;
@@ -3417,7 +3438,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             ),
             const SizedBox(height: 16),
             ElevatedButton.icon(
-              onPressed: _fetchCourseDetails,
+              onPressed: () => _fetchCourseDetails(isRetry: true),
               icon: const Icon(Icons.refresh_rounded, size: 16),
               label: const Text('Retry'),
               style: ElevatedButton.styleFrom(
@@ -3427,6 +3448,51 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCurriculumLoadingCard() {
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 20),
+      padding: const EdgeInsets.all(36),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(
+              width: 36,
+              height: 36,
+              child: CircularProgressIndicator(
+                strokeWidth: 3,
+                color: AppColors.primary,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Loading Course Curriculum...',
+              style: GoogleFonts.inter(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Fetching modules, video lectures, and study materials.',
+              textAlign: TextAlign.center,
+              style: GoogleFonts.inter(
+                fontSize: 13,
+                color: AppColors.textMuted,
               ),
             ),
           ],
