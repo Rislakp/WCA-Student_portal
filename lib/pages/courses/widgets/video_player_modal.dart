@@ -61,6 +61,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   WebMediaEventTracker? _webTracker;
   Timer? _initTimeoutTimer;
   Timer? _seekSafetyTimer;
+  Timer? _bufferingWatchdogTimer;
 
   bool _isInitialized = false;
   bool _hasError = false;
@@ -874,12 +875,21 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     });
 
     _seekSafetyTimer?.cancel();
-    _seekSafetyTimer = Timer(const Duration(seconds: 10), () {
+    _seekSafetyTimer = Timer(const Duration(seconds: 3), () {
       if (mounted && _activeSeekId == seekId) {
         setState(() {
           _isSeeking = false;
           _isBuffering = false;
         });
+      }
+    });
+
+    // Aggressive buffering watchdog: auto-clear _isBuffering after 1s max
+    // so the loading spinner never traps the user behind a stuck overlay.
+    _bufferingWatchdogTimer?.cancel();
+    _bufferingWatchdogTimer = Timer(const Duration(milliseconds: 1000), () {
+      if (mounted && _isBuffering) {
+        setState(() => _isBuffering = false);
       }
     });
 
@@ -952,6 +962,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   void dispose() {
     _initTimeoutTimer?.cancel();
     _seekSafetyTimer?.cancel();
+    _bufferingWatchdogTimer?.cancel();
     _skipFeedbackTimer?.cancel();
     _centerControlsInactivityTimer?.cancel();
     _centerControlsFadeController.dispose();

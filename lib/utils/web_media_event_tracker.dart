@@ -250,17 +250,26 @@ class WebMediaEventTracker {
       };
     } catch (_) {}
 
-    // Ensure preload='auto' so browser starts downloading data immediately
+    // Use preload='metadata' to fetch headers/duration quickly without
+    // downloading the entire file upfront.  The browser will issue HTTP-Range
+    // requests on demand during playback / seeking.
     try {
       if (_attachedElement != null) {
-        if (_attachedElement!.preload != 'auto') {
-          _attachedElement!.preload = 'auto';
+        if (_attachedElement!.preload != 'metadata') {
+          _attachedElement!.preload = 'metadata';
         }
+        // Ensure inline playback on iOS / mobile WebKit
+        _attachedElement!.setAttribute('playsinline', 'true');
+        _attachedElement!.setAttribute('webkit-playsinline', 'true');
       } else if (_attachedJsElement != null) {
         final dynamic dyn = _attachedJsElement;
-        if (dyn.preload != 'auto') {
-          dyn.preload = 'auto';
+        if (dyn.preload != 'metadata') {
+          dyn.preload = 'metadata';
         }
+        try {
+          dyn.setAttribute('playsinline', 'true');
+          dyn.setAttribute('webkit-playsinline', 'true');
+        } catch (_) {}
       }
     } catch (_) {}
 
@@ -866,14 +875,33 @@ class WebMediaEventTracker {
     }
 
     final isSeeking = _isSeekingInProgress || _isElementSeeking();
+    final netState = _getNetworkState();
+    final stallMs = now.difference(_lastAdvancingTimestamp).inMilliseconds;
 
-    // If intentionally paused, ended, actively seeking, or page/screen hidden, reset timestamp and exit
-    if (paused || ended || isSeeking || _isDocumentHidden()) {
+    // If ended, actively seeking, or page/screen hidden, reset timestamp and exit
+    if (ended || isSeeking || _isDocumentHidden()) {
       _lastAdvancingTimestamp = now;
       return;
     }
 
-    final netState = _getNetworkState();
+    // 3. Fast-recovery watchdog (1.5 s):
+    //    If the element is paused, has decodable data (readyState >= 2), but
+    //    playback was expected (the modal thinks we're playing), nudge play().
+    //    This catches the case where a seek completed and the browser paused
+    //    the element while play() was swallowed by a DOMException.
+    if (paused && dataAvailable && readyState >= 2 && stallMs >= 1500) {
+      debugPrint('[WebMediaEventTracker] Fast-recovery: element paused with data ready – nudging play()');
+      _safePlay();
+      onBufferingChanged?.call(false);
+      return;
+    }
+
+    // For intentionally paused video, just reset the advancing timestamp
+    if (paused) {
+      _lastAdvancingTimestamp = now;
+      return;
+    }
+
     // If the browser is actively downloading data over the network (netState == 2: NETWORK_LOADING),
     // it is buffering normally — reset stall timestamp and do not trigger destructive aborts
     if (netState == 2) {
@@ -881,14 +909,13 @@ class WebMediaEventTracker {
       return;
     }
 
-    // 3. Playback stall detection:
-    // Video is supposed to be playing (!paused && !ended), but currentTime hasn't moved for >= 6.0s
-    final stallMs = now.difference(_lastAdvancingTimestamp).inMilliseconds;
-    if (stallMs >= 6000 && (!dataAvailable || readyState < 3)) {
+    // 4. Playback stall detection:
+    // Video is supposed to be playing (!paused && !ended), but currentTime hasn't moved for >= 3.0s
+    if (stallMs >= 3000 && (!dataAvailable || readyState < 3)) {
       onBufferingChanged?.call(true);
 
       if (_lastStallRecoveryAttempt == null ||
-          now.difference(_lastStallRecoveryAttempt!).inMilliseconds >= 5000) {
+          now.difference(_lastStallRecoveryAttempt!).inMilliseconds >= 3000) {
         _lastStallRecoveryAttempt = now;
         _stallRecoveryAttempts++;
 
