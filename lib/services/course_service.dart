@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:student_frontend/core/constants/api_constants.dart';
+import 'package:student_frontend/core/errors/session_expired_exception.dart';
+import 'package:student_frontend/core/utils/network_diagnostics.dart';
 import 'package:student_frontend/models/auth_model.dart';
 import 'package:student_frontend/pages/courses/models/course_model.dart';
 import 'package:student_frontend/services/auth_service.dart';
@@ -378,7 +380,11 @@ class CourseService {
       return _inFlightActiveCourses[cacheKey]!;
     }
 
-    final future = _getActiveCoursesInternal(token: token);
+    final future = NetworkDiagnostics.retryWithBackoff(
+      () => _getActiveCoursesInternal(token: token),
+      maxRetries: 1,
+      operationName: 'CourseService.getActiveCourses',
+    );
     _inFlightActiveCourses[cacheKey] = future;
     try {
       final res = await future;
@@ -398,24 +404,28 @@ class CourseService {
       if (hasAuth) 'Authorization': 'Bearer $token',
     };
 
-    debugPrint('[COURSE REQUEST]');
-    debugPrint('URL: $url');
-    debugPrint('Authorization present: $hasAuth');
-    debugPrint('x-student-id present: ${headers.containsKey('x-student-id')}');
-    debugPrint('x-user-id present: ${headers.containsKey('x-user-id')}');
+    NetworkDiagnostics.logRequestStart(method: 'GET', url: url);
 
     if (!hasAuth) {
       debugPrint(
           'CourseService.getActiveCourses: Token is missing or null. Unauthorized.');
-      throw Exception('Session expired. Please log in again.');
+      throw const SessionExpiredException('Session expired. Please log in again.');
     }
 
+    final stopwatch = Stopwatch()..start();
     try {
       final response = await _client
           .get(url, headers: headers)
-          .timeout(const Duration(seconds: 10));
+          .timeout(const Duration(seconds: 30));
+      stopwatch.stop();
 
-      debugPrint('[COURSE RESPONSE] Status: ${response.statusCode}');
+      NetworkDiagnostics.logRequestSuccess(
+        method: 'GET',
+        url: url,
+        statusCode: response.statusCode,
+        duration: stopwatch.elapsed,
+      );
+
       if (response.statusCode == 200 || response.statusCode == 201) {
         final decoded = json.decode(response.body);
         final courseMaps = _extractCourseMaps(decoded);
@@ -429,14 +439,14 @@ class CourseService {
         return courses;
       } else if (response.statusCode == 401) {
         debugPrint('CourseService.getActiveCourses HTTP 401');
-        throw Exception('Session expired. Please log in again.');
+        throw const SessionExpiredException('Session expired. Please log in again.');
       } else if (response.statusCode == 403) {
         debugPrint('CourseService.getActiveCourses HTTP 403');
         throw Exception('Access denied while loading your course.');
       } else if (response.statusCode >= 500 && response.statusCode < 600) {
         debugPrint(
             'CourseService.getActiveCourses HTTP ${response.statusCode}');
-        throw Exception('Unable to load course. Please try again.');
+        throw Exception('Server error (HTTP ${response.statusCode}). Please try again.');
       } else {
         final errorMsg = _responseMessage(
           response.body,
@@ -447,13 +457,13 @@ class CourseService {
         throw Exception(errorMsg);
       }
     } catch (e) {
-      final errStr = e.toString().toLowerCase();
-      if (errStr.contains('socket') ||
-          errStr.contains('network') ||
-          errStr.contains('clientexception') ||
-          errStr.contains('timeout')) {
-        throw Exception('Network connection error.');
-      }
+      if (stopwatch.isRunning) stopwatch.stop();
+      NetworkDiagnostics.logRequestError(
+        method: 'GET',
+        url: url,
+        duration: stopwatch.elapsed,
+        error: e,
+      );
       rethrow;
     }
   }

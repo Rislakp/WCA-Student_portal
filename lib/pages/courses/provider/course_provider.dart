@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:student_frontend/core/utils/network_diagnostics.dart';
 import 'package:student_frontend/models/auth_model.dart';
 import 'package:student_frontend/services/auth_service.dart';
 import 'package:student_frontend/widgets/dashboard/appbar.dart';
@@ -6,12 +7,15 @@ import '../models/course_model.dart';
 import '../../../services/course_service.dart';
 
 class CourseProvider extends ChangeNotifier {
-  final CourseService _courseService = CourseService();
-  final AuthService _authService = AuthService();
+  final CourseService _courseService;
+  final AuthService _authService;
 
   List<CourseModel> _allCourses = [];
   bool _isLoading = true;
+  bool _isRefreshing = false;
   String? _errorMessage;
+  String? _refreshErrorMessage;
+  NetworkErrorCategory? _lastErrorCategory;
   String _searchQuery = "";
   String _selectedCategory = "All Categories";
 
@@ -32,9 +36,32 @@ class CourseProvider extends ChangeNotifier {
   List<CourseModel> _enrolledCourseObjects = [];
   // ────────────────────────────────────────────────────────────────────────
 
-  CourseProvider() {
+  CourseProvider({
+    CourseService? courseService,
+    AuthService? authService,
+    bool autoFetch = true,
+  })  : _courseService = courseService ?? CourseService(),
+        _authService = authService ?? AuthService() {
     CustomAppBar.authNotifier.addListener(_handleAuthChanged);
-    fetchCourses();
+    if (autoFetch) {
+      fetchCourses();
+    }
+  }
+
+  @visibleForTesting
+  Future<void> initializeFromCache() async {
+    try {
+      final cachedUser = await _authService.getCurrentUser();
+      if (cachedUser != null && _currentUser == null) {
+        _currentUser = cachedUser;
+        final allEnrolledIds = cachedUser.enrolledCourseIds;
+        _resolvedCourseId = allEnrolledIds.isNotEmpty
+            ? allEnrolledIds.first
+            : cachedUser.registeredCourseId;
+        _syncUserEnrollments();
+        notifyListeners();
+      }
+    } catch (_) {}
   }
 
   void _handleAuthChanged() {
@@ -54,9 +81,14 @@ class CourseProvider extends ChangeNotifier {
     _enrolledCourseIds.clear();
     _enrolledTitles.clear();
     _errorMessage = null;
+    _refreshErrorMessage = null;
+    _lastErrorCategory = null;
     _isLoading = false;
+    _isRefreshing = false;
     notifyListeners();
   }
+
+  void clearCourseContext() => clearSession();
 
   @override
   void dispose() {
@@ -65,7 +97,13 @@ class CourseProvider extends ChangeNotifier {
   }
 
   bool get isLoading => _isLoading;
+  bool get isRefreshing => _isRefreshing;
   String? get errorMessage => _errorMessage;
+  String? get refreshErrorMessage => _refreshErrorMessage;
+  NetworkErrorCategory? get lastErrorCategory => _lastErrorCategory;
+  bool get hasUsableData => _currentUser != null || _allCourses.isNotEmpty;
+  bool get isSessionExpired =>
+      _lastErrorCategory == NetworkErrorCategory.sessionExpired;
   String get searchQuery => _searchQuery;
   String get selectedCategory => _selectedCategory;
   UserModel? get currentUser => _currentUser;
@@ -144,62 +182,38 @@ class CourseProvider extends ChangeNotifier {
     }
 
     _isFetching = true;
-    _isLoading = true;
-    _errorMessage = null;
-    // Keep only an in-memory context from this same authenticated student as
-    // the documented secondary source. Persistent storage is never used as
-    // the final authority for course access.
-    final String? existingStudentId = _currentUser?.id.trim();
-    final String? existingCourseId = _resolvedCourseId;
-    final CourseModel? existingCourse = _registeredCourse;
-    _allCourses = [];
-    _currentUser = null;
-    _registeredCourse = null;
-    _resolvedCourseId = null;
-    _courseContextInitialized = false;
-    _enrolledCourseIds.clear();
-    _enrolledTitles.clear();
-    // Removed synchronous notifyListeners() to prevent "setState() or markNeedsBuild() called during build" errors
-    // when Provider is initialized on the first frame.
+
+    // Seed from cache if available on startup and not forcing a fresh reload
+    if (!forceRefresh && _currentUser == null) {
+      await initializeFromCache();
+    }
+
+    final bool isBackgroundRefresh = hasUsableData;
+    if (isBackgroundRefresh) {
+      _isRefreshing = true;
+      _refreshErrorMessage = null;
+    } else {
+      _isLoading = true;
+      _errorMessage = null;
+      _refreshErrorMessage = null;
+    }
+    _lastErrorCategory = null;
+    notifyListeners();
 
     try {
-      // 1. The fresh authenticated profile is authoritative for courseId.
-      debugPrint('[COURSE PROVIDER] Fetching authenticated student profile...');
-      try {
-        _currentUser = await _authService.fetchUserProfile();
-      } catch (profileError, profileStack) {
-        debugPrint(
-            '[COURSE PROVIDER ERROR] Profile fetch exception: $profileError');
-        debugPrint('Stack: $profileStack');
-        final errStr = profileError.toString().toLowerCase();
-        if (errStr.contains('timeout')) {
-          throw Exception(
-              'Connection timed out while loading your profile. Please check your network and try again.');
-        } else if (errStr.contains('socket') ||
-            errStr.contains('network') ||
-            errStr.contains('clientexception')) {
-          throw Exception(
-              'Network connection error. Please check your internet connection.');
-        } else if (errStr.contains('expired') ||
-            errStr.contains('401') ||
-            errStr.contains('unauthorized')) {
-          throw Exception('Your session has expired. Please log in again.');
-        } else if (profileError is FormatException ||
-            errStr.contains('formatexception') ||
-            errStr.contains('parse')) {
-          throw Exception(
-              'Profile data parsing error. Please try reloading or contact support.');
-        } else {
-          throw Exception(profileError
-              .toString()
-              .replaceFirst('Exception: ', '')
-              .replaceFirst('FormatException: ', ''));
-        }
-      }
+      debugPrint('[COURSE PROVIDER] Fetching profile and courses in parallel...');
+      final results = await Future.wait([
+        _authService.fetchUserProfile(),
+        _courseService.getActiveCourses(),
+      ]);
+
+      final fetchedUser = results[0] as UserModel?;
+      final fetchedCourses = results[1] as List<CourseModel>;
 
       debugPrint(
-          '[COURSE PROVIDER] Current user after profile fetch: ${_currentUser?.name} (ID: ${_currentUser?.id})');
-      if (_currentUser == null) {
+          '[COURSE PROVIDER] Fetched user: ${fetchedUser?.name} (ID: ${fetchedUser?.id}) and ${fetchedCourses.length} courses');
+
+      if (fetchedUser == null) {
         final hasSession = await _authService.isLoggedIn();
         if (hasSession) {
           throw Exception(
@@ -208,46 +222,26 @@ class CourseProvider extends ChangeNotifier {
         return;
       }
 
+      _currentUser = fetchedUser;
+      _allCourses = fetchedCourses;
+
       final allEnrolledIds = _currentUser!.enrolledCourseIds;
       _resolvedCourseId = allEnrolledIds.isNotEmpty
           ? allEnrolledIds.first
           : _currentUser!.registeredCourseId;
-      if ((_resolvedCourseId == null || _resolvedCourseId!.isEmpty) &&
-          existingStudentId != null &&
-          existingStudentId.isNotEmpty &&
-          existingStudentId == _currentUser!.id.trim() &&
-          existingCourseId != null &&
-          existingCourseId.isNotEmpty &&
-          existingCourse != null) {
-        _resolvedCourseId = existingCourseId;
-        _registeredCourse = existingCourse;
-        debugPrint(
-            '[COURSE CONTEXT] Using existing authenticated course context.');
-      }
-      debugPrint(
-          '[COURSE PROVIDER] Resolved courseId: ${_resolvedCourseId ?? "(missing)"}');
 
-      debugPrint('[COURSE DEBUG] Profile courseIds: $allEnrolledIds');
+      if ((_resolvedCourseId == null || _resolvedCourseId!.isEmpty) &&
+          fetchedCourses.isNotEmpty) {
+        _resolvedCourseId = fetchedCourses.first.canonicalCourseId;
+      }
 
       _syncUserEnrollments();
 
-      // 2. The API is already scoped to the authenticated student. Resolve its
-      // result against the profile Mongo/ObjectId before exposing it to the UI.
-      // This authenticated endpoint returns the full enrollment list.
-      // The authenticated endpoint is scoped to this student. Keep all assigned
-      // courses instead of filtering by the legacy primary course value.
-      final courses = await _courseService.getActiveCourses();
-      _allCourses = courses;
-      if ((_resolvedCourseId == null || _resolvedCourseId!.isEmpty) &&
-          courses.isNotEmpty) {
-        _resolvedCourseId = courses.first.canonicalCourseId;
-      }
-      _registeredCourse = courses.isEmpty ? null : courses.first;
-      _registeredCourse = courses.isEmpty
+      _registeredCourse = fetchedCourses.isEmpty
           ? null
-          : courses.firstWhere(
+          : fetchedCourses.firstWhere(
               (course) => _courseMatchesEnrollment(course, _resolvedCourseId),
-              orElse: () => courses.first,
+              orElse: () => fetchedCourses.first,
             );
       _courseContextInitialized = _registeredCourse != null;
       debugPrint(
@@ -257,8 +251,8 @@ class CourseProvider extends ChangeNotifier {
             '[COURSE PROVIDER] Resolved course: ${_registeredCourse!.title} (${_registeredCourse!.id})');
       }
 
-      // ── Multi-course: resolve enrolled CourseModel objects ───────────────
-      _enrolledCourseObjects = _resolveEnrolledCourses(courses);
+      // Multi-course: resolve enrolled CourseModel objects
+      _enrolledCourseObjects = _resolveEnrolledCourses(fetchedCourses);
       debugPrint(
           '[COURSE PROVIDER] Enrolled course objects: ${_enrolledCourseObjects.map((c) => c.title).toList()}');
 
@@ -271,38 +265,29 @@ class CourseProvider extends ChangeNotifier {
         );
         if (!stillValid) _selectedCourseId = null;
       }
-      // ────────────────────────────────────────────────────────────────────
 
       _errorMessage = null;
+      _refreshErrorMessage = null;
+      _lastErrorCategory = null;
     } catch (error, stack) {
       final errorMsg = 'CourseProvider.fetchCourses error: $error';
       debugPrint(errorMsg);
       debugPrint('Stack: $stack');
-      final errStr = error.toString().toLowerCase();
-      if (errStr.contains('403') || errStr.contains('access denied')) {
-        _errorMessage = 'Access denied while loading your course.';
-      } else if (errStr.contains('401') ||
-          errStr.contains('session expired') ||
-          errStr.contains('unauthorized')) {
-        _errorMessage = 'Session expired. Please log in again.';
-      } else if (errStr.contains('500') ||
-          errStr.contains('unable to load course')) {
-        _errorMessage = 'Unable to load course. Please try again.';
-      } else if (errStr.contains('network') ||
-          errStr.contains('socket') ||
-          errStr.contains('clientexception') ||
-          errStr.contains('timeout')) {
-        _errorMessage = 'Network connection error.';
+
+      final categorized = NetworkDiagnostics.categorizeError(error);
+      _lastErrorCategory = categorized.category;
+      final displayError = categorized.userMessage;
+
+      if (isBackgroundRefresh) {
+        _refreshErrorMessage = displayError;
       } else {
-        _errorMessage = error
-            .toString()
-            .replaceFirst('Exception: ', '')
-            .replaceFirst('FormatException: ', '');
+        _errorMessage = displayError;
+        _allCourses = [];
       }
-      _allCourses = [];
     } finally {
       _isFetching = false;
       _isLoading = false;
+      _isRefreshing = false;
       notifyListeners();
       if (_refreshRequested) {
         _refreshRequested = false;

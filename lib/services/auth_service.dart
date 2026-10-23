@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:student_frontend/core/constants/api_constants.dart';
 import 'package:student_frontend/core/errors/session_expired_exception.dart';
+import 'package:student_frontend/core/utils/network_diagnostics.dart';
 import 'package:student_frontend/models/auth_model.dart';
 import 'package:student_frontend/services/auth_storage.dart';
 import 'package:student_frontend/services/authenticated_http_client.dart';
@@ -1131,7 +1132,11 @@ class AuthService {
       debugPrint('[PROFILE FETCH] Deduplicating in-flight fetchUserProfile() request');
       return _inFlightProfileFetch!;
     }
-    final future = _fetchUserProfileInternal();
+    final future = NetworkDiagnostics.retryWithBackoff(
+      () => _fetchUserProfileInternal(),
+      maxRetries: 1,
+      operationName: 'AuthService.fetchUserProfile',
+    );
     _inFlightProfileFetch = future;
     try {
       final res = await future;
@@ -1163,8 +1168,9 @@ class AuthService {
 
       // 1. Call Primary Profile Endpoint (/api/auth/me)
       Uri profileEndpoint = Uri.parse(ApiConstants.me);
-      debugPrint('[PROFILE REQUEST] GET $profileEndpoint');
+      NetworkDiagnostics.logRequestStart(method: 'GET', url: profileEndpoint);
 
+      final stopwatch = Stopwatch()..start();
       http.Response response;
       try {
         response = await _httpClient.get(
@@ -1176,7 +1182,21 @@ class AuthService {
             'Connection timed out while fetching profile from $profileEndpoint',
           ),
         );
+        stopwatch.stop();
+        NetworkDiagnostics.logRequestSuccess(
+          method: 'GET',
+          url: profileEndpoint,
+          statusCode: response.statusCode,
+          duration: stopwatch.elapsed,
+        );
       } catch (netErr, netStack) {
+        if (stopwatch.isRunning) stopwatch.stop();
+        NetworkDiagnostics.logRequestError(
+          method: 'GET',
+          url: profileEndpoint,
+          duration: stopwatch.elapsed,
+          error: netErr,
+        );
         debugPrint('[PROFILE NETWORK ERROR] Failed GET request to $profileEndpoint: $netErr');
         debugPrint('Stack: $netStack');
         rethrow;
@@ -1190,6 +1210,8 @@ class AuthService {
         profileEndpoint =
             Uri.parse('${ApiConstants.baseUrl}/v1/student/profile');
         debugPrint('[PROFILE INFO] Primary endpoint returned ${response.statusCode}. Falling back to $profileEndpoint...');
+        NetworkDiagnostics.logRequestStart(method: 'GET', url: profileEndpoint);
+        final fbStopwatch = Stopwatch()..start();
         try {
           response = await _httpClient.get(
             profileEndpoint,
@@ -1200,19 +1222,32 @@ class AuthService {
               'Connection timed out while fetching fallback profile from $profileEndpoint',
             ),
           );
+          fbStopwatch.stop();
+          NetworkDiagnostics.logRequestSuccess(
+            method: 'GET',
+            url: profileEndpoint,
+            statusCode: response.statusCode,
+            duration: fbStopwatch.elapsed,
+          );
         } catch (fbErr, fbStack) {
+          if (fbStopwatch.isRunning) fbStopwatch.stop();
+          NetworkDiagnostics.logRequestError(
+            method: 'GET',
+            url: profileEndpoint,
+            duration: fbStopwatch.elapsed,
+            error: fbErr,
+          );
           debugPrint('[PROFILE NETWORK ERROR] Failed GET request to fallback $profileEndpoint: $fbErr');
           debugPrint('Stack: $fbStack');
           rethrow;
         }
         debugPrint('[PROFILE RESPONSE] Fallback endpoint: $profileEndpoint | HTTP status: ${response.statusCode}');
-        // Never print profile response bodies; they contain student PII.
       }
 
       if (response.statusCode == 401) {
         debugPrint('[PROFILE AUTH ERROR] HTTP 401 Unauthorized: Bearer token is invalid or expired.');
         debugPrint('Response Body: ${response.body}');
-        throw Exception('Your session has expired. Please log in again.');
+        throw const SessionExpiredException('Your session has expired. Please log in again.');
       }
 
       if (response.statusCode == 403) {
