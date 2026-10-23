@@ -1141,18 +1141,21 @@ class WebMediaEventTracker {
           checkFrameReady();
         });
 
-        // Safe timeout: allow up to 10s for distant HTTP Range clusters in long WebM files (e.g. 1h37m PHARMACY PART 3.webm).
-        // If timeout expires, complete gracefully without aborting the network connection.
+        // Safe timeout: allow up to 10s for distant HTTP Range clusters in long WebM files.
+        // If timeout expires and frame is not ready, complete with false so callers can handle stall.
         safetyTimer = Timer(const Duration(seconds: 10), () {
           if (!completer.isCompleted) {
-            finish(true);
+            final rs = _getReadyState();
+            final isSeeking = _isElementSeeking();
+            final ready = !isSeeking && (rs >= 2 || isDataAvailableForPlayback());
+            finish(ready);
           }
         });
       }
 
       final success = await completer.future.timeout(
         const Duration(seconds: 10),
-        onTimeout: () => true,
+        onTimeout: () => false,
       );
 
       return success;
@@ -1166,37 +1169,54 @@ class WebMediaEventTracker {
         _lastStallRecoveryAttempt = null;
         _stallRecoveryAttempts = 0;
         onSeekStateChanged?.call(false);
-        _emitBuffering(false);
+        if (isDataAvailableForPlayback() || _getReadyState() >= 2) {
+          _emitBuffering(false);
+        }
         _emitPosition();
       }
     }
   }
 
+  /// Unwedges a stalled HTML5 media element (e.g. when an unindexed WebM seek stalls Chrome's demuxer).
+  /// Aborts any hung byte-range network sockets and restores the pipeline.
+  void unwedgeAndReload() {
+    try {
+      if (_attachedElement != null) {
+        _attachedElement!.pause();
+        _attachedElement!.load();
+      } else if (_attachedJsElement != null) {
+        try { _attachedJsElement.pause(); } catch (_) {}
+        try { _attachedJsElement.load(); } catch (_) {}
+      }
+    } catch (e) {
+      debugPrint('[WebMediaEventTracker] unwedgeAndReload error: $e');
+    }
+    _stallRecoveryAttempts = 0;
+    _lastStallRecoveryAttempt = null;
+    _lastAdvancingTimestamp = DateTime.now();
+  }
+
   /// Seeks to [targetMs] and then—only once the browser has a decodable frame
   /// ready (readyState ≥ 2 / canplay event)—calls play() if [shouldPlay] is true.
   ///
-  /// This prevents the "play() request was interrupted by a call to pause()" /
-  /// "play() request was interrupted because the media was removed" DOMException
-  /// that occurs on WebM when play() is fired before the browser finishes
-  /// delivering the HTTP-Range data for the new position.
-  ///
-  /// Strategy:
-  ///  1. Await seekTo() – it already awaits the `seeked` DOM event + readyState poll.
-  ///  2. If the element still lacks data (readyState < 2), wait for the next
-  ///     `canplay` / `playing` event (up to 3 s) before calling play().
-  ///  3. play() is wrapped in try/catch so rapid scrubbing never surfaces as an error.
-  Future<void> seekAndPlay(double targetMs, {bool shouldPlay = true}) async {
-    if (_isDisposed) return;
+  /// Returns `true` if seek completed and playback readiness was confirmed;
+  /// returns `false` if seeking timed out, stalled, or failed.
+  Future<bool> seekAndPlay(double targetMs, {bool shouldPlay = true}) async {
+    if (_isDisposed) return false;
 
     // 1. Perform the seek and wait for the element to stop seeking.
-    await seekTo(targetMs);
+    final seekSuccess = await seekTo(targetMs);
 
-    if (_isDisposed) return;
+    if (_isDisposed) return false;
+    if (!seekSuccess) {
+      debugPrint('[WebMediaEventTracker] seekTo failed or timed out for ${targetMs}ms');
+      return false;
+    }
 
     // 2. If playback is not requested, just ensure the element is paused.
     if (!shouldPlay) {
       pause();
-      return;
+      return true;
     }
 
     // 3. Check whether the browser already has enough data to start decoding.
@@ -1209,27 +1229,28 @@ class WebMediaEventTracker {
     if (dataReady) {
       // Data is already available – play immediately.
       _safePlay();
+      return true;
     } else {
       // Data not yet decoded: wait for canplay / playing (max 3 s) then play.
-      final readyCompleter = Completer<void>();
+      final readyCompleter = Completer<bool>();
       StreamSubscription? canPlaySub;
       StreamSubscription? playingSub;
       Timer? fallbackTimer;
 
-      void resolveAndPlay() {
+      void resolveAndPlay(bool success) {
         if (!readyCompleter.isCompleted) {
           canPlaySub?.cancel();
           playingSub?.cancel();
           fallbackTimer?.cancel();
-          readyCompleter.complete();
+          readyCompleter.complete(success);
         }
       }
 
       // Listen on the Dart element when available, otherwise rely on the
       // existing JS hook (the poll in seekTo already registered these).
       if (_attachedElement != null) {
-        canPlaySub = _attachedElement!.onCanPlay.listen((_) => resolveAndPlay());
-        playingSub = _attachedElement!.onPlaying.listen((_) => resolveAndPlay());
+        canPlaySub = _attachedElement!.onCanPlay.listen((_) => resolveAndPlay(true));
+        playingSub = _attachedElement!.onPlaying.listen((_) => resolveAndPlay(true));
       } else {
         // For JS-only elements, poll readyState every 50 ms.
         Timer.periodic(const Duration(milliseconds: 50), (t) {
@@ -1239,19 +1260,24 @@ class WebMediaEventTracker {
           }
           if (_getReadyState() >= 2 || isDataAvailableForPlayback()) {
             t.cancel();
-            resolveAndPlay();
+            resolveAndPlay(true);
           }
         });
       }
 
-      // 3 s safety net – call play anyway so the student is never stuck waiting.
-      fallbackTimer = Timer(const Duration(seconds: 3), resolveAndPlay);
+      // 3 s safety net – verify readiness before triggering play.
+      fallbackTimer = Timer(const Duration(seconds: 3), () {
+        final ready = _getReadyState() >= 2 || isDataAvailableForPlayback();
+        resolveAndPlay(ready);
+      });
 
-      await readyCompleter.future;
+      final ready = await readyCompleter.future;
 
-      if (!_isDisposed) {
+      if (!_isDisposed && ready) {
         _safePlay();
+        return true;
       }
+      return ready;
     }
   }
 
@@ -1463,6 +1489,11 @@ class WebMediaEventTracker {
 
   void dispose() {
     _isDisposed = true;
+    _activeSeekGeneration++;
+    if (_pendingSeekCompleter != null && !_pendingSeekCompleter!.isCompleted) {
+      _pendingSeekCompleter!.complete(false);
+      _pendingSeekCompleter = null;
+    }
     _searchTimer?.cancel();
     _pollTimer?.cancel();
     _decoderWatchdogTimer?.cancel();

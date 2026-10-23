@@ -1231,5 +1231,57 @@ void main() {
 
       expect(fakePlatform.lastSeekTarget!.inSeconds, greaterThanOrEqualTo(10));
     });
+
+    testWidgets('Closing the player while a seek is pending safely cancels timers without error',
+        (WidgetTester tester) async {
+      fakePlatform.simulatedDuration = const Duration(minutes: 60);
+      fakePlatform.seekDelay = const Duration(seconds: 10);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () {
+                  VideoPlayerModal.show(
+                    context,
+                    videoUrl: 'https://example.com/close_test.webm',
+                    title: 'Pending Seek Close Test',
+                    initialDurationSeconds: 3600,
+                  );
+                },
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      // Open modal
+      await tester.tap(find.text('Open'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.text('Pending Seek Close Test'), findsOneWidget);
+
+      // Start seek
+      final sliderFinder = find.byType(Slider);
+      final sliderRect = tester.getRect(sliderFinder);
+      await tester.tapAt(Offset(sliderRect.center.dx, sliderRect.center.dy));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 20));
+
+      // Close modal while seek is in flight
+      final closeBtn = find.byTooltip('Close');
+      expect(closeBtn, findsOneWidget);
+      await tester.tap(closeBtn);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // Settle any remaining async timers without exception
+      fakePlatform.seekDelay = Duration.zero;
+      await tester.pump(const Duration(seconds: 12));
+      expect(find.text('Pending Seek Close Test'), findsNothing);
+    });
   });
 }

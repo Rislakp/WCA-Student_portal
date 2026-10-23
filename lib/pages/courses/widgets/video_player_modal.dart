@@ -917,64 +917,110 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       }
     });
 
+    bool seekSuccess = false;
     try {
       if (kIsWeb && _webTracker != null) {
-        // Use seekAndPlay() which awaits the seek, then defers play() until
-        // readyState >= 2 (canplay), preventing the "play() interrupted by seek"
-        // DOMException that fires when play() races an in-flight HTTP-Range fetch.
-        await _webTracker!.seekAndPlay(clampedMs, shouldPlay: shouldPlay);
+        // Use seekAndPlay() which awaits the seek, verifies readyState, and defers play().
+        seekSuccess = await _webTracker!.seekAndPlay(clampedMs, shouldPlay: shouldPlay);
       } else {
         await _controller!.seekTo(targetDuration);
+        seekSuccess = true;
       }
     } catch (e) {
       debugPrint('[VideoPlayerModal] seek error: $e');
+      seekSuccess = false;
     } finally {
       if (mounted && _activeSeekId == seekId) {
         _seekSafetyTimer?.cancel();
+        if (seekSuccess) {
+          setState(() {
+            _isSeeking = false;
+            _isBuffering = false;
+            _seekErrorMessage = null;
+            if (!shouldPlay) {
+              _isPlaying = false;
+            }
+          });
+
+          if (shouldPlay) {
+            final isAtEnd = MediaDurationFormatter.isValidDuration(_controller!.value.duration) &&
+                _controller!.value.duration > Duration.zero &&
+                _position >= _controller!.value.duration;
+            // seekAndPlay() already triggered play() on the HTML5 element.
+            // Still sync the controller state so the controller-level value.isPlaying
+            // stays consistent with the tracker. For native MP4 we call play() here.
+            if (!isAtEnd) {
+              if (!kIsWeb) {
+                await _controller?.play();
+              }
+              // For Web: tracker play() was already issued inside seekAndPlay().
+              // Guard: if the controller duration is known and valid, keep the
+              // controller state in sync (it is a lightweight no-op on web).
+              if (kIsWeb &&
+                  MediaDurationFormatter.isValidDuration(_controller!.value.duration) &&
+                  _controller!.value.duration > Duration.zero &&
+                  _controller!.value.position != _controller!.value.duration) {
+                _controller?.play().catchError((_) {});
+              }
+            }
+            if (mounted) setState(() => _isPlaying = !isAtEnd);
+          } else {
+            // Paused case – seekAndPlay() already called pause() on the tracker.
+            // Mirror state to native controller for consistency.
+            if (!kIsWeb) {
+              await _controller?.pause();
+            }
+            if (mounted) {
+              setState(() {
+                _isPlaying = false;
+                _isBuffering = false;
+              });
+            }
+          }
+        } else {
+          // Seek failed or timed out: never mask failure as a successful seek
+          setState(() {
+            _isSeeking = false;
+            _isBuffering = false;
+            _seekErrorMessage = 'Seeking timed out. Tap Retry to reconnect.';
+            _lastAttemptedSeekMs = clampedMs;
+          });
+        }
+      }
+    }
+  }
+
+  Future<void> _retrySeek() async {
+    final retryMs = _lastAttemptedSeekMs;
+    if (retryMs == null) return;
+
+    setState(() {
+      _seekErrorMessage = null;
+      _isBuffering = true;
+      _isSeeking = true;
+    });
+
+    try {
+      if (kIsWeb && _webTracker != null) {
+        // Unwedge the HTML5 media element's demuxer and abort hung network sockets
+        _webTracker!.unwedgeAndReload();
+        await Future.delayed(const Duration(milliseconds: 300));
+      }
+
+      // If the controller encountered an error or network drop, reinitialize if needed
+      if (_controller != null && _controller!.value.hasError) {
+        await _initPlayer(refresh: true);
+      }
+
+      await _handleSeek(retryMs);
+    } catch (e) {
+      debugPrint('[VideoPlayerModal] _retrySeek error: $e');
+      if (mounted) {
         setState(() {
           _isSeeking = false;
           _isBuffering = false;
-          _seekErrorMessage = null;
-          if (!shouldPlay) {
-            _isPlaying = false;
-          }
+          _seekErrorMessage = 'Retry seek failed. Tap to reconnect.';
         });
-
-        if (shouldPlay) {
-          final isAtEnd = MediaDurationFormatter.isValidDuration(_controller!.value.duration) &&
-              _controller!.value.duration > Duration.zero &&
-              _position >= _controller!.value.duration;
-          // seekAndPlay() already triggered play() on the HTML5 element.
-          // Still sync the controller state so the controller-level value.isPlaying
-          // stays consistent with the tracker. For native MP4 we call play() here.
-          if (!isAtEnd) {
-            if (!kIsWeb) {
-              await _controller?.play();
-            }
-            // For Web: tracker play() was already issued inside seekAndPlay().
-            // Guard: if the controller duration is known and valid, keep the
-            // controller state in sync (it is a lightweight no-op on web).
-            if (kIsWeb &&
-                MediaDurationFormatter.isValidDuration(_controller!.value.duration) &&
-                _controller!.value.duration > Duration.zero &&
-                _controller!.value.position != _controller!.value.duration) {
-              _controller?.play().catchError((_) {});
-            }
-          }
-          if (mounted) setState(() => _isPlaying = !isAtEnd);
-        } else {
-          // Paused case – seekAndPlay() already called pause() on the tracker.
-          // Mirror state to native controller for consistency.
-          if (!kIsWeb) {
-            await _controller?.pause();
-          }
-          if (mounted) {
-            setState(() {
-              _isPlaying = false;
-              _isBuffering = false;
-            });
-          }
-        }
       }
     }
   }
@@ -985,6 +1031,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
 
   @override
   void dispose() {
+    _activeSeekId++;
     _initTimeoutTimer?.cancel();
     _seekSafetyTimer?.cancel();
     _bufferingWatchdogTimer?.cancel();
@@ -1615,12 +1662,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
                       const SizedBox(width: 10),
                       ElevatedButton(
                         key: const Key('seek_retry_button'),
-                        onPressed: () {
-                          final retryMs = _lastAttemptedSeekMs;
-                          if (retryMs != null) {
-                            _handleSeek(retryMs);
-                          }
-                        },
+                        onPressed: _retrySeek,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppColors.primary,
                           foregroundColor: Colors.white,
