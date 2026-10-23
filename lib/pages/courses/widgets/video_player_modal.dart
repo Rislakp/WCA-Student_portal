@@ -200,6 +200,11 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         defaultTargetPlatform == TargetPlatform.iOS;
   }
 
+  static bool _isWebmUrl(String url) {
+    final clean = url.split('?').first.toLowerCase();
+    return clean.endsWith('.webm') || url.toLowerCase().contains('.webm');
+  }
+
   Future<void> _initPlayer({bool refresh = false}) async {
     try {
       if (refresh) {
@@ -219,6 +224,22 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       }
       if (!resolved.startsWith('https://') && !resolved.startsWith('http://')) {
         throw Exception('Invalid media URL: Expected an absolute cloud URL (https://...).');
+      }
+
+      // Check for WebM on iOS Safari early to prevent 30s-60s infinite loading loops
+      final isWebm = _isWebmUrl(resolved) || _isWebmUrl(widget.videoUrl);
+      if (kIsWeb && WebMediaEventTracker.isSafariOrIos() && isWebm) {
+        if (!WebMediaEventTracker.canPlayWebm()) {
+          _initTimeoutTimer?.cancel();
+          setState(() {
+            _hasError = true;
+            _isRetrying = false;
+            _isInitialized = false;
+            _errorMessage =
+                'WebM video format is not supported on iPhone Safari. Please view on Chrome/Desktop or use an MP4 version.';
+          });
+          return;
+        }
       }
 
       // Check cached duration if available
@@ -241,11 +262,14 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       _initTimeoutTimer?.cancel();
       _initTimeoutTimer = Timer(safetyTimeoutDuration, () {
         if (mounted && !_isInitialized && !_hasError) {
+          final isSafari = WebMediaEventTracker.isSafariOrIos();
+          final isWebmTimeout = _isWebmUrl(resolved) || _isWebmUrl(widget.videoUrl);
           setState(() {
             _hasError = true;
             _isRetrying = false;
-            _errorMessage =
-                'Video loading timed out. The server or network may be slow. Tap Retry to reconnect.';
+            _errorMessage = (isSafari && isWebmTimeout)
+                ? 'WebM video format is not supported on iPhone Safari. Please view on Chrome/Desktop or use an MP4 version.'
+                : 'Video loading timed out. The server or network may be slow. Tap Retry to reconnect.';
           });
         }
       });
@@ -361,6 +385,21 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
                 });
                 return;
               }
+              final isWebm = _isWebmUrl(resolved) || _isWebmUrl(widget.videoUrl);
+              final isFormatError = err.contains('code 4') ||
+                  err.contains('MEDIA_ERR_SRC_NOT_SUPPORTED') ||
+                  (WebMediaEventTracker.isSafariOrIos() && isWebm);
+              if (isFormatError) {
+                _initTimeoutTimer?.cancel();
+                setState(() {
+                  _hasError = true;
+                  _isRetrying = false;
+                  _errorMessage = (WebMediaEventTracker.isSafariOrIos() && isWebm)
+                      ? 'This video format (WebM) is not supported on iPhone Safari. Please view on Chrome/Desktop or use an MP4 version.'
+                      : err;
+                });
+                return;
+              }
               if (widget.refreshVideoUrl != null && !_didRetryRuntimeError) {
                 _didRetryRuntimeError = true;
                 setState(() {
@@ -457,7 +496,27 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       _controller = null;
       _webTracker?.dispose();
       _webTracker = null;
-      if (!refresh && widget.refreshVideoUrl != null && mounted) {
+      final isWebm = _isWebmUrl(widget.videoUrl);
+      final isSafari = WebMediaEventTracker.isSafariOrIos();
+      final errStr = e.toString();
+      final isFormatError = errStr.contains('MEDIA_ERR_SRC_NOT_SUPPORTED') ||
+          errStr.contains('code 4') ||
+          errStr.contains('Failed to load') ||
+          (isSafari && isWebm);
+
+      if (isSafari && isWebm) {
+        if (mounted) {
+          setState(() {
+            _hasError = true;
+            _isRetrying = false;
+            _errorMessage =
+                'This video format (WebM) is not supported on iPhone Safari. Please view on Chrome/Desktop or use an MP4 version.';
+          });
+        }
+        return;
+      }
+
+      if (!refresh && widget.refreshVideoUrl != null && mounted && !isFormatError) {
         setState(() {
           _isRetrying = true;
           _isInitialized = false;
@@ -468,8 +527,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       if (mounted) {
         String msg = e.toString().replaceAll('Exception: ', '').trim();
         if (e is TimeoutException || msg.contains('TimeoutException')) {
-          msg =
-              'Video initialization timed out. The network connection may be slow. Tap Retry to reconnect.';
+          msg = (isSafari && isWebm)
+              ? 'WebM video format is not supported on iPhone Safari. Please view on Chrome/Desktop or use an MP4 version.'
+              : 'Video initialization timed out. The network connection may be slow. Tap Retry to reconnect.';
         }
         setState(() {
           _hasError = true;
@@ -491,6 +551,21 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         setState(() {
           _isPlaying = false;
           _isBuffering = false;
+        });
+        return;
+      }
+      final errDesc = value.errorDescription ?? '';
+      final isWebm = _isWebmUrl(widget.videoUrl);
+      final isFormatError = errDesc.contains('code 4') ||
+          errDesc.contains('MEDIA_ERR_SRC_NOT_SUPPORTED') ||
+          (WebMediaEventTracker.isSafariOrIos() && isWebm);
+      if (isFormatError) {
+        setState(() {
+          _hasError = true;
+          _isRetrying = false;
+          _errorMessage = (WebMediaEventTracker.isSafariOrIos() && isWebm)
+              ? 'This video format (WebM) is not supported on iPhone Safari. Please view on Chrome/Desktop or use an MP4 version.'
+              : (errDesc.isNotEmpty ? errDesc : 'Video format is not supported on this device.');
         });
         return;
       }

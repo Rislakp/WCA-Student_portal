@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1369,6 +1368,43 @@ void main() {
       expect(diag, contains('networkState'));
 
       tracker.dispose();
+    });
+
+    testWidgets('WebMediaEventTracker.canPlayWebm evaluates safely across environments',
+        (WidgetTester tester) async {
+      expect(() => WebMediaEventTracker.canPlayWebm(), returnsNormally);
+    });
+
+    testWidgets('Unsupported media format or WebM error displays immediate message without retry loop',
+        (WidgetTester tester) async {
+      int retryCount = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://example.com/videos/PHARMACY-PART-2.webm',
+              title: 'PHARMACY PART 2',
+              refreshVideoUrl: () async {
+                retryCount++;
+                return 'https://example.com/videos/PHARMACY-PART-2.webm?refreshed=true';
+              },
+            ),
+          ),
+        ),
+      );
+
+      // Simulate media format error (MEDIA_ERR_SRC_NOT_SUPPORTED / code 4)
+      fakePlatform.emitError(
+        'Media error code 4: MEDIA_ERR_SRC_NOT_SUPPORTED',
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Should display error banner and NOT trigger refresh retry loop
+      expect(find.byType(SnackBar).evaluate().isNotEmpty ||
+          find.textContaining('not supported', findRichText: true).evaluate().isNotEmpty ||
+          find.textContaining('MEDIA_ERR_SRC_NOT_SUPPORTED', findRichText: true).evaluate().isNotEmpty, isTrue);
+      expect(retryCount, 0);
     });
   });
 }

@@ -63,9 +63,11 @@ class WebMediaEventTracker {
   int _frozenTickCount = 0;
   double _watchdogLastTime = -1.0;
   Timer? _bufferingAutoClearTimer;
+  Timer? _safariDebouncedBufferingTimer;
 
   void _emitBuffering(bool buffering) {
     if (_isDisposed) return;
+    _safariDebouncedBufferingTimer?.cancel();
     _bufferingAutoClearTimer?.cancel();
     if (buffering) {
       onBufferingChanged?.call(true);
@@ -79,6 +81,16 @@ class WebMediaEventTracker {
     } else {
       onBufferingChanged?.call(false);
     }
+  }
+
+  void _scheduleSafariDebouncedBuffering() {
+    if (_isDisposed) return;
+    _safariDebouncedBufferingTimer?.cancel();
+    _safariDebouncedBufferingTimer = Timer(const Duration(milliseconds: 350), () {
+      if (!_isDisposed && !isPaused() && !isEnded() && !isDataAvailableForPlayback()) {
+        _emitBuffering(true);
+      }
+    });
   }
 
   WebMediaEventTracker({
@@ -266,6 +278,19 @@ class WebMediaEventTracker {
     }
   }
 
+  /// Checks if the current browser environment can play WebM containers.
+  /// On iOS Safari, WebM with H.264/Opus or older WebKit returns an empty string (unsupported).
+  static bool canPlayWebm() {
+    if (!kIsWeb) return true;
+    try {
+      final el = html.VideoElement();
+      final res = el.canPlayType('video/webm');
+      return res.isNotEmpty;
+    } catch (_) {
+      return true;
+    }
+  }
+
   void _attach(dynamic video) {
     if (_isDisposed || _attachedElement != null || _attachedJsElement != null) return;
 
@@ -416,7 +441,13 @@ class WebMediaEventTracker {
       }
     }));
     _subscriptions.add(el.on['waiting'].listen((_) {
-      if (!_isDisposed) _emitBuffering(true);
+      if (!_isDisposed) {
+        if (isSafariOrIos()) {
+          _scheduleSafariDebouncedBuffering();
+        } else {
+          _emitBuffering(true);
+        }
+      }
     }));
     _subscriptions.add(el.on['stalled'].listen((_) {
       if (!_isDisposed) _handleStallEvent();
@@ -475,7 +506,11 @@ class WebMediaEventTracker {
             _handleDurationChanged();
             break;
           case 'waiting':
-            _emitBuffering(true);
+            if (isSafariOrIos()) {
+              _scheduleSafariDebouncedBuffering();
+            } else {
+              _emitBuffering(true);
+            }
             break;
           case 'stalled':
             _handleStallEvent();
@@ -964,10 +999,17 @@ class WebMediaEventTracker {
     if (stallMs >= 5000 && (!dataAvailable || readyState < 3)) {
       _emitBuffering(true);
 
-      // On Safari / iOS, if the browser is actively downloading from network (netState == 2),
-      // allow the buffer to fill without treating it as an unrecoverable stall or canceling the socket.
-      if (isSafariOrIos() && netState == 2) {
-        _safePlay();
+      // On Safari / iOS, never aggressively stall-recover or mutate pipeline during VFR keyframe transitions
+      if (isSafariOrIos()) {
+        if (stallMs >= 6000 && !dataAvailable && readyState < 3) {
+          _emitBuffering(true);
+          if (_lastStallRecoveryAttempt == null ||
+              now.difference(_lastStallRecoveryAttempt!).inMilliseconds >= 5000) {
+            _lastStallRecoveryAttempt = now;
+            _stallRecoveryAttempts++;
+            _safePlay();
+          }
+        }
         return;
       }
 
@@ -1546,6 +1588,7 @@ class WebMediaEventTracker {
     _pollTimer?.cancel();
     _decoderWatchdogTimer?.cancel();
     _bufferingAutoClearTimer?.cancel();
+    _safariDebouncedBufferingTimer?.cancel();
 
     if (_jsCallbackKey != null) {
       try {
