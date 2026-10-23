@@ -63,8 +63,13 @@ class FakeVideoPlayerPlatformWebm extends VideoPlayerPlatform {
     );
   }
 
+  Duration seekDelay = Duration.zero;
+
   @override
   Future<void> seekTo(int textureId, Duration position) async {
+    if (seekDelay > Duration.zero) {
+      await Future.delayed(seekDelay);
+    }
     currentPosition = position;
     lastSeekTarget = position;
     seekCount++;
@@ -1089,6 +1094,142 @@ void main() {
       final renderBox = tester.renderObject(dialogFinder) as RenderBox;
       expect(renderBox.size.width, lessThanOrEqualTo(1024));
       expect(renderBox.size.height, lessThanOrEqualTo(768));
+    });
+  });
+
+  group('7. Regression Tests for Seeking, Stalls & Media Recovery', () {
+    late FakeVideoPlayerPlatformWebm fakePlatform;
+
+    setUp(() {
+      fakePlatform = FakeVideoPlayerPlatformWebm();
+      VideoPlayerPlatform.instance = fakePlatform;
+      VideoMetadataResolver.instance.clearCache();
+    });
+
+    testWidgets('Seeking timeout due to missing Cues or severe network stall shows recoverable error banner with retry option',
+        (WidgetTester tester) async {
+      fakePlatform.simulatedDuration = const Duration(minutes: 77, seconds: 16); // 4636s
+      fakePlatform.seekDelay = const Duration(seconds: 15); // simulate hung seek
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://example.com/unindexed_lecture.webm',
+              title: 'PHARMACY PART 2.webm',
+              initialDurationSeconds: 4636,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Seek to 01:09:32 (4172s / 4636s = 89.99%)
+      final sliderFinder = find.byType(Slider);
+      final sliderRect = tester.getRect(sliderFinder);
+      await tester.tapAt(Offset(
+        sliderRect.left + sliderRect.width * (4172.0 / 4636.0),
+        sliderRect.center.dy,
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      // Fast-forward past the 12-second seek safety timeout
+      await tester.pump(const Duration(seconds: 13));
+
+      // Verify the seek error banner and retry button are visible
+      expect(find.byKey(const Key('seek_error_banner')), findsOneWidget);
+      expect(find.byKey(const Key('seek_retry_button')), findsOneWidget);
+
+      // Reset delay to simulate recovery (e.g. user retrying on indexed media)
+      fakePlatform.seekDelay = Duration.zero;
+
+      // Tap Retry Seek
+      await tester.tap(find.byKey(const Key('seek_retry_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      // Verify banner clears and seek target is registered
+      expect(find.byKey(const Key('seek_error_banner')), findsNothing);
+      expect(fakePlatform.lastSeekTarget, isNotNull);
+      expect(fakePlatform.lastSeekTarget!.inSeconds, closeTo(4172, 85));
+
+      // Settle any remaining async timers
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('Large indexed WebM / MP4 seek to 01:09:32 (4172s) completes cleanly without freeze',
+        (WidgetTester tester) async {
+      fakePlatform.simulatedDuration = const Duration(minutes: 77, seconds: 16); // 4636s
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://example.com/indexed_pharmacy2.mp4',
+              title: 'PHARMACY PART 2.mp4',
+              initialDurationSeconds: 4636,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final sliderFinder = find.byType(Slider);
+      final sliderRect = tester.getRect(sliderFinder);
+      await tester.tapAt(Offset(
+        sliderRect.left + sliderRect.width * (4172.0 / 4636.0),
+        sliderRect.center.dy,
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(fakePlatform.lastSeekTarget, isNotNull);
+      expect(fakePlatform.lastSeekTarget!.inSeconds, closeTo(4172, 85));
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
+
+    testWidgets('Repeated rapid forward and backward 10s seeks update position monotonically',
+        (WidgetTester tester) async {
+      fakePlatform.simulatedDuration = const Duration(minutes: 77, seconds: 16);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://example.com/pharmacy_part_2.webm',
+              title: 'PHARMACY PART 2.webm',
+              initialDurationSeconds: 4636,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final fwdBtn = find.byTooltip('Forward 10 seconds');
+      expect(fwdBtn, findsOneWidget);
+
+      // Rapidly tap forward 3 times (+30s)
+      await tester.tap(fwdBtn);
+      await tester.pump(const Duration(milliseconds: 10));
+      await tester.tap(fwdBtn);
+      await tester.pump(const Duration(milliseconds: 10));
+      await tester.tap(fwdBtn);
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(fakePlatform.lastSeekTarget, isNotNull);
+      expect(fakePlatform.lastSeekTarget!.inSeconds, greaterThanOrEqualTo(20));
+
+      // Backward 10s
+      final bwdBtn = find.byTooltip('Backward 10 seconds');
+      expect(bwdBtn, findsOneWidget);
+      await tester.tap(bwdBtn);
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(fakePlatform.lastSeekTarget!.inSeconds, greaterThanOrEqualTo(10));
     });
   });
 }

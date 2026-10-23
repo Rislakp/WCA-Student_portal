@@ -90,6 +90,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   DateTime? _lastProgressSent;
   int _activeSeekId = 0;
   double? _discoveredAspectRatio;
+  String? _seekErrorMessage;
+  double? _lastAttemptedSeekMs;
 
   // Skip feedback overlay animation
   _SkipFeedback _skipFeedback = _SkipFeedback.none;
@@ -891,14 +893,17 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       _isDragging = false;
       _isSeeking = true;
       _isBuffering = true;
+      _seekErrorMessage = null;
+      _lastAttemptedSeekMs = clampedMs;
     });
 
     _seekSafetyTimer?.cancel();
-    _seekSafetyTimer = Timer(const Duration(seconds: 10), () {
+    _seekSafetyTimer = Timer(const Duration(seconds: 12), () {
       if (mounted && _activeSeekId == seekId) {
         setState(() {
           _isSeeking = false;
           _isBuffering = false;
+          _seekErrorMessage = 'Seeking timed out. Tap Retry to reconnect.';
         });
       }
     });
@@ -929,6 +934,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         setState(() {
           _isSeeking = false;
           _isBuffering = false;
+          _seekErrorMessage = null;
           if (!shouldPlay) {
             _isPlaying = false;
           }
@@ -1575,6 +1581,64 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
                         ),
                       ],
                     ),
+                  ),
+                ),
+              ),
+            // Seek timeout error banner with Retry option
+            if (_seekErrorMessage != null)
+              Positioned(
+                bottom: 20,
+                child: Container(
+                  key: const Key('seek_error_banner'),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0F172A).withValues(alpha: 0.92),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: Colors.amberAccent.withValues(alpha: 0.8)),
+                    boxShadow: const [
+                      BoxShadow(color: Colors.black45, blurRadius: 10, offset: Offset(0, 4)),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.info_outline_rounded, color: Colors.amberAccent, size: 18),
+                      const SizedBox(width: 8),
+                      Text(
+                        _seekErrorMessage!,
+                        style: GoogleFonts.inter(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      ElevatedButton(
+                        key: const Key('seek_retry_button'),
+                        onPressed: () {
+                          final retryMs = _lastAttemptedSeekMs;
+                          if (retryMs != null) {
+                            _handleSeek(retryMs);
+                          }
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppColors.primary,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: const Text('Retry', style: TextStyle(fontSize: 11)),
+                      ),
+                      const SizedBox(width: 6),
+                      IconButton(
+                        key: const Key('seek_error_close_button'),
+                        icon: const Icon(Icons.close, color: Colors.white60, size: 16),
+                        onPressed: () => setState(() => _seekErrorMessage = null),
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                      ),
+                    ],
                   ),
                 ),
               ),
