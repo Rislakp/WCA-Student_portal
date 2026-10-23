@@ -288,6 +288,24 @@ void main() {
       tracker.dispose();
     });
 
+    test('getMediaDiagnostics includes extended playback and stall metrics', () {
+      final tracker = WebMediaEventTracker(
+        videoUrl: 'https://example.com/test_diagnostics.webm',
+        playerId: 42,
+      );
+
+      final diag = tracker.getMediaDiagnostics();
+      expect(diag['playerId'], equals(42));
+      expect(diag.containsKey('isDataAvailableForPlayback'), isTrue);
+      expect(diag.containsKey('stallRecoveryAttempts'), isTrue);
+      expect(diag.containsKey('isSeekingInProgress'), isTrue);
+      expect(diag.containsKey('frozenTickCount'), isTrue);
+      expect(diag['stallRecoveryAttempts'], equals(0));
+      expect(diag['isSeekingInProgress'], isFalse);
+
+      tracker.dispose();
+    });
+
     test('Tracker buffering callback auto-clears to false after 1000ms safety timeout', () async {
       bool? lastBufferingState;
       final tracker = WebMediaEventTracker(

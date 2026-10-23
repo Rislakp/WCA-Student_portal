@@ -113,6 +113,11 @@ class VideoMetadataResolver {
       if (response.statusCode != 200 && response.statusCode != 206) {
         return null;
       }
+      // If a suffix range was requested (bytes=-524288), server must return 206 Partial Content.
+      // If server returned 200 OK, it ignored the suffix range and sent the head of the file.
+      if (rangeHeader.startsWith('bytes=-') && response.statusCode != 206) {
+        return null;
+      }
 
       final List<int> collected = [];
       await for (final chunk in response.stream.timeout(timeout)) {

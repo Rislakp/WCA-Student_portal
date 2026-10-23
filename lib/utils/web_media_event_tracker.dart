@@ -69,9 +69,9 @@ class WebMediaEventTracker {
     _bufferingAutoClearTimer?.cancel();
     if (buffering) {
       onBufferingChanged?.call(true);
-      // Aggressive safety timeout: unconditionally force buffering to false after 1000ms
-      // so student is never blocked behind a stuck buffering spinner.
-      _bufferingAutoClearTimer = Timer(const Duration(milliseconds: 1000), () {
+      // Failsafe safety timeout: auto-clear buffering after 15s so student is never
+      // blocked behind a stuck buffering spinner if the browser fails to emit canplay/playing.
+      _bufferingAutoClearTimer = Timer(const Duration(seconds: 15), () {
         if (!_isDisposed) {
           onBufferingChanged?.call(false);
         }
@@ -928,16 +928,19 @@ class WebMediaEventTracker {
       return;
     }
 
-    // 4. Aggressive Playback stall detection (1-second threshold):
-    // Video is supposed to be playing (!paused && !ended), but currentTime hasn't moved for >= 1.0s (1000ms).
-    // Note: When streaming large WebM recordings, an HTTP Range request can stall indefinitely even if
-    // netState == 2 (NETWORK_LOADING). Rather than hanging for up to 1 minute, we immediately trigger
-    // forceAggressiveRecovery() to nudge the cluster offset and force a Range re-request.
-    if (stallMs >= 1000 && (!dataAvailable || readyState < 3)) {
+    // 4. Playback stall detection (5-second threshold):
+    // Video is supposed to be playing (!paused && !ended), but currentTime hasn't moved for >= 5.0s (5000ms).
+    // Note: Legitimate HTTP Range requests on S3/CloudFront across regions take 1.0 - 3.0s to deliver and decode.
+    // Triggering recovery at 1s aborts healthy in-flight Range requests repeatedly.
+    // When an HTTP Range connection genuinely dies on S3/CloudFront, the browser sits in
+    // netState == 2 (NETWORK_LOADING) until Chrome's 60-second TCP socket timeout expires.
+    // By detecting a stall at 5s, we intercept and resolve the 60-second stall 12x faster without
+    // thrashing normal buffering.
+    if (stallMs >= 5000 && (!dataAvailable || readyState < 3)) {
       _emitBuffering(true);
 
       if (_lastStallRecoveryAttempt == null ||
-          now.difference(_lastStallRecoveryAttempt!).inMilliseconds >= 1000) {
+          now.difference(_lastStallRecoveryAttempt!).inMilliseconds >= 5000) {
         _lastStallRecoveryAttempt = now;
         _stallRecoveryAttempts++;
 
@@ -955,11 +958,11 @@ class WebMediaEventTracker {
 
   /// Dedicated decoder freeze watchdog — runs every 1 second.
   ///
-  /// Tracks whether `currentTime` has changed between ticks while the video
-  /// is supposed to be playing. If `currentTime` stays frozen for 1 full second
-  /// (1 tick without advance), the WebM cluster decoder or HTTP Range request is
-  /// assumed stuck on an unindexed boundary. Recovery: immediate micro-seek nudge (+50 ms)
-  /// and `_safePlay()` to break the lock and force Range re-request.
+  /// Distinguishes between network buffering and decoder freezes:
+  /// - If data is NOT yet buffered (readyState < 3 and !dataAvailable), it is network buffering,
+  ///   so we let the network download without destructive aborts (handled by _checkBufferingAndStallWatchdog at 5s).
+  /// - If data IS buffered (readyState >= 3 or dataAvailable == true) but currentTime is stuck on a frame
+  ///   boundary for >= 3 seconds, the decoder is frozen. Recovery: micro-seek nudge (+50 ms) and `_safePlay()`.
   void _startDecoderWatchdog() {
     _decoderWatchdogTimer?.cancel();
     _frozenTickCount = 0;
@@ -986,7 +989,7 @@ class WebMediaEventTracker {
       // Check if currentTime has advanced since last tick
       if (_watchdogLastTime >= 0 &&
           (curSec - _watchdogLastTime).abs() < 0.01) {
-        // currentTime did NOT advance for 1 full second
+        // currentTime did NOT advance for this second
         _frozenTickCount++;
       } else {
         // Playback is progressing normally
@@ -994,10 +997,16 @@ class WebMediaEventTracker {
       }
       _watchdogLastTime = curSec;
 
-      // 1-second threshold (1 full second frozen): trigger aggressive recovery immediately
-      if (_frozenTickCount >= 1) {
+      final hasDecodableData = isDataAvailableForPlayback() || _getReadyState() >= 3;
+      final now = DateTime.now();
+      final canAttempt = _lastStallRecoveryAttempt == null ||
+          now.difference(_lastStallRecoveryAttempt!).inMilliseconds >= 3000;
+
+      // Decoder freeze threshold: only nudge if decodable data is in memory, frozen for >= 3s
+      if (hasDecodableData && _frozenTickCount >= 3 && canAttempt) {
+        _lastStallRecoveryAttempt = now;
         debugPrint(
-          '[WebMediaEventTracker] Decoder freeze / stall detected at '
+          '[WebMediaEventTracker] Decoder freeze detected at '
           '${curSec.toStringAsFixed(2)}s '
           '(frozen $_frozenTickCount tick(s), readyState: ${_getReadyState()}) '
           '– triggering aggressive recovery',
@@ -1436,6 +1445,10 @@ class WebMediaEventTracker {
       'error': errDesc,
       'isConnected': isConn,
       'attached': _attachedElement != null || _attachedJsElement != null,
+      'isDataAvailableForPlayback': isDataAvailableForPlayback(),
+      'stallRecoveryAttempts': _stallRecoveryAttempts,
+      'isSeekingInProgress': _isSeekingInProgress,
+      'frozenTickCount': _frozenTickCount,
     };
   }
 

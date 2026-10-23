@@ -150,8 +150,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     );
   }
 
-  /// Unconditionally forces buffering spinner off after 1 second (1000ms)
-  /// so the student can always interact with the player without getting trapped.
+  /// Manages buffering spinner state with a 15-second safety failsafe
+  /// to ensure the student is never permanently trapped behind an orphaned spinner.
   void _setBuffering(bool buffering) {
     if (!mounted) return;
     if (buffering) {
@@ -159,7 +159,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         setState(() => _isBuffering = true);
       }
       _bufferingWatchdogTimer?.cancel();
-      _bufferingWatchdogTimer = Timer(const Duration(milliseconds: 1000), () {
+      _bufferingWatchdogTimer = Timer(const Duration(seconds: 15), () {
         if (mounted && _isBuffering) {
           setState(() => _isBuffering = false);
         }
@@ -231,9 +231,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
 
       final isMobile = _isMobileEnv();
       final initTimeoutDuration =
-          isMobile ? const Duration(seconds: 25) : const Duration(seconds: 12);
+          isMobile ? const Duration(seconds: 30) : const Duration(seconds: 30);
       final safetyTimeoutDuration =
-          isMobile ? const Duration(seconds: 30) : const Duration(seconds: 15);
+          isMobile ? const Duration(seconds: 35) : const Duration(seconds: 35);
 
       // Start safety timeout to prevent infinite loading spinner
       _initTimeoutTimer?.cancel();
@@ -894,7 +894,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     });
 
     _seekSafetyTimer?.cancel();
-    _seekSafetyTimer = Timer(const Duration(seconds: 3), () {
+    _seekSafetyTimer = Timer(const Duration(seconds: 10), () {
       if (mounted && _activeSeekId == seekId) {
         setState(() {
           _isSeeking = false;
@@ -903,10 +903,10 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       }
     });
 
-    // Aggressive buffering watchdog: auto-clear _isBuffering after 1s max
-    // so the loading spinner never traps the user behind a stuck overlay.
+    // Failsafe buffering watchdog: auto-clear _isBuffering after 15s max
+    // to ensure spinner never traps user if network request completely drops.
     _bufferingWatchdogTimer?.cancel();
-    _bufferingWatchdogTimer = Timer(const Duration(milliseconds: 1000), () {
+    _bufferingWatchdogTimer = Timer(const Duration(seconds: 15), () {
       if (mounted && _isBuffering) {
         setState(() => _isBuffering = false);
       }

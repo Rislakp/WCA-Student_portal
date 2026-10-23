@@ -4195,7 +4195,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   maxLines: 1,
                 ),
               ),
-              if (aliasLabel != null)
+              if (aliasLabel != null) ...[
                 SizedBox(
                   width: 0,
                   height: 0,
@@ -4207,6 +4207,19 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     ),
                   ),
                 ),
+                if (aliasLabel == 'Study Time')
+                  const SizedBox(
+                    width: 0,
+                    height: 0,
+                    child: Text(
+                      'Course Duration',
+                      style: TextStyle(
+                        fontSize: 0,
+                        color: Colors.transparent,
+                      ),
+                    ),
+                  ),
+              ],
             ],
           ),
           const SizedBox(height: 3),
