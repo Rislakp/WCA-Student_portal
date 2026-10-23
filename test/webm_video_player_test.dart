@@ -1148,8 +1148,8 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
-      // Fast-forward past the 12-second seek safety timeout
-      await tester.pump(const Duration(seconds: 13));
+      // Fast-forward past the 32-second seek safety timeout.
+      await tester.pump(const Duration(seconds: 33));
 
       // Verify the seek error banner and retry button are visible
       expect(find.byKey(const Key('seek_error_banner')), findsOneWidget);

@@ -989,7 +989,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     });
 
     _seekSafetyTimer?.cancel();
-    _seekSafetyTimer = Timer(const Duration(seconds: 12), () {
+    // Keep this aligned with WebMediaEventTracker's range/decoder window.
+    // The tracker remains the authority on whether the browser seek succeeded.
+    _seekSafetyTimer = Timer(const Duration(seconds: 32), () {
       if (mounted && _activeSeekId == seekId) {
         setState(() {
           _isSeeking = false;

@@ -8,6 +8,7 @@ import 'package:student_frontend/core/utils/download_helper.dart';
 import 'package:student_frontend/services/course_service.dart';
 import 'package:student_frontend/services/media_access_service.dart';
 import 'package:student_frontend/utils/document_viewer_utils.dart';
+import 'package:student_frontend/utils/web_media_event_tracker.dart';
 import 'models/course_model.dart';
 import 'models/course_progress_model.dart';
 import 'provider/course_provider.dart';
@@ -2913,14 +2914,19 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               final fallbackReference = (androidFallbackVideoUrl ?? '').trim().isNotEmpty
                   ? androidFallbackVideoUrl!.trim()
                   : (androidFallbackS3Key ?? '').trim();
-              final useAndroidFallback =
-                  isAndroid && primaryIsWebm && fallbackReference.isNotEmpty;
+              // WebM codecs are device-dependent on Android and are not
+              // reliably supported by iPhone Safari. Use an explicitly
+              // supplied MP4 rendition on either affected platform.
+              final usePlatformFallback = primaryIsWebm &&
+                  fallbackReference.isNotEmpty &&
+                  (isAndroid ||
+                      (kIsWeb && WebMediaEventTracker.isSafariOrIos()));
               final mediaReference =
-                  useAndroidFallback ? fallbackReference : primaryReference;
-              final selectedS3Key = useAndroidFallback
+                  usePlatformFallback ? fallbackReference : primaryReference;
+              final selectedS3Key = usePlatformFallback
                   ? androidFallbackS3Key
                   : s3Key;
-              final selectedStorageProvider = useAndroidFallback
+              final selectedStorageProvider = usePlatformFallback
                   ? androidFallbackStorageProvider
                   : storageProvider;
               ScaffoldMessenger.of(context).showSnackBar(

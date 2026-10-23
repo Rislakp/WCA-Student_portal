@@ -1215,9 +1215,11 @@ class WebMediaEventTracker {
           checkFrameReady();
         });
 
-        // Safe timeout: allow up to 10s for distant HTTP Range clusters in long WebM files.
-        // If timeout expires and frame is not ready, complete with false so callers can handle stall.
-        safetyTimer = Timer(const Duration(seconds: 10), () {
+        // A distant WebM cluster can require a fresh HTTP Range request and
+        // decoder warm-up. Ten seconds was too short on normal mobile/slow
+        // connections and surfaced a false seek timeout before the browser
+        // could deliver a frame.
+        safetyTimer = Timer(const Duration(seconds: 30), () {
           if (!completer.isCompleted) {
             final rs = _getReadyState();
             final isSeeking = _isElementSeeking();
@@ -1228,7 +1230,7 @@ class WebMediaEventTracker {
       }
 
       final success = await completer.future.timeout(
-        const Duration(seconds: 10),
+        const Duration(seconds: 30),
         onTimeout: () => false,
       );
 
