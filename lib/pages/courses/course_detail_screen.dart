@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
@@ -2525,6 +2526,22 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     ? vp['subtitle'].toString()
                     : 'HD Video Stream';
                 final vpUrl = (vp['url'] ?? '').toString();
+                // An Android-compatible rendition must be supplied explicitly
+                // by the API. Never derive a sibling `.mp4` key from a WebM
+                // key, because that asset may not exist or may not be
+                // authorized for this student.
+                final vpMp4Url = (vp['mp4Url'] ??
+                        vp['mp4_url'] ??
+                        vp['fallbackMp4Url'] ??
+                        vp['fallbackVideoUrl'] ??
+                        '')
+                    .toString();
+                final vpMp4S3Key = (vp['mp4S3Key'] ??
+                        vp['mp4_s3_key'] ??
+                        vp['fallbackMp4S3Key'] ??
+                        vp['fallbackS3Key'] ??
+                        '')
+                    .toString();
                 final vpItemId = (vp['_id'] ??
                         vp['id'] ??
                         vp['videoPartId'] ??
@@ -2542,6 +2559,11 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   videoUrl: vpUrl,
                   s3Key: (vp['s3Key'] ?? '').toString(),
                   storageProvider: vp['storageProvider']?.toString(),
+                  androidFallbackVideoUrl: vpMp4Url,
+                  androidFallbackS3Key: vpMp4S3Key,
+                  androidFallbackStorageProvider:
+                      vp['mp4StorageProvider']?.toString() ??
+                          vp['fallbackStorageProvider']?.toString(),
                   isEnrolled: isEnrolled,
                   moduleId: moduleId,
                   lessonId: lessonId,
@@ -2749,6 +2771,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     required String videoUrl,
     String? s3Key,
     String? storageProvider,
+    String? androidFallbackVideoUrl,
+    String? androidFallbackS3Key,
+    String? androidFallbackStorageProvider,
     required bool isEnrolled,
     required String moduleId,
     required String lessonId,
@@ -2879,8 +2904,25 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 );
                 return;
               }
+              final isAndroid = !kIsWeb &&
+                  defaultTargetPlatform == TargetPlatform.android;
+              final primaryReference =
+                  videoUrl.trim().isNotEmpty ? videoUrl : (s3Key ?? '').trim();
+              final primaryIsWebm =
+                  primaryReference.split('?').first.toLowerCase().endsWith('.webm');
+              final fallbackReference = (androidFallbackVideoUrl ?? '').trim().isNotEmpty
+                  ? androidFallbackVideoUrl!.trim()
+                  : (androidFallbackS3Key ?? '').trim();
+              final useAndroidFallback =
+                  isAndroid && primaryIsWebm && fallbackReference.isNotEmpty;
               final mediaReference =
-                  videoUrl.trim().isNotEmpty ? videoUrl : s3Key!.trim();
+                  useAndroidFallback ? fallbackReference : primaryReference;
+              final selectedS3Key = useAndroidFallback
+                  ? androidFallbackS3Key
+                  : s3Key;
+              final selectedStorageProvider = useAndroidFallback
+                  ? androidFallbackStorageProvider
+                  : storageProvider;
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
                   content: Text('Loading video...'),
@@ -2893,8 +2935,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               try {
                 resolvedUrl = await _mediaAccessService.resolveMediaUrl(
                   mediaReference,
-                  s3Key: s3Key,
-                  storageProvider: storageProvider,
+                  s3Key: selectedS3Key,
+                  storageProvider: selectedStorageProvider,
                   courseId: effectiveCourseId,
                 );
                 if (context.mounted) {
@@ -2939,8 +2981,8 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 title: title,
                 refreshVideoUrl: () => _mediaAccessService.resolveMediaUrl(
                   mediaReference,
-                  s3Key: s3Key,
-                  storageProvider: storageProvider,
+                  s3Key: selectedS3Key,
+                  storageProvider: selectedStorageProvider,
                   courseId: effectiveCourseId,
                   forceRefresh: true,
                 ),
