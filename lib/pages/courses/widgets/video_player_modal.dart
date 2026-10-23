@@ -69,6 +69,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   bool _isRetrying = false;
   bool _didRetryRuntimeError = false;
   bool _isFullScreen = false;
+  bool _nativeBrowserFullscreenTriggered = false;
   StreamSubscription<html.Event>? _fullscreenSubscription;
 
   // Playback & duration state
@@ -121,16 +122,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
 
     _initPlayer();
     if (kIsWeb) {
-      _fullscreenSubscription = html.document.onFullscreenChange.listen((_) {
-        if (!mounted) return;
-        final isBrowserFullscreen = html.document.fullscreenElement != null;
-        if (_isFullScreen != isBrowserFullscreen) {
-          setState(() {
-            _isFullScreen = isBrowserFullscreen;
-          });
-          _applyFullScreenState(isBrowserFullscreen);
-        }
-      });
+      _setupFullscreenListeners();
     }
 
     _skipFadeController = AnimationController(
@@ -1070,19 +1062,20 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     _centerControlsFadeController.dispose();
     _skipFadeController.dispose();
     _fullscreenSubscription?.cancel();
+    if (kIsWeb) {
+      try {
+        html.document.removeEventListener('webkitfullscreenchange', _onWebkitFullscreenListener);
+      } catch (_) {}
+      _setWebPageScrollLocked(false);
+      if (_nativeBrowserFullscreenTriggered || _isBrowserInFullscreen()) {
+        _exitBrowserFullscreen();
+      }
+    }
     _webTracker?.dispose();
     try {
       SystemChrome.setPreferredOrientations(DeviceOrientation.values);
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     } catch (_) {}
-    if (kIsWeb && _isFullScreen) {
-      try {
-        if (html.document.fullscreenElement != null) {
-          html.document.exitFullscreen();
-        }
-        html.window.screen?.orientation?.unlock();
-      } catch (_) {}
-    }
     final effectiveDur = _duration ?? _controller?.value.duration ?? Duration.zero;
     final pos = (_savedPlaybackPosition != null && _savedPlaybackPosition! > Duration.zero)
         ? _savedPlaybackPosition!.inSeconds.toDouble()
@@ -1096,6 +1089,106 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     super.dispose();
   }
 
+  void _setupFullscreenListeners() {
+    if (!kIsWeb) return;
+    try {
+      _fullscreenSubscription =
+          html.document.onFullscreenChange.listen((_) => _onFullscreenChangeEvent());
+      html.document.addEventListener('webkitfullscreenchange', _onWebkitFullscreenListener);
+    } catch (_) {}
+  }
+
+  void _onWebkitFullscreenListener(html.Event event) {
+    _onFullscreenChangeEvent();
+  }
+
+  void _onFullscreenChangeEvent() {
+    if (!mounted) return;
+    final isBrowserFullscreen = _isBrowserInFullscreen();
+    // Synchronize Flutter state if native browser fullscreen exited (e.g. via Escape)
+    if (_isFullScreen && !isBrowserFullscreen && _nativeBrowserFullscreenTriggered) {
+      setState(() {
+        _isFullScreen = false;
+        _nativeBrowserFullscreenTriggered = false;
+      });
+      _applyFullScreenState(false);
+    } else if (!_isFullScreen && isBrowserFullscreen) {
+      setState(() {
+        _isFullScreen = true;
+        _nativeBrowserFullscreenTriggered = true;
+      });
+      _applyFullScreenState(true);
+    }
+  }
+
+  bool _isBrowserInFullscreen() {
+    if (!kIsWeb) return false;
+    try {
+      if (html.document.fullscreenElement != null) return true;
+      final dynamic doc = html.document;
+      if (doc.webkitFullscreenElement != null || doc.webkitCurrentFullScreenElement != null) {
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  Future<void> _requestBrowserFullscreen() async {
+    if (!kIsWeb) return;
+    try {
+      final docEl = html.document.documentElement;
+      if (docEl != null) {
+        final dynamic dynEl = docEl;
+        if (dynEl.requestFullscreen != null) {
+          await dynEl.requestFullscreen();
+          _nativeBrowserFullscreenTriggered = true;
+          return;
+        } else if (dynEl.webkitRequestFullscreen != null) {
+          await dynEl.webkitRequestFullscreen();
+          _nativeBrowserFullscreenTriggered = true;
+          return;
+        } else if (dynEl.webkitRequestFullScreen != null) {
+          await dynEl.webkitRequestFullScreen();
+          _nativeBrowserFullscreenTriggered = true;
+          return;
+        }
+      }
+    } catch (e) {
+      debugPrint('[VideoPlayerModal] Browser fullscreen not supported or rejected: $e');
+    }
+    _nativeBrowserFullscreenTriggered = false;
+  }
+
+  Future<void> _exitBrowserFullscreen() async {
+    if (!kIsWeb) return;
+    try {
+      final dynamic doc = html.document;
+      if (doc.fullscreenElement != null && doc.exitFullscreen != null) {
+        await doc.exitFullscreen();
+      } else if (doc.webkitFullscreenElement != null && doc.webkitExitFullscreen != null) {
+        await doc.webkitExitFullscreen();
+      } else if (doc.webkitCancelFullScreen != null) {
+        await doc.webkitCancelFullScreen();
+      }
+    } catch (e) {
+      debugPrint('[VideoPlayerModal] Exit browser fullscreen error: $e');
+    }
+    _nativeBrowserFullscreenTriggered = false;
+  }
+
+  void _setWebPageScrollLocked(bool locked) {
+    if (!kIsWeb) return;
+    try {
+      if (locked) {
+        html.document.body?.style.overflow = 'hidden';
+        html.document.documentElement?.style.overflow = 'hidden';
+      } else {
+        html.document.body?.style.overflow = '';
+        html.document.documentElement?.style.overflow = '';
+      }
+    } catch (_) {}
+  }
+
   void _toggleFullScreen() {
     final targetFullScreen = !_isFullScreen;
     setState(() {
@@ -1106,6 +1199,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   }
 
   void _applyFullScreenState(bool isFull) {
+    // 1. Mobile native platform orientation and system UI
     try {
       if (isFull) {
         SystemChrome.setPreferredOrientations([
@@ -1121,25 +1215,19 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       }
     } catch (_) {}
 
-    try {
-      if (kIsWeb) {
-        if (isFull) {
-          if (html.document.fullscreenElement == null) {
-            html.document.documentElement?.requestFullscreen();
-          }
-          try {
-            html.window.screen?.orientation?.lock('landscape').catchError((_) {});
-          } catch (_) {}
-        } else {
-          if (html.document.fullscreenElement != null) {
-            html.document.exitFullscreen();
-          }
-          try {
-            html.window.screen?.orientation?.unlock();
-          } catch (_) {}
+    // 2. Web browser fullscreen handling (with iOS fallback)
+    if (kIsWeb) {
+      _setWebPageScrollLocked(isFull);
+      if (isFull) {
+        if (!_isBrowserInFullscreen()) {
+          _requestBrowserFullscreen();
+        }
+      } else {
+        if (_isBrowserInFullscreen() || _nativeBrowserFullscreenTriggered) {
+          _exitBrowserFullscreen();
         }
       }
-    } catch (_) {}
+    }
   }
 
   static bool _isAutoplayNotAllowedError(String? errorDescription) {
@@ -1231,7 +1319,12 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           autofocus: true,
           onKeyEvent: (node, event) {
             if (event is KeyDownEvent) {
-              if (event.logicalKey == LogicalKeyboardKey.space ||
+              if (event.logicalKey == LogicalKeyboardKey.escape) {
+                if (_isFullScreen) {
+                  _toggleFullScreen();
+                  return KeyEventResult.handled;
+                }
+              } else if (event.logicalKey == LogicalKeyboardKey.space ||
                   event.logicalKey == LogicalKeyboardKey.keyK) {
                 _togglePlayPause();
                 return KeyEventResult.handled;
@@ -1276,11 +1369,16 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   }
 
   Widget _buildTopBar({bool isOverlay = false}) {
+    final double topPadding = isOverlay
+        ? (MediaQuery.of(context).padding.top > 0
+            ? MediaQuery.of(context).padding.top + 8
+            : 24.0)
+        : 14.0;
     return Container(
       padding: EdgeInsets.only(
         left: 18,
         right: 18,
-        top: isOverlay ? (MediaQuery.of(context).padding.top + 8) : 14,
+        top: topPadding,
         bottom: 14,
       ),
       decoration: BoxDecoration(
@@ -1906,12 +2004,18 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           visualDensity: VisualDensity.compact,
         );
 
+        final double bottomPadding = isOverlay
+            ? (MediaQuery.of(context).padding.bottom > 0
+                ? MediaQuery.of(context).padding.bottom + 10
+                : 16.0)
+            : 10.0;
+
         return Container(
           padding: EdgeInsets.only(
             left: horizontalPadding,
             right: horizontalPadding,
             top: 10,
-            bottom: isOverlay ? (MediaQuery.of(context).padding.bottom + 10) : 10,
+            bottom: bottomPadding,
           ),
           decoration: BoxDecoration(
             color: isOverlay ? null : const Color(0xFF1E293B),

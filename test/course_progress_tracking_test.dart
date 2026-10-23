@@ -38,7 +38,7 @@ class _TestCourseService extends CourseService {
   });
 
   @override
-  Future<CourseModel?> getCourseById(String courseId) async {
+  Future<CourseModel?> getCourseById(String courseId, {bool forceRefresh = false}) async {
     return detailedCourse;
   }
 

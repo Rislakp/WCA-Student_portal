@@ -224,7 +224,8 @@ class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
                     future: _examsFuture,
                     builder: (context, snapshot) {
                       // Loading State
-                      if (snapshot.connectionState == ConnectionState.waiting) {
+                      if (snapshot.connectionState == ConnectionState.waiting &&
+                          !snapshot.hasData) {
                         return Padding(
                           padding: const EdgeInsets.symmetric(vertical: 80),
                           child: Center(

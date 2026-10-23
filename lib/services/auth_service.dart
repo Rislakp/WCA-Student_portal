@@ -26,6 +26,11 @@ class AuthService {
   static const String _userRoleKey = 'user_role';
   static const String _userDataKey = 'user_data';
   static const String _lastLoginTimestampKey = 'last_login_timestamp';
+
+  /// In-memory cache of authentication status to avoid full-screen spinner flash on route transitions
+  static bool? _cachedIsLoggedIn;
+  static bool? get cachedIsLoggedIn => _cachedIsLoggedIn;
+
   /// Internal core login implementation
   Future<Map<String, dynamic>> _performLogin({
     required String endpointUrl,
@@ -205,6 +210,7 @@ class AuthService {
         await prefs.setString(_lastLoginTimestampKey, loginTimestamp);
         await prefs.setBool('isApproved', isApproved);
         await prefs.setString('accountStatus', accountStatus);
+        _cachedIsLoggedIn = true;
 
         if (userObj != null) {
           await prefs.setString(
@@ -755,6 +761,7 @@ class AuthService {
 
   /// Clears saved session data from Hive & SharedPreferences and logs out.
   Future<void> logout([BuildContext? context, bool notifyServer = true]) async {
+    _cachedIsLoggedIn = false;
     try {
       if (notifyServer) {
         final token = await getToken();
@@ -844,6 +851,7 @@ class AuthService {
     required String accessToken,
     String? refreshToken,
   }) async {
+    _cachedIsLoggedIn = true;
     final cleanAccess = accessToken.trim();
     final cleanRefresh = refreshToken?.trim();
 
@@ -925,8 +933,10 @@ class AuthService {
   Future<bool> isLoggedIn() async {
     final token = await getToken();
     final refreshToken = await getRefreshToken();
-    return (token != null && token.trim().isNotEmpty) ||
+    final result = (token != null && token.trim().isNotEmpty) ||
         (refreshToken != null && refreshToken.trim().isNotEmpty);
+    _cachedIsLoggedIn = result;
+    return result;
   }
 
   static Future<String?>? _inFlightRefresh;

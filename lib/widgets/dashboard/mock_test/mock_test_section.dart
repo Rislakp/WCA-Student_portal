@@ -42,21 +42,25 @@ class _MockTestSectionState extends State<MockTestSection> {
 
   void _onAuthChanged() {
     if (mounted) {
-      _checkAuthAndFetchExams();
+      _checkAuthAndFetchExams(forceRefresh: true);
     }
   }
 
-  Future<void> _checkAuthAndFetchExams() async {
-    setState(() {
-      _isLoading = true;
-    });
+  Future<void> _checkAuthAndFetchExams({bool forceRefresh = false}) async {
+    if (_exams.isEmpty) {
+      setState(() {
+        _isLoading = true;
+      });
+    }
 
     final bool loggedIn = await _authService.isLoggedIn();
     if (!mounted) return;
 
-    setState(() {
-      _isLoggedIn = loggedIn;
-    });
+    if (_isLoggedIn != loggedIn) {
+      setState(() {
+        _isLoggedIn = loggedIn;
+      });
+    }
 
     if (loggedIn) {
       try {
@@ -64,7 +68,10 @@ class _MockTestSectionState extends State<MockTestSection> {
         // We explicitly request testType: 'grand_mock' so no courseId filter
         // is applied — Grand Mock Tests are global and need no course association.
         final List<StudentExamModel> apiExams =
-            await _examService.getAvailableExams(testType: 'grand_mock');
+            await _examService.getAvailableExams(
+          testType: 'grand_mock',
+          forceRefresh: forceRefresh,
+        );
         if (!mounted) return;
 
         setState(() {
@@ -75,7 +82,7 @@ class _MockTestSectionState extends State<MockTestSection> {
         if (!mounted) return;
         debugPrint("Error loading student exams from API: $e");
         setState(() {
-          _exams = [];
+          if (_exams.isEmpty) _exams = [];
           _isLoading = false;
         });
       }
@@ -234,7 +241,7 @@ class _MockTestSectionState extends State<MockTestSection> {
               // =============================================================
               // 2. MOCK TESTS GRID OR LOADING
               // =============================================================
-              if (_isLoading)
+              if (_isLoading && _exams.isEmpty)
                 const Center(
                   child: Padding(
                     padding: EdgeInsets.symmetric(vertical: 60),

@@ -74,7 +74,7 @@ class _FacultyScreenState extends State<FacultyScreen> {
                     ),
 
                     // Faculty Grid
-                    if (facultyProvider.isLoading)
+                    if (facultyProvider.isLoading && facultyProvider.faculties.isEmpty)
                       const Center(
                         child: Padding(
                           padding: EdgeInsets.symmetric(vertical: 80),

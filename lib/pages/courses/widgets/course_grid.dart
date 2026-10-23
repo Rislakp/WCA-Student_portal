@@ -16,7 +16,9 @@ class CourseGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     return Consumer<CourseProvider>(
       builder: (context, provider, child) {
-        if (provider.isLoading) {
+        final displayedCourses = courses ?? provider.courses;
+
+        if (provider.isLoading && displayedCourses.isEmpty) {
           return const Center(
             child: Padding(
               padding: EdgeInsets.symmetric(vertical: 60),
@@ -28,7 +30,7 @@ class CourseGrid extends StatelessWidget {
           );
         }
 
-        if (provider.errorMessage != null && provider.courses.isEmpty) {
+        if (provider.errorMessage != null && displayedCourses.isEmpty) {
           return Center(
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 40),
@@ -63,8 +65,6 @@ class CourseGrid extends StatelessWidget {
             ),
           );
         }
-
-        final displayedCourses = courses ?? provider.courses;
 
         if (displayedCourses.isEmpty) {
           return const Padding(

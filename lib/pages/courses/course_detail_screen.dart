@@ -90,10 +90,12 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
 
   Future<void> _fetchCourseDetails({bool isRetry = false}) async {
     if (_isLoadingCourse && !isRetry) return;
-    setState(() {
-      _isLoadingCourse = true;
-      _courseLoadError = null;
-    });
+    if (_course.modules.isEmpty || isRetry) {
+      setState(() {
+        _isLoadingCourse = true;
+        _courseLoadError = null;
+      });
+    }
     try {
       CourseModel? fetched =
           await _courseService.getCourseById(_course.courseId);
@@ -1017,7 +1019,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         // Real-time backend loading indicator
-        if (_isLoadingCourse)
+        if (_isLoadingCourse && _course.modules.isEmpty)
           Container(
             margin: const EdgeInsets.only(bottom: 12),
             child: const Row(
