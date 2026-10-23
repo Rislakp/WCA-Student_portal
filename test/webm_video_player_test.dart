@@ -1119,7 +1119,7 @@ void main() {
       VideoMetadataResolver.instance.clearCache();
     });
 
-    testWidgets('Native seek does not show a web-only timeout while the platform seek is pending',
+    testWidgets('Seeking timeout due to missing Cues or severe network stall shows recoverable error banner with retry option',
         (WidgetTester tester) async {
       fakePlatform.simulatedDuration = const Duration(minutes: 77, seconds: 16); // 4636s
       fakePlatform.seekDelay = const Duration(seconds: 15); // simulate hung seek
@@ -1148,19 +1148,28 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
-      // The native platform may complete its seek asynchronously. It must not
-      // be treated as a browser seek/canplay timeout.
+      // Fast-forward past the 12-second seek safety timeout
       await tester.pump(const Duration(seconds: 13));
 
-      expect(find.byKey(const Key('seek_error_banner')), findsNothing);
+      // Verify the seek error banner and retry button are visible
+      expect(find.byKey(const Key('seek_error_banner')), findsOneWidget);
+      expect(find.byKey(const Key('seek_retry_button')), findsOneWidget);
 
-      // Let the simulated platform seek complete.
-      await tester.pump(const Duration(seconds: 3));
+      // Reset delay to simulate recovery (e.g. user retrying on indexed media)
+      fakePlatform.seekDelay = Duration.zero;
 
-      // Verify no false timeout was shown and the target is registered.
+      // Tap Retry Seek
+      await tester.tap(find.byKey(const Key('seek_retry_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      // Verify banner clears and seek target is registered
       expect(find.byKey(const Key('seek_error_banner')), findsNothing);
       expect(fakePlatform.lastSeekTarget, isNotNull);
       expect(fakePlatform.lastSeekTarget!.inSeconds, closeTo(4172, 85));
+
+      // Settle any remaining async timers
+      await tester.pump(const Duration(seconds: 3));
     });
 
     testWidgets('Large indexed WebM / MP4 seek to 01:09:32 (4172s) completes cleanly without freeze',
