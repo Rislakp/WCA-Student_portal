@@ -85,14 +85,9 @@ class PricingProvider extends ChangeNotifier {
   }
 
   Future<void> fetchPlans({bool forceRefresh = false}) async {
-    if (!forceRefresh && _plans.isNotEmpty) return;
-    if (_isLoading) return;
-
-    if (_plans.isEmpty) {
-      _isLoading = true;
-      _error = null;
-      notifyListeners();
-    }
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
 
     try {
       final fetchedPlans = await _subscriptionService.getSubscriptionPlans();

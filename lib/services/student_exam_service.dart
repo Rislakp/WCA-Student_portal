@@ -11,7 +11,6 @@ import 'package:student_frontend/services/auth_service.dart';
 import 'package:student_frontend/services/authenticated_http_client.dart';
 import 'package:student_frontend/services/student_result_service.dart';
 
-
 /// Service responsible for fetching available mock exams, starting exam sessions,
 /// and submitting test answers.
 ///
@@ -47,14 +46,6 @@ class StudentExamService {
   /// response indicates an error.
   static final Map<String, Future<List<StudentExamModel>>> _inFlightExams = {};
   static final Map<String, List<StudentExamModel>> _cachedExamData = {};
-  static final Map<String, DateTime> _cachedExamTimestamps = {};
-
-  /// Invalidates cached exam lists
-  static void clearExamCache() {
-    _cachedExamData.clear();
-    _cachedExamTimestamps.clear();
-    _inFlightExams.clear();
-  }
 
   /// Extracts all normalized (trimmed, lowercase) identifiers associated with
   /// the student's registered course(s).
@@ -177,19 +168,8 @@ class StudentExamService {
   Future<List<StudentExamModel>> getAvailableExams({
     String? token,
     String? testType,
-    bool forceRefresh = false,
   }) async {
     final cacheKey = '${token ?? ''}|${testType ?? ''}';
-
-    // Serve from TTL cache unless forceRefresh is true
-    if (!forceRefresh && _cachedExamData.containsKey(cacheKey)) {
-      final cachedAt = _cachedExamTimestamps[cacheKey];
-      if (cachedAt != null &&
-          DateTime.now().difference(cachedAt) < const Duration(minutes: 3)) {
-        return _cachedExamData[cacheKey]!;
-      }
-    }
-
     if (_inFlightExams.containsKey(cacheKey)) {
       debugPrint('StudentExamService: Deduplicating in-flight getAvailableExams: $cacheKey');
       return _inFlightExams[cacheKey]!;
@@ -199,8 +179,6 @@ class StudentExamService {
     _inFlightExams[cacheKey] = future;
     try {
       final res = await future;
-      _cachedExamData[cacheKey] = res;
-      _cachedExamTimestamps[cacheKey] = DateTime.now();
       return res;
     } finally {
       _inFlightExams.remove(cacheKey);
@@ -751,7 +729,6 @@ class StudentExamService {
       }
 
       if (response.statusCode == 200 || response.statusCode == 201) {
-        clearExamCache();
         final dynamic data = responseData['data'] ?? responseData;
         if (data is Map<String, dynamic>) {
           final result = TestResultModel.fromJson(data);

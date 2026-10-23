@@ -10,25 +10,13 @@ import 'package:student_frontend/pages/courses/models/course_model.dart';
 import 'package:student_frontend/services/auth_service.dart';
 import 'package:student_frontend/services/authenticated_http_client.dart';
 
-class _CachedCourseDetail {
-  final CourseModel course;
-  final DateTime cachedAt;
-  _CachedCourseDetail(this.course, this.cachedAt);
-
-  bool isValid({Duration ttl = const Duration(minutes: 5)}) {
-    return DateTime.now().difference(cachedAt) < ttl;
-  }
-}
-
 class CourseService {
   CourseService({http.Client? client, AuthService? authService})
       : _client = client ?? AuthenticatedHttpClient.instance,
-        _authService = authService ?? AuthService(),
-        _isMockClient = client != null;
+        _authService = authService ?? AuthService();
 
   final http.Client _client;
   final AuthService _authService;
-  final bool _isMockClient;
 
   /// Fetches the complete authenticated enrollment list from `/api/student/courses`.
   /// This endpoint is already scoped to the student; never narrow it to the
@@ -40,20 +28,9 @@ class CourseService {
   static final Map<String, Future<List<CourseModel>>> _inFlightActiveCourses =
       {};
   static final Map<String, Future<CourseModel?>> _inFlightCourseById = {};
-  static final Map<String, _CachedCourseDetail> _cachedCourseDetails = {};
 
   @visibleForTesting
-  static void clearInFlightCourseById() {
-    _inFlightCourseById.clear();
-    _cachedCourseDetails.clear();
-  }
-
-  @visibleForTesting
-  static void clearCourseCache() {
-    _cachedCourseDetails.clear();
-    _inFlightCourseById.clear();
-    _inFlightActiveCourses.clear();
-  }
+  static void clearInFlightCourseById() => _inFlightCourseById.clear();
 
   @visibleForTesting
   static Map<String, dynamic>? extractCoursePayload(dynamic decoded) {
@@ -528,21 +505,12 @@ class CourseService {
   }
 
   /// Fetches detailed course data including curriculum modules and lessons from `/courses/:id/learn`.
-  Future<CourseModel?> getCourseById(String id, {bool forceRefresh = false}) async {
+  Future<CourseModel?> getCourseById(String id) async {
     final cleanId = id.trim();
     if (cleanId.isEmpty) return null;
 
     final token = await _authService.getToken();
     final cacheKey = '$cleanId|${token?.hashCode ?? 'unauth'}';
-
-    // Serve from in-memory cache if still valid (bypassed for test mock clients)
-    if (!_isMockClient && !forceRefresh) {
-      final cached = _cachedCourseDetails[cacheKey];
-      if (cached != null && cached.isValid()) {
-        return cached.course;
-      }
-    }
-
     if (_inFlightCourseById.containsKey(cacheKey)) {
       debugPrint(
           'CourseService: Deduplicating in-flight getCourseById: $cacheKey');
@@ -556,10 +524,6 @@ class CourseService {
     _inFlightCourseById[cacheKey] = future;
     try {
       final res = await future;
-      if (res != null) {
-        _cachedCourseDetails[cacheKey] =
-            _CachedCourseDetail(res, DateTime.now());
-      }
       return res;
     } finally {
       _inFlightCourseById.remove(cacheKey);

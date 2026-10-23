@@ -112,7 +112,7 @@ class FacultySection extends StatelessWidget {
                 ],
                 const SizedBox(height: 28),
 
-                if (facultyProvider.isLoading && facultyProvider.faculties.isEmpty)
+                if (facultyProvider.isLoading)
                   const Center(
                     child: Padding(
                       padding: EdgeInsets.symmetric(vertical: 60),

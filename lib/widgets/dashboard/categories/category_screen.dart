@@ -54,6 +54,12 @@ class CategoryScreenContent extends StatelessWidget {
       final int count = c.moduleCount;
       final String unit = count == 1 ? "Module" : "Modules";
       final String testCountText = "$count $unit";
+      
+      debugPrint(
+        '[DASHBOARD COURSE CARD] course ID = ${c.id}, '
+        'course title = $title, '
+        'banner field = ${c.courseBanner}',
+      );
 
       categories.add(CategoryModel(
         id: idCounter++,

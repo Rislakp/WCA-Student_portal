@@ -17,7 +17,7 @@
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="White Coat Academy - Homeopathy E-Learning & Exam Preparation Platform">
 
@@ -32,148 +32,16 @@
 
   <title>White Coat Academy - Student E-Learning</title>
   <link rel="manifest" href="manifest.json">
-
-  <!-- Performance: Preconnect & DNS prefetch for critical origins -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="preconnect" href="https://api.whitecoat.academy">
-  <link rel="dns-prefetch" href="https://fonts.googleapis.com">
-  <link rel="dns-prefetch" href="https://fonts.gstatic.com">
-  <link rel="dns-prefetch" href="https://api.whitecoat.academy">
-
-  <style>
-    /* Instant CSS Splash Loader */
-    html, body {
-      margin: 0;
-      padding: 0;
-      width: 100%;
-      height: 100%;
-      background-color: #FAF7F2;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-    }
-    #app-splash {
-      position: fixed;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      background-color: #FAF7F2;
-      z-index: 99999;
-      transition: opacity 0.35s ease-out;
-      user-select: none;
-      -webkit-user-select: none;
-    }
-    #app-splash.fade-out {
-      opacity: 0;
-      pointer-events: none;
-    }
-    .splash-container {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      text-align: center;
-      padding: 24px;
-    }
-    .splash-logo {
-      width: 76px;
-      height: 76px;
-      border-radius: 16px;
-      box-shadow: 0 10px 25px rgba(128, 0, 32, 0.18);
-      margin-bottom: 20px;
-      object-fit: cover;
-      animation: pulse-logo 2s infinite ease-in-out;
-    }
-    .splash-title {
-      font-size: 20px;
-      font-weight: 700;
-      color: #800020;
-      letter-spacing: 0.5px;
-      margin: 0 0 6px 0;
-    }
-    .splash-subtitle {
-      font-size: 13px;
-      font-weight: 500;
-      color: #64748B;
-      margin: 0 0 24px 0;
-      letter-spacing: 0.3px;
-    }
-    .splash-loader-bar {
-      width: 140px;
-      height: 4px;
-      background: rgba(128, 0, 32, 0.12);
-      border-radius: 4px;
-      overflow: hidden;
-      position: relative;
-    }
-    .splash-loader-bar::after {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: 0;
-      height: 100%;
-      width: 40%;
-      background: #800020;
-      border-radius: 4px;
-      animation: splash-indeterminate 1.2s infinite ease-in-out;
-    }
-    @keyframes pulse-logo {
-      0%, 100% { transform: scale(1); }
-      50% { transform: scale(1.04); }
-    }
-    @keyframes splash-indeterminate {
-      0% { left: -40%; width: 40%; }
-      50% { left: 30%; width: 50%; }
-      100% { left: 100%; width: 30%; }
-    }
-  </style>
 </head>
 <body>
-  <div id="app-splash">
-    <div class="splash-container">
-      <img class="splash-logo" src="favicon.png" alt="White Coat Academy" />
-      <div class="splash-title">White Coat Academy</div>
-      <div class="splash-subtitle">Student E-Learning &amp; Exam Portal</div>
-      <div class="splash-loader-bar"></div>
-    </div>
-  </div>
+  <!--
+    You can customize the "flutter_bootstrap.js" script.
+    This is useful to provide a custom configuration to the Flutter loader
+    or to give the user feedback during the initialization process.
 
-  <script>
-    // Dismiss splash screen when Flutter renders the first frame
-    (function() {
-      var splash = document.getElementById('app-splash');
-      if (!splash) return;
-
-      function removeSplash() {
-        if (!splash || splash.classList.contains('fade-out')) return;
-        splash.classList.add('fade-out');
-        setTimeout(function() {
-          if (splash && splash.parentNode) {
-            splash.parentNode.removeChild(splash);
-          }
-        }, 360);
-      }
-
-      window.addEventListener('flutter-first-frame', removeSplash, { once: true });
-
-      // Fallback: observe if <flutter-view> or glass pane has rendered
-      var observer = new MutationObserver(function() {
-        if (document.querySelector('flutter-view, flt-glass-pane')) {
-          observer.disconnect();
-          // Small delay to ensure first frame has painted
-          setTimeout(removeSplash, 150);
-        }
-      });
-      observer.observe(document.body, { childList: true, subtree: true });
-
-      // Safety timeout: Never leave splash stuck for more than 12 seconds
-      setTimeout(removeSplash, 12000);
-    })();
-  </script>
-
+    For more details:
+    * https://docs.flutter.dev/platform-integration/web/initialization
+  -->
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

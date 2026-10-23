@@ -17,16 +17,12 @@ class AuthWrapper extends StatefulWidget {
 
 class _AuthWrapperState extends State<AuthWrapper> {
   final AuthService _authService = AuthService();
-  late bool _isLoading;
-  late bool _isLoggedIn;
+  bool _isLoading = true;
+  bool _isLoggedIn = false;
 
   @override
   void initState() {
     super.initState();
-    final cached = AuthService.cachedIsLoggedIn;
-    _isLoading = cached == null;
-    _isLoggedIn = cached ?? false;
-
     _checkAuthState();
 
     // Listen to login/logout changes triggered across the app

@@ -102,20 +102,15 @@ class FacultyProvider extends ChangeNotifier {
   }
 
   Future<void> fetchFaculties({bool forceRefresh = false}) async {
-    if (!forceRefresh && _faculties.isNotEmpty) return;
-    if (_isLoading) return;
-
-    if (_faculties.isEmpty) {
-      _isLoading = true;
-      _error = null;
-      notifyListeners();
-    }
+    _isLoading = true;
+    _error = null;
+    notifyListeners();
 
     try {
       final liveList = await FacultyService().getFacultyList();
       if (liveList.isNotEmpty) {
         _faculties = liveList;
-      } else if (_faculties.isEmpty) {
+      } else {
         _faculties = _defaultFaculties;
       }
     } catch (e) {

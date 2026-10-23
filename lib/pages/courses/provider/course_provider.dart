@@ -201,14 +201,6 @@ class CourseProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final hasSession = await _authService.isLoggedIn();
-      if (!hasSession) {
-        _isLoading = false;
-        _isRefreshing = false;
-        notifyListeners();
-        return;
-      }
-
       debugPrint('[COURSE PROVIDER] Fetching profile and courses in parallel...');
       final results = await Future.wait([
         _authService.fetchUserProfile(),

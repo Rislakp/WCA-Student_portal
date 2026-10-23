@@ -47,7 +47,7 @@ class _LiveClassesPageContentState extends State<LiveClassesPageContent> {
 
   @override
   Widget build(BuildContext context) {
-    if (_isLoading && _filteredClasses.isEmpty) {
+    if (_isLoading) {
       return const Center(
           child: Padding(
               padding: EdgeInsets.all(40), child: CircularProgressIndicator()));
