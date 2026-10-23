@@ -989,15 +989,23 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     });
 
     _seekSafetyTimer?.cancel();
-    _seekSafetyTimer = Timer(const Duration(seconds: 12), () {
-      if (mounted && _activeSeekId == seekId) {
-        setState(() {
-          _isSeeking = false;
-          _isBuffering = false;
-          _seekErrorMessage = 'Seeking timed out. Tap Retry to reconnect.';
-        });
-      }
-    });
+    // The web tracker explicitly waits for browser seek/canplay events, so it
+    // needs a bounded recovery path. Android's video_player implementation
+    // dispatches ExoPlayer.seekTo directly and has no corresponding
+    // seek-complete callback for this watchdog to observe. Applying this
+    // timer on Android produced a false "Seeking timed out" failure while the
+    // native player continued its own buffering/recovery work.
+    if (kIsWeb) {
+      _seekSafetyTimer = Timer(const Duration(seconds: 12), () {
+        if (mounted && _activeSeekId == seekId) {
+          setState(() {
+            _isSeeking = false;
+            _isBuffering = false;
+            _seekErrorMessage = 'Seeking timed out. Tap Retry to reconnect.';
+          });
+        }
+      });
+    }
 
     // Failsafe buffering watchdog: auto-clear _isBuffering after 15s max
     // to ensure spinner never traps user if network request completely drops.
@@ -1009,6 +1017,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     });
 
     bool seekSuccess = false;
+    String? seekFailureMessage;
     try {
       if (kIsWeb && _webTracker != null) {
         // Use seekAndPlay() which awaits the seek, verifies readyState, and defers play().
@@ -1020,6 +1029,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     } catch (e) {
       debugPrint('[VideoPlayerModal] seek error: $e');
       seekSuccess = false;
+      seekFailureMessage = kIsWeb
+          ? 'Seeking timed out. Tap Retry to reconnect.'
+          : 'Unable to seek the video. Tap Retry to reconnect.';
     } finally {
       if (mounted && _activeSeekId == seekId) {
         _seekSafetyTimer?.cancel();
@@ -1069,11 +1081,14 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
             }
           }
         } else {
-          // Seek failed or timed out: never mask failure as a successful seek
+          // Seek failed: never mask failure as a successful seek.
           setState(() {
             _isSeeking = false;
             _isBuffering = false;
-            _seekErrorMessage = 'Seeking timed out. Tap Retry to reconnect.';
+            _seekErrorMessage = seekFailureMessage ??
+                (kIsWeb
+                    ? 'Seeking timed out. Tap Retry to reconnect.'
+                    : 'Unable to seek the video. Tap Retry to reconnect.');
             _lastAttemptedSeekMs = clampedMs;
           });
         }
