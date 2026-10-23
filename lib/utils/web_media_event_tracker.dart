@@ -251,6 +251,21 @@ class WebMediaEventTracker {
     return null;
   }
 
+  /// Detects whether running inside Apple Safari or mobile iOS WebKit
+  static bool isSafariOrIos() {
+    if (!kIsWeb) return false;
+    try {
+      final ua = html.window.navigator.userAgent.toLowerCase();
+      return ua.contains('iphone') ||
+          ua.contains('ipad') ||
+          ua.contains('ipod') ||
+          (ua.contains('macintosh') && (html.window.navigator.maxTouchPoints ?? 0) > 0) ||
+          (ua.contains('safari') && !ua.contains('chrome') && !ua.contains('android'));
+    } catch (_) {
+      return false;
+    }
+  }
+
   void _attach(dynamic video) {
     if (_isDisposed || _attachedElement != null || _attachedJsElement != null) return;
 
@@ -273,25 +288,33 @@ class WebMediaEventTracker {
       };
     } catch (_) {}
 
-    // Use preload='metadata' to fetch headers/duration quickly without
-    // downloading the entire file upfront.  The browser will issue HTTP-Range
-    // requests on demand during playback / seeking.
+    // Preload configuration:
+    // On Safari / iOS, preload='auto' allows WebKit to prebuffer media frames smoothly.
+    // On desktop Chrome, preload='metadata' fetches headers quickly without downloading full files upfront.
     try {
+      final bool isSafari = isSafariOrIos();
+      final String desiredPreload = isSafari ? 'auto' : 'metadata';
       if (_attachedElement != null) {
-        if (_attachedElement!.preload != 'metadata') {
-          _attachedElement!.preload = 'metadata';
+        if (_attachedElement!.preload != desiredPreload) {
+          _attachedElement!.preload = desiredPreload;
         }
         // Ensure inline playback on iOS / mobile WebKit
         _attachedElement!.setAttribute('playsinline', 'true');
         _attachedElement!.setAttribute('webkit-playsinline', 'true');
+        try {
+          (_attachedElement as dynamic).playsInline = true;
+          (_attachedElement as dynamic).webkitPlaysInline = true;
+        } catch (_) {}
       } else if (_attachedJsElement != null) {
         final dynamic dyn = _attachedJsElement;
-        if (dyn.preload != 'metadata') {
-          dyn.preload = 'metadata';
+        if (dyn.preload != desiredPreload) {
+          dyn.preload = desiredPreload;
         }
         try {
           dyn.setAttribute('playsinline', 'true');
           dyn.setAttribute('webkit-playsinline', 'true');
+          dyn.playsInline = true;
+          dyn.webkitPlaysInline = true;
         } catch (_) {}
       }
     } catch (_) {}
@@ -916,9 +939,11 @@ class WebMediaEventTracker {
     //    This catches the case where a seek completed and the browser paused
     //    the element while play() was swallowed by a DOMException.
     if (paused && dataAvailable && readyState >= 2 && stallMs >= 1000) {
-      debugPrint('[WebMediaEventTracker] Fast-recovery: element paused with data ready – nudging play()');
-      _safePlay();
-      _emitBuffering(false);
+      if (!isSafariOrIos()) {
+        debugPrint('[WebMediaEventTracker] Fast-recovery: element paused with data ready – nudging play()');
+        _safePlay();
+        _emitBuffering(false);
+      }
       return;
     }
 
@@ -938,6 +963,13 @@ class WebMediaEventTracker {
     // thrashing normal buffering.
     if (stallMs >= 5000 && (!dataAvailable || readyState < 3)) {
       _emitBuffering(true);
+
+      // On Safari / iOS, if the browser is actively downloading from network (netState == 2),
+      // allow the buffer to fill without treating it as an unrecoverable stall or canceling the socket.
+      if (isSafariOrIos() && netState == 2) {
+        _safePlay();
+        return;
+      }
 
       if (_lastStallRecoveryAttempt == null ||
           now.difference(_lastStallRecoveryAttempt!).inMilliseconds >= 5000) {
@@ -1313,11 +1345,27 @@ class WebMediaEventTracker {
   /// Forces aggressive recovery when a stall or decoder freeze is detected.
   /// Executes a tiny seek nudge to break decoder locks and force the browser
   /// to re-issue HTTP Range requests for stalled cluster streams.
+  ///
+  /// CRITICAL FOR SAFARI / IOS:
+  /// Safari's media pipeline cancels/aborts active in-flight HTTP Range connections
+  /// if currentTime is mutated during buffering. Never alter currentTime on Safari
+  /// or when the browser is actively downloading from network (networkState == 2).
   void forceAggressiveRecovery() {
     if (_isSeekingInProgress || _isElementSeeking()) {
       return;
     }
+    if (isSafariOrIos()) {
+      // On Safari / iOS, never modify currentTime during active buffering or stall recovery.
+      _safePlay();
+      return;
+    }
     try {
+      final netState = _getNetworkState();
+      // If actively loading from network (NETWORK_LOADING == 2), do not cancel in-flight HTTP Range request
+      if (netState == 2) {
+        _safePlay();
+        return;
+      }
       final current = _getVideoCurrentTime();
       // Tiny seek nudge forward and back to force browser to re-issue Range request
       _setVideoCurrentTime(current + 0.05);

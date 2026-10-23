@@ -252,17 +252,21 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
 
       final uri = Uri.parse(resolved);
       _controller = VideoPlayerController.networkUrl(uri);
+      if (kIsWeb) {
+        _applyEarlyVideoElementAttributes();
+      }
       await _controller!.initialize().timeout(initTimeoutDuration);
 
       if (mounted) {
         _initTimeoutTimer?.cancel();
         final ctrlDur = _controller!.value.duration;
+        final bool actuallyPlaying = _controller!.value.isPlaying;
         setState(() {
           _isInitialized = true;
           _isRetrying = false;
           _hasError = false;
           _errorMessage = '';
-          _isPlaying = true;
+          _isPlaying = actuallyPlaying;
           _isBuffering = false;
           if (MediaDurationFormatter.isValidDuration(ctrlDur)) {
             _duration = ctrlDur;
@@ -349,6 +353,14 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
             },
             onMediaError: (err) {
               if (!mounted) return;
+              if (_isAutoplayNotAllowedError(err)) {
+                debugPrint('[VideoPlayerModal] onMediaError: Autoplay NotAllowedError. Awaiting user tap.');
+                setState(() {
+                  _isPlaying = false;
+                  _isBuffering = false;
+                });
+                return;
+              }
               if (widget.refreshVideoUrl != null && !_didRetryRuntimeError) {
                 _didRetryRuntimeError = true;
                 setState(() {
@@ -417,6 +429,12 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
               _controller!.value.position != _controller!.value.duration) {
             _controller!.play().catchError((e) {
               debugPrint('[VideoPlayerModal] web play error: $e');
+              if (mounted && _isAutoplayNotAllowedError(e.toString())) {
+                setState(() {
+                  _isPlaying = false;
+                  _isBuffering = false;
+                });
+              }
             });
           }
         } else {
@@ -468,6 +486,14 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     final value = controller.value;
 
     if (value.hasError && !_hasError) {
+      if (_isAutoplayNotAllowedError(value.errorDescription)) {
+        debugPrint('[VideoPlayerModal] Browser autoplay blocked (NotAllowedError). Awaiting user gesture.');
+        setState(() {
+          _isPlaying = false;
+          _isBuffering = false;
+        });
+        return;
+      }
       if (widget.refreshVideoUrl != null && !_didRetryRuntimeError) {
         _didRetryRuntimeError = true;
         setState(() {
@@ -647,7 +673,11 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       if (MediaDurationFormatter.isValidDuration(controller.value.duration) &&
           controller.value.duration > Duration.zero &&
           controller.value.position != controller.value.duration) {
-        await controller.play();
+        try {
+          await controller.play();
+        } catch (e) {
+          debugPrint('[VideoPlayerModal] controller.play error: $e');
+        }
       }
     } else {
       if (targetPos > Duration.zero) {
@@ -1107,6 +1137,37 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           try {
             html.window.screen?.orientation?.unlock();
           } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  }
+
+  static bool _isAutoplayNotAllowedError(String? errorDescription) {
+    if (errorDescription == null) return false;
+    final lower = errorDescription.toLowerCase();
+    return lower.contains('notallowederror') ||
+        lower.contains('not allowed') ||
+        lower.contains('user denied permission') ||
+        lower.contains('gesture') ||
+        lower.contains('autoplay');
+  }
+
+  void _applyEarlyVideoElementAttributes() {
+    if (!kIsWeb) return;
+    try {
+      final isSafari = WebMediaEventTracker.isSafariOrIos();
+      final videoElements = html.document.getElementsByTagName('video');
+      for (final el in videoElements) {
+        if (el is html.VideoElement) {
+          el.setAttribute('playsinline', 'true');
+          el.setAttribute('webkit-playsinline', 'true');
+          try {
+            (el as dynamic).playsInline = true;
+            (el as dynamic).webkitPlaysInline = true;
+          } catch (_) {}
+          if (isSafari && el.preload != 'auto') {
+            el.preload = 'auto';
+          }
         }
       }
     } catch (_) {}
@@ -1576,8 +1637,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
               aspectRatio: _getVideoAspectRatio(),
               child: VideoPlayer(controller),
             ),
-            // Buffering spinner: shown when genuinely buffering and not ended (never blocks interaction)
-            if (_isBuffering && !isEnded)
+            // Buffering spinner: shown when genuinely buffering during active playback (never blocks interaction)
+            if (_isBuffering && !isEnded && currentlyPlaying)
               const IgnorePointer(
                 child: SizedBox(
                   width: 44,
@@ -1589,9 +1650,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
                 ),
               ),
             // YouTube-style center playback controls (Backward 10s, Play/Pause, Forward 10s)
-            if (!_isBuffering &&
-                (_showCenterControls ||
-                    _centerControlsFadeAnimation.value > 0.0))
+            // Available during playback, pause, and buffering so user can always tap to control playback
+            if (_showCenterControls ||
+                _centerControlsFadeAnimation.value > 0.0)
               _buildCenterControls(isEnded, currentlyPlaying),
             // Skip feedback overlay (YouTube-style): fades out after ~900ms
             if (_skipFeedback != _SkipFeedback.none)

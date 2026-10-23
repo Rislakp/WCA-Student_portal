@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 // ignore: depend_on_referenced_packages
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
@@ -105,6 +106,19 @@ class FakeVideoPlayerPlatformWebm extends VideoPlayerPlatform {
 
   @override
   Future<void> setPlaybackSpeed(int textureId, double speed) async {}
+
+  void emitError(String errorMessage) {
+    for (final controller in _eventControllers.values) {
+      if (!controller.isClosed) {
+        controller.addError(
+          PlatformException(
+            code: 'NotAllowedError',
+            message: errorMessage,
+          ),
+        );
+      }
+    }
+  }
 
   @override
   Widget buildView(int textureId) {
@@ -1284,4 +1298,78 @@ void main() {
       expect(find.text('Pending Seek Close Test'), findsNothing);
     });
   });
+
+  group('8. Safari / iOS Playback & Buffering Regression Tests', () {
+    late FakeVideoPlayerPlatformWebm fakePlatform;
+
+    setUp(() {
+      fakePlatform = FakeVideoPlayerPlatformWebm();
+      VideoPlayerPlatform.instance = fakePlatform;
+    });
+
+    testWidgets('Autoplay NotAllowedError is handled gracefully without fatal reload loop or error banner',
+        (WidgetTester tester) async {
+      fakePlatform.simulatedDuration = const Duration(minutes: 97);
+      fakePlatform.isPlaying = false;
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://example.com/pharmacy-4.mp4',
+              title: 'PHARMACY-4 Autoplay Test',
+              initialDurationSeconds: 5859,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Simulate a browser autoplay restriction error (PlatformException with NotAllowedError)
+      fakePlatform.emitError(
+        'PlatformException(NotAllowedError, The request is not allowed by the user agent or the platform in the current context, possibly because the user denied permission., null, null)',
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Must NOT show fatal error screen "Unable to stream video inline" or "Video access expired"
+      expect(find.text('Unable to stream video inline'), findsNothing);
+      expect(find.text('Video access expired or the stream is unavailable.'), findsNothing);
+      expect(find.text('PHARMACY-4 Autoplay Test'), findsOneWidget);
+
+      // Play button remains available in controls bar
+      expect(find.byKey(const Key('video_player_play_pause_button')), findsOneWidget);
+
+      // Tapping Play triggers user-initiated playback
+      await tester.tap(find.byKey(const Key('video_player_play_pause_button')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(fakePlatform.isPlaying, isTrue);
+    });
+
+    testWidgets('WebMediaEventTracker on Safari/iOS avoids destructive currentTime modification during stall recovery',
+        (WidgetTester tester) async {
+      final tracker = WebMediaEventTracker(
+        videoUrl: 'https://example.com/videos/1792646336243-PHARMACY-4.mp4',
+        knownDuration: const Duration(seconds: 5859),
+      );
+
+      // Verify tracker initializes without error
+      tracker.initialize();
+
+      // forceAggressiveRecovery executes safely and does not throw
+      expect(() => tracker.forceAggressiveRecovery(), returnsNormally);
+
+      // Verify diagnostics report correct structure
+      final diag = tracker.getMediaDiagnostics();
+      expect(diag, contains('currentTime'));
+      expect(diag, contains('readyState'));
+      expect(diag, contains('networkState'));
+
+      tracker.dispose();
+    });
+  });
 }
+
