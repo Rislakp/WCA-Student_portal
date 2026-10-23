@@ -276,21 +276,17 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
 
       final uri = Uri.parse(resolved);
       _controller = VideoPlayerController.networkUrl(uri);
-      if (kIsWeb) {
-        _applyEarlyVideoElementAttributes();
-      }
       await _controller!.initialize().timeout(initTimeoutDuration);
 
       if (mounted) {
         _initTimeoutTimer?.cancel();
         final ctrlDur = _controller!.value.duration;
-        final bool actuallyPlaying = _controller!.value.isPlaying;
         setState(() {
           _isInitialized = true;
           _isRetrying = false;
           _hasError = false;
           _errorMessage = '';
-          _isPlaying = actuallyPlaying;
+          _isPlaying = true;
           _isBuffering = false;
           if (MediaDurationFormatter.isValidDuration(ctrlDur)) {
             _duration = ctrlDur;
@@ -468,12 +464,6 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
               _controller!.value.position != _controller!.value.duration) {
             _controller!.play().catchError((e) {
               debugPrint('[VideoPlayerModal] web play error: $e');
-              if (mounted && _isAutoplayNotAllowedError(e.toString())) {
-                setState(() {
-                  _isPlaying = false;
-                  _isBuffering = false;
-                });
-              }
             });
           }
         } else {
@@ -670,7 +660,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     final now = DateTime.now();
     final bool is90Percent = (posSec / durSec) >= 0.9;
     if (_lastProgressSent == null ||
-        now.difference(_lastProgressSent!).inSeconds >= 3 ||
+        now.difference(_lastProgressSent!).inSeconds >= 15 ||
         is90Percent) {
       _lastProgressSent = now;
       widget.onProgress?.call(posSec, durSec);
@@ -748,11 +738,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       if (MediaDurationFormatter.isValidDuration(controller.value.duration) &&
           controller.value.duration > Duration.zero &&
           controller.value.position != controller.value.duration) {
-        try {
-          await controller.play();
-        } catch (e) {
-          debugPrint('[VideoPlayerModal] controller.play error: $e');
-        }
+        await controller.play();
       }
     } else {
       if (targetPos > Duration.zero) {
@@ -1217,37 +1203,6 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     } catch (_) {}
   }
 
-  static bool _isAutoplayNotAllowedError(String? errorDescription) {
-    if (errorDescription == null) return false;
-    final lower = errorDescription.toLowerCase();
-    return lower.contains('notallowederror') ||
-        lower.contains('not allowed') ||
-        lower.contains('user denied permission') ||
-        lower.contains('gesture') ||
-        lower.contains('autoplay');
-  }
-
-  void _applyEarlyVideoElementAttributes() {
-    if (!kIsWeb) return;
-    try {
-      final isSafari = WebMediaEventTracker.isSafariOrIos();
-      final videoElements = html.document.getElementsByTagName('video');
-      for (final el in videoElements) {
-        if (el is html.VideoElement) {
-          el.setAttribute('playsinline', 'true');
-          el.setAttribute('webkit-playsinline', 'true');
-          try {
-            (el as dynamic).playsInline = true;
-            (el as dynamic).webkitPlaysInline = true;
-          } catch (_) {}
-          if (isSafari && el.preload != 'auto') {
-            el.preload = 'auto';
-          }
-        }
-      }
-    } catch (_) {}
-  }
-
   void _applyNoDownloadRestrictions() {
     if (!kIsWeb || _downloadRestrictionsApplied) return;
     try {
@@ -1267,6 +1222,16 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         _downloadRestrictionsApplied = true;
       }
     } catch (_) {}
+  }
+
+  static bool _isAutoplayNotAllowedError(String? errorDescription) {
+    if (errorDescription == null) return false;
+    final lower = errorDescription.toLowerCase();
+    return lower.contains('notallowederror') ||
+        lower.contains('not allowed') ||
+        lower.contains('user denied permission') ||
+        lower.contains('gesture') ||
+        lower.contains('autoplay');
   }
 
   @override
@@ -1712,8 +1677,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
               aspectRatio: _getVideoAspectRatio(),
               child: VideoPlayer(controller),
             ),
-            // Buffering spinner: shown when genuinely buffering during active playback (never blocks interaction)
-            if (_isBuffering && !isEnded && currentlyPlaying)
+            // Buffering spinner: shown when genuinely buffering and not ended (never blocks interaction)
+            if (_isBuffering && !isEnded)
               const IgnorePointer(
                 child: SizedBox(
                   width: 44,
@@ -1725,9 +1690,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
                 ),
               ),
             // YouTube-style center playback controls (Backward 10s, Play/Pause, Forward 10s)
-            // Available during playback, pause, and buffering so user can always tap to control playback
-            if (_showCenterControls ||
-                _centerControlsFadeAnimation.value > 0.0)
+            if (!_isBuffering &&
+                (_showCenterControls ||
+                    _centerControlsFadeAnimation.value > 0.0))
               _buildCenterControls(isEnded, currentlyPlaying),
             // Skip feedback overlay (YouTube-style): fades out after ~900ms
             if (_skipFeedback != _SkipFeedback.none)

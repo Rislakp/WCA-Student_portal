@@ -301,6 +301,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     double? videoDuration,
     bool? videoWatched,
     bool? pdfDownloaded,
+    bool rebuildUi = true,
   }) {
     if (moduleId.isEmpty || lessonId.isEmpty) return;
     final previous = _localLessonProgress[lessonId] ??
@@ -328,10 +329,15 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
         .clamp(0.0, double.infinity)
         .toDouble();
     if (mounted) {
-      setState(() {
+      if (rebuildUi) {
+        setState(() {
+          _localLessonProgress[lessonId] = next;
+          _localStudyTimeSeconds += watchedSecondsDelta;
+        });
+      } else {
         _localLessonProgress[lessonId] = next;
         _localStudyTimeSeconds += watchedSecondsDelta;
-      });
+      }
     }
     _courseService
         .updateLessonProgress(
@@ -344,7 +350,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       pdfDownloaded: pdfDownloaded,
     )
         .then((success) {
-      if (success) {
+      if (success && rebuildUi) {
           // Optimistic UI update for lesson completion when using mock services
           if (_apiProgress != null && effectiveVideoWatched == true) {
             if (!_apiProgress!.completedItemIds.contains(lessonId)) {
@@ -2983,10 +2989,15 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                       videoProgress: pos,
                       videoDuration: dur,
                       videoWatched: false,
+                      rebuildUi: false,
                     );
                   }
                 },
               );
+
+              if (mounted) {
+                setState(() {});
+              }
 
               if (sessionWatchedSeconds > 0) {
                 await _recordStudyTime(

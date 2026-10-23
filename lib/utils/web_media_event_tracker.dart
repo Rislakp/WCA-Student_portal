@@ -1036,7 +1036,7 @@ class WebMediaEventTracker {
   /// - If data is NOT yet buffered (readyState < 3 and !dataAvailable), it is network buffering,
   ///   so we let the network download without destructive aborts (handled by _checkBufferingAndStallWatchdog at 5s).
   /// - If data IS buffered (readyState >= 3 or dataAvailable == true) but currentTime is stuck on a frame
-  ///   boundary for >= 3 seconds, the decoder is frozen. Recovery: micro-seek nudge (+50 ms) and `_safePlay()`.
+  ///   boundary for >= 3 seconds, the decoder is frozen. Recovery retries `play()` without changing position.
   void _startDecoderWatchdog() {
     _decoderWatchdogTimer?.cancel();
     _frozenTickCount = 0;
@@ -1381,40 +1381,17 @@ class WebMediaEventTracker {
     }
   }
 
-  double _getVideoCurrentTime() => _getCurrentTimeSec();
-  void _setVideoCurrentTime(double sec) => _setCurrentTimeSec(sec);
-
-  /// Forces aggressive recovery when a stall or decoder freeze is detected.
-  /// Executes a tiny seek nudge to break decoder locks and force the browser
-  /// to re-issue HTTP Range requests for stalled cluster streams.
+  /// Retries play when a stall or decoder freeze is detected.
   ///
-  /// CRITICAL FOR SAFARI / IOS:
-  /// Safari's media pipeline cancels/aborts active in-flight HTTP Range connections
-  /// if currentTime is mutated during buffering. Never alter currentTime on Safari
-  /// or when the browser is actively downloading from network (networkState == 2).
+  /// Recovery must not mutate `currentTime`: changing position while a browser
+  /// is buffering can cancel its active HTTP range request and makes playback
+  /// appear to jump. A real failed request is surfaced through the media error
+  /// path, which can refresh the signed URL once.
   void forceAggressiveRecovery() {
     if (_isSeekingInProgress || _isElementSeeking()) {
       return;
     }
-    if (isSafariOrIos()) {
-      // On Safari / iOS, never modify currentTime during active buffering or stall recovery.
-      _safePlay();
-      return;
-    }
-    try {
-      final netState = _getNetworkState();
-      // If actively loading from network (NETWORK_LOADING == 2), do not cancel in-flight HTTP Range request
-      if (netState == 2) {
-        _safePlay();
-        return;
-      }
-      final current = _getVideoCurrentTime();
-      // Tiny seek nudge forward and back to force browser to re-issue Range request
-      _setVideoCurrentTime(current + 0.05);
-      _safePlay();
-    } catch (e) {
-      debugPrint('Aggressive recovery error: $e');
-    }
+    _safePlay();
   }
 
   /// Recovers a stalled decoder by delegating to forceAggressiveRecovery.
