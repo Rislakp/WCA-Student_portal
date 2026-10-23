@@ -1714,200 +1714,259 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         _position >= effectiveDur - const Duration(milliseconds: 300);
     final currentlyPlaying = _isPlaying || controller.value.isPlaying;
 
-    return Container(
-      padding: EdgeInsets.only(
-        left: 16,
-        right: 16,
-        top: 10,
-        bottom: isOverlay ? (MediaQuery.of(context).padding.bottom + 10) : 10,
-      ),
-      decoration: BoxDecoration(
-        color: isOverlay ? null : const Color(0xFF1E293B),
-        gradient: isOverlay
-            ? LinearGradient(
-                begin: Alignment.bottomCenter,
-                end: Alignment.topCenter,
-                colors: [
-                  Colors.black.withValues(alpha: 0.85),
-                  Colors.transparent,
-                ],
-              )
-            : null,
-        border: isOverlay
-            ? null
-            : const Border(top: BorderSide(color: Color(0xFF334155))),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Seek / Progress bar Stack
-          Stack(
-            alignment: Alignment.center,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isNarrow = constraints.maxWidth < 500;
+        final horizontalPadding = isNarrow ? 12.0 : 16.0;
+
+        final backwardButton = IconButton(
+          key: const Key('video_player_backward_10_button'),
+          icon: const Icon(
+            Icons.replay_10_rounded,
+            color: Colors.white,
+            size: 22,
+          ),
+          tooltip: 'Backward 10 seconds',
+          onPressed: _seekBackward10,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+          visualDensity: VisualDensity.compact,
+        );
+
+        final playPauseButton = IconButton(
+          key: const Key('video_player_play_pause_button'),
+          icon: Icon(
+            isEnded
+                ? Icons.replay_rounded
+                : (currentlyPlaying
+                    ? Icons.pause_rounded
+                    : Icons.play_arrow_rounded),
+            color: Colors.white,
+            size: 24,
+          ),
+          tooltip: isEnded
+              ? 'Replay'
+              : (currentlyPlaying ? 'Pause' : 'Play'),
+          onPressed: _togglePlayPause,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+          visualDensity: VisualDensity.compact,
+        );
+
+        final forwardButton = IconButton(
+          key: const Key('video_player_forward_10_button'),
+          icon: const Icon(
+            Icons.forward_10_rounded,
+            color: Colors.white,
+            size: 22,
+          ),
+          tooltip: 'Forward 10 seconds',
+          onPressed: _seekForward10,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+          visualDensity: VisualDensity.compact,
+        );
+
+        final durationText = Text(
+          MediaDurationFormatter.formatTimestampPair(
+            position: displayPos,
+            duration: hasValidDur ? effectiveDur : null,
+          ),
+          style: GoogleFonts.inter(
+            color: Colors.white70,
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+          ),
+        );
+
+        final speedButton = PopupMenuButton<double>(
+          initialValue: controller.value.playbackSpeed,
+          tooltip: 'Playback Speed',
+          onSelected: (speed) {
+            controller.setPlaybackSpeed(speed);
+            setState(() {});
+          },
+          itemBuilder: (context) => [
+            for (final speed in [0.5, 0.75, 1.0, 1.25, 1.5, 2.0])
+              PopupMenuItem(
+                value: speed,
+                child: Text('${speed}x',
+                    style: GoogleFonts.inter(fontSize: 12)),
+              ),
+          ],
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 4.0),
+            child: Text(
+              '${controller.value.playbackSpeed}x',
+              style: GoogleFonts.inter(
+                color: Colors.white70,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        );
+
+        final volumeButton = IconButton(
+          icon: Icon(
+            controller.value.volume > 0
+                ? Icons.volume_up_rounded
+                : Icons.volume_off_rounded,
+            color: Colors.white70,
+            size: 20,
+          ),
+          onPressed: () {
+            setState(() {
+              if (controller.value.volume > 0) {
+                controller.setVolume(0.0);
+              } else {
+                controller.setVolume(1.0);
+              }
+            });
+          },
+          tooltip: 'Mute/Unmute',
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+          visualDensity: VisualDensity.compact,
+        );
+
+        final fullscreenButton = IconButton(
+          icon: Icon(
+            _isFullScreen
+                ? Icons.fullscreen_exit_rounded
+                : Icons.fullscreen_rounded,
+            color: Colors.white70,
+            size: 20,
+          ),
+          onPressed: _toggleFullScreen,
+          tooltip: _isFullScreen ? 'Exit Full Screen' : 'Full Screen',
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+          visualDensity: VisualDensity.compact,
+        );
+
+        return Container(
+          padding: EdgeInsets.only(
+            left: horizontalPadding,
+            right: horizontalPadding,
+            top: 10,
+            bottom: isOverlay ? (MediaQuery.of(context).padding.bottom + 10) : 10,
+          ),
+          decoration: BoxDecoration(
+            color: isOverlay ? null : const Color(0xFF1E293B),
+            gradient: isOverlay
+                ? LinearGradient(
+                    begin: Alignment.bottomCenter,
+                    end: Alignment.topCenter,
+                    colors: [
+                      Colors.black.withValues(alpha: 0.85),
+                      Colors.transparent,
+                    ],
+                  )
+                : null,
+            border: isOverlay
+                ? null
+                : const Border(top: BorderSide(color: Color(0xFF334155))),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              // Underneath: VideoProgressIndicator (keeps controller-level compatibility & test discovery)
-              // Wrapped in IgnorePointer so it cannot intercept gestures or trigger unwanted controller.seekTo calls
-              IgnorePointer(
-                child: Opacity(
-                  opacity: 0.0,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: VideoProgressIndicator(
-                      controller,
-                      allowScrubbing: false,
-                      padding: const EdgeInsets.symmetric(vertical: 6),
+              // Seek / Progress bar Stack
+              Stack(
+                alignment: Alignment.center,
+                children: [
+                  // Underneath: VideoProgressIndicator (keeps controller-level compatibility & test discovery)
+                  // Wrapped in IgnorePointer so it cannot intercept gestures or trigger unwanted controller.seekTo calls
+                  IgnorePointer(
+                    child: Opacity(
+                      opacity: 0.0,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: VideoProgressIndicator(
+                          controller,
+                          allowScrubbing: false,
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ),
-              // Draggable seek bar with clearly visible thumb
-              SliderTheme(
-                data: SliderTheme.of(context).copyWith(
-                  trackHeight: 4,
-                  trackShape: const RectangularSliderTrackShape(),
-                  thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-                  overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
-                  activeTrackColor: AppColors.primary,
-                  inactiveTrackColor: Colors.white24,
-                  thumbColor: AppColors.primary,
-                  overlayColor: AppColors.primary.withValues(alpha: 0.2),
-                ),
-                child: Slider(
-                  value: currentSliderVal,
-                  min: 0.0,
-                  max: safeMax,
-                  onChangeStart: _onSeekStart,
-                  onChanged: hasValidDur ? _onSeekChanged : null,
-                  onChangeEnd: _onSeekEnd,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          // Actions Row
-          Row(
-            children: [
-              IconButton(
-                key: const Key('video_player_backward_10_button'),
-                icon: const Icon(
-                  Icons.replay_10_rounded,
-                  color: Colors.white,
-                  size: 22,
-                ),
-                tooltip: 'Backward 10 seconds',
-                onPressed: _seekBackward10,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-              ),
-              IconButton(
-                key: const Key('video_player_play_pause_button'),
-                icon: Icon(
-                  isEnded
-                      ? Icons.replay_rounded
-                      : (currentlyPlaying
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded),
-                  color: Colors.white,
-                  size: 24,
-                ),
-                tooltip: isEnded
-                    ? 'Replay'
-                    : (currentlyPlaying ? 'Pause' : 'Play'),
-                onPressed: _togglePlayPause,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-              ),
-              IconButton(
-                key: const Key('video_player_forward_10_button'),
-                icon: const Icon(
-                  Icons.forward_10_rounded,
-                  color: Colors.white,
-                  size: 22,
-                ),
-                tooltip: 'Forward 10 seconds',
-                onPressed: _seekForward10,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                MediaDurationFormatter.formatTimestampPair(
-                  position: displayPos,
-                  duration: hasValidDur ? effectiveDur : null,
-                ),
-                style: GoogleFonts.inter(
-                  color: Colors.white70,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              const Spacer(),
-              // Speed Control
-              PopupMenuButton<double>(
-                initialValue: controller.value.playbackSpeed,
-                tooltip: 'Playback Speed',
-                onSelected: (speed) {
-                  controller.setPlaybackSpeed(speed);
-                  setState(() {});
-                },
-                itemBuilder: (context) => [
-                  for (final speed in [0.5, 0.75, 1.0, 1.25, 1.5, 2.0])
-                    PopupMenuItem(
-                      value: speed,
-                      child: Text('${speed}x',
-                          style: GoogleFonts.inter(fontSize: 12)),
+                  // Draggable seek bar with clearly visible thumb
+                  SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      trackHeight: 4,
+                      trackShape: const RectangularSliderTrackShape(),
+                      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                      overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+                      activeTrackColor: AppColors.primary,
+                      inactiveTrackColor: Colors.white24,
+                      thumbColor: AppColors.primary,
+                      overlayColor: AppColors.primary.withValues(alpha: 0.2),
                     ),
-                ],
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8.0),
-                  child: Text(
-                    '${controller.value.playbackSpeed}x',
-                    style: GoogleFonts.inter(
-                      color: Colors.white70,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
+                    child: Slider(
+                      value: currentSliderVal,
+                      min: 0.0,
+                      max: safeMax,
+                      onChangeStart: _onSeekStart,
+                      onChanged: hasValidDur ? _onSeekChanged : null,
+                      onChangeEnd: _onSeekEnd,
                     ),
                   ),
-                ),
+                ],
               ),
-              IconButton(
-                icon: Icon(
-                  controller.value.volume > 0
-                      ? Icons.volume_up_rounded
-                      : Icons.volume_off_rounded,
-                  color: Colors.white70,
-                  size: 20,
+              const SizedBox(height: 4),
+              if (isNarrow) ...[
+                // Mobile responsive layout
+                Row(
+                  children: [
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: durationText,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    speedButton,
+                    volumeButton,
+                    const SizedBox(width: 4),
+                    fullscreenButton,
+                  ],
                 ),
-                onPressed: () {
-                  setState(() {
-                    if (controller.value.volume > 0) {
-                      controller.setVolume(0.0);
-                    } else {
-                      controller.setVolume(1.0);
-                    }
-                  });
-                },
-                tooltip: 'Mute/Unmute',
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-              ),
-              const SizedBox(width: 8),
-              IconButton(
-                icon: Icon(
-                  _isFullScreen
-                      ? Icons.fullscreen_exit_rounded
-                      : Icons.fullscreen_rounded,
-                  color: Colors.white70,
-                  size: 20,
+                const SizedBox(height: 2),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    backwardButton,
+                    const SizedBox(width: 20),
+                    playPauseButton,
+                    const SizedBox(width: 20),
+                    forwardButton,
+                  ],
                 ),
-                onPressed: _toggleFullScreen,
-                tooltip: _isFullScreen ? 'Exit Full Screen' : 'Full Screen',
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-              ),
+              ] else ...[
+                // Desktop / wide screen layout
+                Row(
+                  children: [
+                    backwardButton,
+                    playPauseButton,
+                    forwardButton,
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: durationText,
+                    ),
+                    const Spacer(),
+                    // Speed Control
+                    speedButton,
+                    volumeButton,
+                    const SizedBox(width: 8),
+                    fullscreenButton,
+                  ],
+                ),
+              ],
             ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

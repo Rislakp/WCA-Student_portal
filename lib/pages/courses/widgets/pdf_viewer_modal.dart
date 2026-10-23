@@ -50,7 +50,6 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
   late String _currentPdfUrl;
   late String _viewerUrl;
   late String _iframeId;
-  bool _useGoogleDocs = false;
   bool _isRefreshingUrl = false;
   bool _frameRegistered = false;
   bool _isFullScreen = false;
@@ -196,21 +195,16 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
     _isViewerReady = false;
     _viewerError = null;
 
-    if (_useGoogleDocs) {
-      final encoded = Uri.encodeComponent(_currentPdfUrl);
-      _viewerUrl = 'https://docs.google.com/viewer?url=$encoded&embedded=true';
-    } else {
-      final raw = _currentPdfUrl;
-      _viewerUrl = raw.contains('#') ? raw : '$raw#toolbar=0&navpanes=0&view=FitH';
-    }
+    final raw = _currentPdfUrl;
+    _viewerUrl = raw.contains('#') ? raw : '$raw#toolbar=0&navpanes=0&view=FitH';
 
     _iframeId =
-        'pdf-viewer-${_currentPdfUrl.hashCode}-${_useGoogleDocs ? "gdocs" : "direct"}-${DateTime.now().microsecondsSinceEpoch}';
+        'pdf-viewer-${_currentPdfUrl.hashCode}-direct-${DateTime.now().microsecondsSinceEpoch}';
 
     registerPdfIframe(
       iframeId: _iframeId,
       viewerUrl: _viewerUrl,
-      isGoogleDocs: _useGoogleDocs,
+      isGoogleDocs: false,
     );
     _frameRegistered = true;
 
@@ -222,19 +216,12 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
         if (!mounted || _isViewerReady) return;
         setState(() {
           _viewerError =
-              'The document took too long to load. You can retry or switch to the Alternate Viewer.';
+              'The document took too long to load. You can retry loading the document.';
         });
         debugPrint(
             '[PdfViewerModal] Document load timed out for: ${_sanitizeUrlForLog(_currentPdfUrl)}');
       });
     }
-  }
-
-  void _toggleViewerMode() {
-    setState(() {
-      _useGoogleDocs = !_useGoogleDocs;
-      _registerCurrentViewer();
-    });
   }
 
   Future<void> _retryLoading() async {
@@ -402,17 +389,6 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
                         ),
                         IconButton(
                           icon: Icon(
-                            _useGoogleDocs ? Icons.speed_rounded : Icons.menu_book_rounded,
-                            color: Colors.white70,
-                            size: 20,
-                          ),
-                          tooltip: _useGoogleDocs
-                              ? 'Switch to Fast Direct Viewer'
-                              : 'Switch to Alternate Viewer',
-                          onPressed: _toggleViewerMode,
-                        ),
-                        IconButton(
-                          icon: Icon(
                             _isFullScreen
                                 ? Icons.fullscreen_exit_rounded
                                 : Icons.fullscreen_rounded,
@@ -456,9 +432,7 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
                                       ),
                                       const SizedBox(height: 16),
                                       Text(
-                                        _useGoogleDocs
-                                            ? 'Loading document via Google Docs Viewer...'
-                                            : 'Loading protected document...',
+                                        'Loading protected document...',
                                         style: GoogleFonts.inter(
                                           color: Colors.white70,
                                           fontSize: 13,
@@ -473,21 +447,6 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
                                   HtmlElementView(
                                     key: ValueKey(_iframeId),
                                     viewType: _iframeId,
-                                  ),
-                                // Overlay to block and hide the Google Docs Viewer popout button (Google Docs mode only)
-                                if (_useGoogleDocs)
-                                  Positioned(
-                                    top: 0,
-                                    right: 0,
-                                    width: 56,
-                                    height: 48,
-                                    child: GestureDetector(
-                                      behavior: HitTestBehavior.opaque,
-                                      onTap: () {},
-                                      child: Container(
-                                        color: const Color(0xFF323639),
-                                      ),
-                                    ),
                                   ),
                                 // Refreshing signed URL overlay
                                 if (_isRefreshingUrl)
@@ -596,39 +555,6 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
                                                       ),
                                                     ),
                                                     onPressed: _retryLoading,
-                                                  ),
-                                                  OutlinedButton.icon(
-                                                    icon: Icon(
-                                                      _useGoogleDocs
-                                                          ? Icons
-                                                              .picture_as_pdf_rounded
-                                                          : Icons
-                                                              .speed_rounded,
-                                                      size: 18,
-                                                    ),
-                                                    label: Text(_useGoogleDocs
-                                                        ? 'Try Direct Viewer'
-                                                        : 'Try Alternate Viewer'),
-                                                    style:
-                                                        OutlinedButton.styleFrom(
-                                                      foregroundColor:
-                                                          Colors.white,
-                                                      side: const BorderSide(
-                                                          color:
-                                                              Color(0xFF475569)),
-                                                      padding:
-                                                          const EdgeInsets.symmetric(
-                                                        horizontal: 18,
-                                                        vertical: 12,
-                                                      ),
-                                                      shape:
-                                                          RoundedRectangleBorder(
-                                                        borderRadius:
-                                                            BorderRadius.circular(
-                                                                8),
-                                                      ),
-                                                    ),
-                                                    onPressed: _toggleViewerMode,
                                                   ),
                                                 ],
                                               ),

@@ -202,7 +202,7 @@
       console.error('[ProtectedViewer] Failed to load PDF:', sanitizeUrl(url), err && err.message ? err.message : err);
       let msg = 'Failed to load PDF document.';
       if (err && (err.name === 'SecurityError' || (err.message && err.message.toLowerCase().includes('cors')))) {
-        msg = 'The document could not be loaded in protected canvas mode due to cross-origin security restrictions. You can switch to the Alternate Viewer using the toolbar button above.';
+        msg = 'The document could not be loaded in protected canvas mode due to cross-origin security restrictions.';
       } else if (err && err.message) {
         msg = err.message;
       }

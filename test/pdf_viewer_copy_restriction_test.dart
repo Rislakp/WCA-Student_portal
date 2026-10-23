@@ -54,10 +54,10 @@ void main() {
       // Verify Close, Fullscreen, and Toggle buttons are rendered
       expect(find.byTooltip('Close'), findsOneWidget);
       expect(find.byTooltip('Full Screen'), findsOneWidget);
-      expect(find.byTooltip('Switch to Alternate Viewer'), findsOneWidget);
+      expect(find.byTooltip('Switch to Alternate Viewer'), findsNothing);
     });
 
-    testWidgets('toggling viewer mode switches to Google Docs Viewer and updates tooltip',
+    testWidgets('toolbar displays only Full Screen and Close controls without Alternate Viewer',
         (WidgetTester tester) async {
       await tester.pumpWidget(
         const MaterialApp(
@@ -71,15 +71,14 @@ void main() {
       );
       await tester.pump();
 
-      // Initially direct mode -> button offers Alternate Viewer
-      expect(find.byTooltip('Switch to Alternate Viewer'), findsOneWidget);
+      // Verify Alternate Viewer controls and tooltips are not present
+      expect(find.byTooltip('Switch to Alternate Viewer'), findsNothing);
+      expect(find.byTooltip('Switch to Fast Direct Viewer'), findsNothing);
+      expect(find.byIcon(Icons.menu_book_rounded), findsNothing);
 
-      // Tap the alternate viewer toggle
-      await tester.tap(find.byTooltip('Switch to Alternate Viewer'));
-      await tester.pump();
-
-      // Tooltip updates to Fast Direct Viewer
-      expect(find.byTooltip('Switch to Fast Direct Viewer'), findsOneWidget);
+      // Verify Full Screen and Close buttons are present
+      expect(find.byTooltip('Full Screen'), findsOneWidget);
+      expect(find.byTooltip('Close'), findsOneWidget);
     });
 
     testWidgets('intercepts Ctrl+C keyboard event inside PdfViewerModal',
@@ -490,7 +489,7 @@ void main() {
       expect(find.text('Tablet Pathology Notes'), findsOneWidget);
       expect(find.byTooltip('Close'), findsOneWidget);
       expect(find.byTooltip('Full Screen'), findsOneWidget);
-      expect(find.byTooltip('Switch to Alternate Viewer'), findsOneWidget);
+      expect(find.byTooltip('Switch to Alternate Viewer'), findsNothing);
 
       final dialogFinder = find.byType(Dialog);
       expect(dialogFinder, findsOneWidget);
@@ -524,7 +523,7 @@ void main() {
       expect(find.text('Tablet Landscape Notes'), findsOneWidget);
       expect(find.byTooltip('Close'), findsOneWidget);
       expect(find.byTooltip('Full Screen'), findsOneWidget);
-      expect(find.byTooltip('Switch to Alternate Viewer'), findsOneWidget);
+      expect(find.byTooltip('Switch to Alternate Viewer'), findsNothing);
 
       final dialogFinder = find.byType(Dialog);
       expect(dialogFinder, findsOneWidget);
