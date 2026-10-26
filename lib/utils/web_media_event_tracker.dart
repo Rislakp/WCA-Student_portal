@@ -38,6 +38,8 @@ class WebMediaEventTracker {
   final OnEnded? onEnded;
   final OnDimensionsDiscovered? onDimensionsDiscovered;
   final VoidCallback? onStallTimeout;
+  final VoidCallback? onWebkitFullscreenBegin;
+  final VoidCallback? onWebkitFullscreenEnd;
 
   html.VideoElement? _attachedElement;
   dynamic _attachedJsElement;
@@ -107,6 +109,8 @@ class WebMediaEventTracker {
     this.onEnded,
     this.onDimensionsDiscovered,
     this.onStallTimeout,
+    this.onWebkitFullscreenBegin,
+    this.onWebkitFullscreenEnd,
   }) : _knownDuration = (knownDuration != null && knownDuration > Duration.zero)
             ? knownDuration
             : null;
@@ -326,11 +330,10 @@ class WebMediaEventTracker {
     } catch (_) {}
 
     // Preload configuration:
-    // On Safari / iOS, preload='auto' allows WebKit to prebuffer media frames smoothly.
-    // On desktop Chrome, preload='metadata' fetches headers quickly without downloading full files upfront.
+    // In the active playback modal, preload='auto' ensures immediate initial byte-range
+    // buffering, slashing time-to-first-frame across desktop, Android, and iOS Safari.
     try {
-      final bool isSafari = isSafariOrIos();
-      final String desiredPreload = isSafari ? 'auto' : 'metadata';
+      const String desiredPreload = 'auto';
       if (_attachedElement != null) {
         if (_attachedElement!.preload != desiredPreload) {
           _attachedElement!.preload = desiredPreload;
@@ -479,6 +482,12 @@ class WebMediaEventTracker {
         onPlayStateChanged?.call(false);
       }
     }));
+    _subscriptions.add(el.on['webkitbeginfullscreen'].listen((_) {
+      if (!_isDisposed) onWebkitFullscreenBegin?.call();
+    }));
+    _subscriptions.add(el.on['webkitendfullscreen'].listen((_) {
+      if (!_isDisposed) onWebkitFullscreenEnd?.call();
+    }));
   }
 
   void _attachJsListeners(dynamic video) {
@@ -539,6 +548,12 @@ class WebMediaEventTracker {
             onEnded?.call();
             onPlayStateChanged?.call(false);
             break;
+          case 'webkitbeginfullscreen':
+            onWebkitFullscreenBegin?.call();
+            break;
+          case 'webkitendfullscreen':
+            onWebkitFullscreenEnd?.call();
+            break;
           case 'error':
             onMediaError?.call('Media playback error');
             break;
@@ -549,7 +564,7 @@ class WebMediaEventTracker {
         '''
         (function(video, key) {
           if (!video || !video.addEventListener) return;
-          var events = ['loadedmetadata', 'resize', 'durationchange', 'timeupdate', 'canplay', 'seeking', 'seeked', 'waiting', 'stalled', 'playing', 'pause', 'ended', 'error'];
+          var events = ['loadedmetadata', 'resize', 'durationchange', 'timeupdate', 'canplay', 'seeking', 'seeked', 'waiting', 'stalled', 'playing', 'pause', 'ended', 'error', 'webkitbeginfullscreen', 'webkitendfullscreen'];
           for (var i = 0; i < events.length; i++) {
             (function(evt) {
               video.addEventListener(evt, function(e) {
@@ -1434,6 +1449,62 @@ class WebMediaEventTracker {
       } catch (_) {}
     }
     return false;
+  }
+
+  /// Attempts to invoke native iOS WebKit fullscreen on the attached video element.
+  /// This invokes `webkitEnterFullscreen()` which activates the native AVPlayer fullscreen
+  /// presentation on iPhone Safari and iOS devices.
+  bool enterWebkitFullscreen() {
+    if (!kIsWeb) return false;
+    try {
+      dynamic el = _attachedElement ?? _attachedJsElement;
+      el ??= _locateActiveVideo();
+      if (el != null) {
+        if (el.webkitEnterFullscreen != null) {
+          el.webkitEnterFullscreen();
+          return true;
+        } else if (el.webkitEnterFullScreen != null) {
+          el.webkitEnterFullScreen();
+          return true;
+        }
+      }
+    } catch (e) {
+      debugPrint('[WebMediaEventTracker] enterWebkitFullscreen error: $e');
+    }
+    return false;
+  }
+
+  /// Attempts to exit native iOS WebKit fullscreen on the attached video element.
+  bool exitWebkitFullscreen() {
+    if (!kIsWeb) return false;
+    try {
+      dynamic el = _attachedElement ?? _attachedJsElement;
+      el ??= _locateActiveVideo();
+      if (el != null) {
+        if (el.webkitExitFullscreen != null) {
+          el.webkitExitFullscreen();
+          return true;
+        } else if (el.webkitExitFullScreen != null) {
+          el.webkitExitFullScreen();
+          return true;
+        }
+      }
+    } catch (e) {
+      debugPrint('[WebMediaEventTracker] exitWebkitFullscreen error: $e');
+    }
+    return false;
+  }
+
+  /// Checks if webkit fullscreen is supported on the active video element.
+  bool supportsWebkitFullscreen() {
+    if (!kIsWeb) return false;
+    try {
+      final dynamic el = _attachedElement ?? _attachedJsElement;
+      if (el != null) {
+        return el.webkitEnterFullscreen != null || el.webkitEnterFullScreen != null;
+      }
+    } catch (_) {}
+    return isSafariOrIos();
   }
 
   bool isPaused() {

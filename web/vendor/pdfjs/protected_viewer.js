@@ -168,6 +168,9 @@
         withCredentials: false,
         cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
         cMapPacked: true,
+        disableAutoFetch: true,
+        disableStream: false,
+        rangeChunkSize: 131072,
       });
 
       pdfDoc = await loadingTask.promise;
@@ -186,10 +189,15 @@
       // Build placeholders for all pages
       createPagePlaceholders();
 
-      // Initialize intersection observer for lazy rendering
+      // Prioritize immediate first page rendering before hiding loading overlay
+      await renderPage(1);
+
+      // Hide loading overlay now that the first visible page is painted
+      loadingOverlay.style.display = 'none';
+
+      // Initialize intersection observer for remaining lazy rendering
       initIntersectionObserver();
 
-      loadingOverlay.style.display = 'none';
       updateControls();
 
       // Notify parent Flutter modal that document is ready
@@ -284,7 +292,9 @@
       const page = await pdfDoc.getPage(pageNum);
       const viewport = page.getViewport({ scale: currentScale });
 
-      const outputScale = window.devicePixelRatio || 1;
+      // Cap devicePixelRatio at 2.0 to avoid excessive memory allocation and render lag on 3x Retina displays
+      const rawDpr = window.devicePixelRatio || 1;
+      const outputScale = Math.min(rawDpr, 2.0);
       canvas.width = Math.floor(viewport.width * outputScale);
       canvas.height = Math.floor(viewport.height * outputScale);
       canvas.style.width = Math.floor(viewport.width) + 'px';
@@ -371,8 +381,25 @@
     updateControls();
   }
 
+  function pruneOffscreenCanvases(currentPage) {
+    if (totalPages <= 8) return;
+    const renderedList = Array.from(renderedPages);
+    for (let i = 0; i < renderedList.length; i++) {
+      const p = renderedList[i];
+      if (Math.abs(p - currentPage) > 6) {
+        const c = document.getElementById('page-canvas-' + p);
+        if (c) {
+          c.width = 1;
+          c.height = 1;
+        }
+        renderedPages.delete(p);
+      }
+    }
+  }
+
   function updateCurrentPageNumber(pageNum) {
     pageNumberInput.value = pageNum;
+    pruneOffscreenCanvases(pageNum);
   }
 
   function updateControls() {

@@ -2952,38 +2952,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               final selectedStorageProvider = usePlatformFallback
                   ? androidFallbackStorageProvider
                   : storageProvider;
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Loading video...'),
-                  duration: Duration(seconds: 15),
-                ),
-              );
               final effectiveCourseId =
                   _course.courseId.isNotEmpty ? _course.courseId : _course.id;
-              late final String resolvedUrl;
-              try {
-                resolvedUrl = await _mediaAccessService.resolveMediaUrl(
-                  mediaReference,
-                  s3Key: selectedS3Key,
-                  storageProvider: selectedStorageProvider,
-                  courseId: effectiveCourseId,
-                );
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                }
-              } catch (error) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Unable to load video: $error'),
-                      backgroundColor: Colors.redAccent,
-                    ),
-                  );
-                }
-                return;
-              }
 
-              if (!context.mounted) return;
               debugPrint(
                   '[VIDEO START] Playing "$title" (itemId: $itemId, lessonId: $lessonId)');
 
@@ -3004,10 +2975,28 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
 
               bool videoCompletionTriggered = alreadyCompleted;
 
+              final double savedProgressSec =
+                  (previousLessonProgress['videoProgress'] as num?)?.toDouble() ?? 0.0;
+              final Duration? initialPos = (savedProgressSec > 0 && !alreadyCompleted)
+                  ? Duration(seconds: savedProgressSec.round())
+                  : null;
+
+              final bool isAlreadyActive =
+                  MediaAccessService.isSignedUrlActive(mediaReference);
+
               await VideoPlayerModal.show(
                 context,
-                videoUrl: resolvedUrl,
+                videoUrl: isAlreadyActive ? mediaReference : '',
                 title: title,
+                initialPosition: initialPos,
+                urlResolver: isAlreadyActive
+                    ? null
+                    : () => _mediaAccessService.resolveMediaUrl(
+                          mediaReference,
+                          s3Key: selectedS3Key,
+                          storageProvider: selectedStorageProvider,
+                          courseId: effectiveCourseId,
+                        ),
                 refreshVideoUrl: () => _mediaAccessService.resolveMediaUrl(
                   mediaReference,
                   s3Key: selectedS3Key,
@@ -3191,26 +3180,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               }
               final effectiveCourseId =
                   _course.courseId.isNotEmpty ? _course.courseId : _course.id;
-              late final String resolvedUrl;
-              try {
-                resolvedUrl = await _mediaAccessService.resolveMediaUrl(
-                  pdfUrl,
-                  s3Key: s3Key,
-                  storageProvider: storageProvider,
-                  courseId: effectiveCourseId,
-                );
-              } catch (error) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Unable to load document: $error'),
-                      backgroundColor: Colors.redAccent,
-                    ),
-                  );
-                }
-                return;
-              }
-              if (!context.mounted) return;
+
               _recordActivity(
                 type: 'preview',
                 title: 'Previewed Study Notes',
@@ -3231,7 +3201,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               final startTime = DateTime.now();
               await FileDownloadHelper.previewDocument(
                 context,
-                resolvedUrl,
+                pdfUrl,
+                s3Key: s3Key,
+                storageProvider: storageProvider,
                 title: title,
                 courseId: effectiveCourseId,
               );
@@ -3354,26 +3326,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               }
               final effectiveCourseId =
                   _course.courseId.isNotEmpty ? _course.courseId : _course.id;
-              late final String resolvedUrl;
-              try {
-                resolvedUrl = await _mediaAccessService.resolveMediaUrl(
-                  fileUrl,
-                  s3Key: s3Key,
-                  storageProvider: storageProvider,
-                  courseId: effectiveCourseId,
-                );
-              } catch (error) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Unable to load material: $error'),
-                      backgroundColor: Colors.redAccent,
-                    ),
-                  );
-                }
-                return;
-              }
-              if (!context.mounted) return;
+
               _recordActivity(
                 type: 'preview',
                 title: itemType == 'assignment'
@@ -3396,7 +3349,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               final startTime = DateTime.now();
               await FileDownloadHelper.previewDocument(
                 context,
-                resolvedUrl,
+                fileUrl,
+                s3Key: s3Key,
+                storageProvider: storageProvider,
                 title: title,
                 courseId: effectiveCourseId,
               );

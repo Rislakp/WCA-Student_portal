@@ -13,18 +13,22 @@ class _CachedMediaUrl {
 }
 
 class MediaAccessService {
-  MediaAccessService({http.Client? client, AuthService? authService})
+  MediaAccessService({http.Client? client, AuthService? authService, bool? enableCache})
       : _client = client ?? AuthenticatedHttpClient.instance,
         _authService = authService ?? AuthService(),
-        _isMockClient = client != null;
+        _isMockClient = (client != null) && (enableCache != true);
 
   final http.Client _client;
   final AuthService _authService;
   final bool _isMockClient;
 
   static final Map<String, _CachedMediaUrl> _cache = {};
+  static final Map<String, Future<String>> _inFlightRequests = {};
 
-  static void clearCache() => _cache.clear();
+  static void clearCache() {
+    _cache.clear();
+    _inFlightRequests.clear();
+  }
 
   /// Checks if a given S3 URL is already signed with active (unexpired) SigV4 credentials.
   static bool isSignedUrlActive(String url, {Duration buffer = const Duration(seconds: 30)}) {
@@ -142,10 +146,39 @@ class MediaAccessService {
       if (cached != null && DateTime.now().isBefore(cached.expiresAt)) {
         return cached.url;
       }
+      final inFlight = _inFlightRequests[cacheKey];
+      if (inFlight != null) {
+        return inFlight;
+      }
     } else if (forceRefresh) {
       _cache.remove(cacheKey);
+      _inFlightRequests.remove(cacheKey);
     }
 
+    final future = _fetchAndCacheSignedUrl(
+      key: key,
+      courseId: courseId,
+      cacheKey: cacheKey,
+    );
+
+    if (!_isMockClient) {
+      _inFlightRequests[cacheKey] = future;
+    }
+
+    try {
+      return await future;
+    } finally {
+      if (!_isMockClient) {
+        _inFlightRequests.remove(cacheKey);
+      }
+    }
+  }
+
+  Future<String> _fetchAndCacheSignedUrl({
+    required String key,
+    required String? courseId,
+    required String cacheKey,
+  }) async {
     final token = await _authService.getToken();
     final queryParams = <String, String>{
       's3Key': key,

@@ -18,27 +18,33 @@ class VideoPlayerModal extends StatefulWidget {
   final String videoUrl;
   final String title;
   final int? initialDurationSeconds;
+  final Duration? initialPosition;
   final Future<String> Function()? refreshVideoUrl;
+  final Future<String> Function()? urlResolver;
   final void Function(double progressSeconds, double durationSeconds)? onProgress;
 
   const VideoPlayerModal({
     super.key,
-    required this.videoUrl,
+    this.videoUrl = '',
     required this.title,
     this.initialDurationSeconds,
+    this.initialPosition,
     this.refreshVideoUrl,
+    this.urlResolver,
     this.onProgress,
   });
 
   static Future<void> show(
     BuildContext context, {
-    required String videoUrl,
+    String videoUrl = '',
     required String title,
     int? initialDurationSeconds,
+    Duration? initialPosition,
     Future<String> Function()? refreshVideoUrl,
+    Future<String> Function()? urlResolver,
     void Function(double progressSeconds, double durationSeconds)? onProgress,
   }) {
-    final resolved = DocumentViewerUtils.resolveUrl(videoUrl);
+    final resolved = videoUrl.isNotEmpty ? DocumentViewerUtils.resolveUrl(videoUrl) : '';
     return showDialog(
       context: context,
       barrierDismissible: true,
@@ -46,7 +52,9 @@ class VideoPlayerModal extends StatefulWidget {
         videoUrl: resolved,
         title: title,
         initialDurationSeconds: initialDurationSeconds,
+        initialPosition: initialPosition,
         refreshVideoUrl: refreshVideoUrl,
+        urlResolver: urlResolver,
         onProgress: onProgress,
       ),
     );
@@ -74,6 +82,20 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   StreamSubscription<html.Event>? _fullscreenSubscription;
   // iOS Safari only: subscription for webkitendfullscreen on the <video> element
   StreamSubscription<html.Event>? _iosWebkitFullscreenSubscription;
+  bool _showRotationHintBanner = false;
+  Timer? _rotationHintTimer;
+
+  void _showRotationHint() {
+    _rotationHintTimer?.cancel();
+    if (mounted) {
+      setState(() => _showRotationHintBanner = true);
+      _rotationHintTimer = Timer(const Duration(milliseconds: 3200), () {
+        if (mounted && _showRotationHintBanner) {
+          setState(() => _showRotationHintBanner = false);
+        }
+      });
+    }
+  }
 
   // Playback & duration state
   Duration? _duration;
@@ -121,6 +143,11 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       if (cachedSec != null && cachedSec > 0) {
         _duration = Duration(milliseconds: (cachedSec * 1000).round());
       }
+    }
+
+    if (widget.initialPosition != null && widget.initialPosition! > Duration.zero) {
+      _savedPlaybackPosition = widget.initialPosition;
+      _position = widget.initialPosition!;
     }
 
     _initPlayer();
@@ -251,9 +278,14 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         _downloadRestrictionsApplied = false;
       }
 
-      final resolved = refresh && widget.refreshVideoUrl != null
-          ? await widget.refreshVideoUrl!()
-          : DocumentViewerUtils.resolveUrl(widget.videoUrl);
+      String resolved = '';
+      if (refresh && widget.refreshVideoUrl != null) {
+        resolved = await widget.refreshVideoUrl!();
+      } else if (widget.videoUrl.isNotEmpty) {
+        resolved = DocumentViewerUtils.resolveUrl(widget.videoUrl);
+      } else if (widget.urlResolver != null) {
+        resolved = await widget.urlResolver!();
+      }
       if (resolved.isEmpty) {
         throw Exception('Video link is missing or empty.');
       }
@@ -499,6 +531,19 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
                     _seekErrorMessage = 'Video playback stalled. Tap Retry to reconnect.';
                   });
                 }
+              }
+            },
+            onWebkitFullscreenBegin: () {
+              if (!mounted) return;
+              if (!_isFullScreen) {
+                setState(() => _isFullScreen = true);
+              }
+            },
+            onWebkitFullscreenEnd: () {
+              if (!mounted) return;
+              if (_isFullScreen) {
+                setState(() => _isFullScreen = false);
+                _applyFullScreenState(false);
               }
             },
           )..initialize();
@@ -1252,6 +1297,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     _bufferingWatchdogTimer?.cancel();
     _skipFeedbackTimer?.cancel();
     _centerControlsInactivityTimer?.cancel();
+    _rotationHintTimer?.cancel();
     _centerControlsFadeController.dispose();
     _skipFadeController.dispose();
     _fullscreenSubscription?.cancel();
@@ -1300,6 +1346,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   /// Returns true if the call was attempted (element found and API available).
   bool _tryIosWebkitEnterFullscreen() {
     if (!kIsWeb) return false;
+    final trackerSuccess = _webTracker?.enterWebkitFullscreen() ?? false;
+    if (trackerSuccess) return true;
     try {
       final result = js.context.callMethod('eval', [
         r'''
@@ -1334,6 +1382,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           if (typeof v.webkitEnterFullscreen === 'function') {
             try { v.webkitEnterFullscreen(); } catch(e) {}
             return true;
+          } else if (typeof v.webkitEnterFullScreen === 'function') {
+            try { v.webkitEnterFullScreen(); } catch(e) {}
+            return true;
           }
           return false;
         })()
@@ -1353,6 +1404,55 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     _iosWebkitFullscreenSubscription?.cancel();
     _iosWebkitFullscreenSubscription = null;
     try {
+      final jsListener = js.context.callMethod('eval', [
+        r'''
+        (function(callback) {
+          function findVideo() {
+            var fvs = document.querySelectorAll('flutter-view');
+            for (var i = 0; i < fvs.length; i++) {
+              var sr = fvs[i].shadowRoot;
+              if (sr) {
+                var vids = sr.querySelectorAll('video');
+                for (var j = 0; j < vids.length; j++) {
+                  var v = vids[j];
+                  if (v.getAttribute && v.getAttribute('data-probe') === 'true') continue;
+                  if (v.style && (v.style.display === 'none' || v.style.width === '0px')) continue;
+                  return v;
+                }
+              }
+            }
+            var all = document.querySelectorAll('video');
+            for (var k = 0; k < all.length; k++) {
+              var av = all[k];
+              if (av.getAttribute && av.getAttribute('data-probe') === 'true') continue;
+              if (av.style && (av.style.display === 'none' || av.style.width === '0px')) continue;
+              return av;
+            }
+            return null;
+          }
+          var v = findVideo();
+          if (v && v.addEventListener) {
+            var onEnd = function() {
+              v.removeEventListener('webkitendfullscreen', onEnd);
+              if (typeof callback === 'function') callback();
+            };
+            v.addEventListener('webkitendfullscreen', onEnd);
+            return true;
+          }
+          return false;
+        })
+        '''
+      ]);
+      if (jsListener != null) {
+        jsListener.apply([
+          () {
+            if (mounted && _isFullScreen) {
+              setState(() => _isFullScreen = false);
+              _applyFullScreenState(false);
+            }
+          }
+        ]);
+      }
       js.context['__wca_on_ios_fullscreen_exit'] = () {
         if (mounted && _isFullScreen) {
           setState(() => _isFullScreen = false);
@@ -1414,6 +1514,12 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           DeviceOrientation.portraitDown,
         ]);
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+        if (mounted) {
+          final mq = MediaQuery.of(context);
+          if (mq.orientation == Orientation.portrait && mq.size.shortestSide < 600) {
+            _showRotationHint();
+          }
+        }
       } else {
         SystemChrome.setPreferredOrientations(DeviceOrientation.values);
         SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -1433,9 +1539,13 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
               // Set up listener to sync Flutter state when the user exits iOS native fullscreen
               _listenForIosWebkitFullscreenEnd();
             }
-            // Also attempt orientation lock (may be ignored on iPhone)
+            // In iOS Safari, screen.orientation.lock('landscape') is not supported and throws NotSupportedError.
+            // Apple requires physical manual rotation on iPhones. Safely attempt only without breaking.
             try {
-              html.window.screen?.orientation?.lock('landscape').catchError((_) {});
+              final orientationObj = html.window.screen?.orientation;
+              if (orientationObj != null) {
+                orientationObj.lock('landscape').catchError((_) {});
+              }
             } catch (_) {}
           } else {
             // Desktop / Android Chrome: use standard Fullscreen API
@@ -1450,6 +1560,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           // Exiting fullscreen
           _iosWebkitFullscreenSubscription?.cancel();
           _iosWebkitFullscreenSubscription = null;
+          if (WebMediaEventTracker.isSafariOrIos()) {
+            _webTracker?.exitWebkitFullscreen();
+          }
           if (html.document.fullscreenElement != null) {
             html.document.exitFullscreen();
           }
@@ -1558,17 +1671,23 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   Widget build(BuildContext context) {
     final mediaQuery = MediaQuery.of(context);
     final screenSize = mediaQuery.size;
-    final isMobile = screenSize.width < 600;
-    final isTablet = screenSize.width >= 600 && screenSize.width < 1024;
+    final isMobile = mediaQuery.size.shortestSide < 600 || screenSize.width < 600;
+    final isTablet = !isMobile && screenSize.width < 1024;
+    final isPhoneLandscape = isMobile && mediaQuery.orientation == Orientation.landscape;
     final double horizPadding = _isFullScreen
         ? 0.0
-        : (isMobile ? 12.0 : (isTablet ? 16.0 : 24.0));
+        : (isMobile ? (isPhoneLandscape ? 8.0 : 12.0) : (isTablet ? 16.0 : 24.0));
     final double vertPadding = _isFullScreen
         ? 0.0
-        : (isMobile ? 16.0 : (isTablet ? 20.0 : 24.0));
+        : (isMobile ? (isPhoneLandscape ? 6.0 : 16.0) : (isTablet ? 20.0 : 24.0));
 
     final double availableWidth = (screenSize.width - (horizPadding * 2)).clamp(280.0, screenSize.width);
-    final double availableHeight = (screenSize.height - (vertPadding * 2)).clamp(360.0, screenSize.height);
+    final double availableHeight = (screenSize.height - (vertPadding * 2)).clamp(260.0, screenSize.height);
+
+    if (mediaQuery.orientation == Orientation.landscape && _showRotationHintBanner) {
+      _showRotationHintBanner = false;
+      _rotationHintTimer?.cancel();
+    }
 
     return Dialog(
       backgroundColor: const Color(0xFF0F172A),
@@ -1620,7 +1739,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
                   )
                 : BoxConstraints(
                     maxWidth: availableWidth.clamp(280.0, 960.0),
-                    maxHeight: availableHeight.clamp(360.0, 680.0),
+                    maxHeight: availableHeight.clamp(isPhoneLandscape ? 260.0 : 360.0, 680.0),
                   ),
             child: SizedBox(
               width: _isFullScreen ? _viewportWidth(screenSize.width) : null,
@@ -1739,6 +1858,46 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
             _buildControlsOverlay(
               isTop: false,
               child: _buildControlsBar(isOverlay: true),
+            ),
+
+          // Non-intrusive rotation hint banner for iOS Safari / mobile portrait users
+          if (_showRotationHintBanner)
+            Positioned(
+              top: MediaQuery.of(context).padding.top + 60,
+              left: 16,
+              right: 16,
+              child: Center(
+                child: Container(
+                  key: const Key('ios_rotation_hint_banner'),
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0F172A).withValues(alpha: 0.94),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: Colors.amberAccent.withValues(alpha: 0.8)),
+                    boxShadow: const [
+                      BoxShadow(color: Colors.black54, blurRadius: 10, offset: Offset(0, 3)),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.screen_rotation_rounded, color: Colors.amberAccent, size: 18),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          'Rotate device for landscape fullscreen view',
+                          style: GoogleFonts.inter(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
         ],
       ),

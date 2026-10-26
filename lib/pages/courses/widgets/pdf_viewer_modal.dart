@@ -16,20 +16,23 @@ class PdfViewerModal extends StatefulWidget {
   final String pdfUrl;
   final String title;
   final Future<String> Function()? refreshPdfUrl;
+  final Future<String> Function()? urlResolver;
 
   const PdfViewerModal({
     super.key,
-    required this.pdfUrl,
+    this.pdfUrl = '',
     required this.title,
     this.refreshPdfUrl,
+    this.urlResolver,
   });
 
   /// Convenience helper - shows the modal as a full-screen-ish Dialog.
   static Future<void> show(
     BuildContext context, {
-    required String pdfUrl,
+    String pdfUrl = '',
     required String title,
     Future<String> Function()? refreshPdfUrl,
+    Future<String> Function()? urlResolver,
   }) {
     return showDialog(
       context: context,
@@ -38,6 +41,7 @@ class PdfViewerModal extends StatefulWidget {
         pdfUrl: pdfUrl,
         title: title,
         refreshPdfUrl: refreshPdfUrl,
+        urlResolver: urlResolver,
       ),
     );
   }
@@ -50,6 +54,7 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
   late String _currentPdfUrl;
   late String _viewerUrl;
   late String _iframeId;
+  bool _isResolvingInitialUrl = false;
   bool _isRefreshingUrl = false;
   bool _frameRegistered = false;
   bool _isFullScreen = false;
@@ -124,8 +129,42 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
   void initState() {
     super.initState();
     _currentPdfUrl = widget.pdfUrl;
-    _registerCurrentViewer();
     _setupWebListeners();
+    if (_currentPdfUrl.isNotEmpty) {
+      _registerCurrentViewer();
+    } else if (widget.urlResolver != null) {
+      _resolveInitialUrl();
+    }
+  }
+
+  Future<void> _resolveInitialUrl() async {
+    setState(() {
+      _isResolvingInitialUrl = true;
+      _viewerError = null;
+    });
+    try {
+      final resolved = await widget.urlResolver!();
+      if (!mounted) return;
+      if (resolved.isEmpty) {
+        setState(() {
+          _isResolvingInitialUrl = false;
+          _viewerError = 'Document link is missing or empty.';
+        });
+        return;
+      }
+      _currentPdfUrl = resolved;
+      _registerCurrentViewer();
+      setState(() {
+        _isResolvingInitialUrl = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isResolvingInitialUrl = false;
+        _viewerError =
+            'Unable to authorize document: ${e.toString().replaceFirst("Exception: ", "")}';
+      });
+    }
   }
 
   bool _isMobileEnv() {
@@ -199,7 +238,7 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
     _viewerUrl = raw.contains('#') ? raw : '$raw#toolbar=0&navpanes=0&view=FitH';
 
     _iframeId =
-        'pdf-viewer-${_currentPdfUrl.hashCode}-direct-${DateTime.now().microsecondsSinceEpoch}';
+        'pdf-viewer-${_currentPdfUrl.hashCode.abs()}-${DateTime.now().microsecondsSinceEpoch}';
 
     registerPdfIframe(
       iframeId: _iframeId,
@@ -225,7 +264,11 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
   }
 
   Future<void> _retryLoading() async {
-    if (_isRefreshingUrl) return;
+    if (_isRefreshingUrl || _isResolvingInitialUrl) return;
+    if (_currentPdfUrl.isEmpty && widget.urlResolver != null) {
+      await _resolveInitialUrl();
+      return;
+    }
     if (widget.refreshPdfUrl != null) {
       setState(() {
         _isRefreshingUrl = true;
@@ -566,7 +609,85 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
                                   ),
                               ],
                             )
-                          : const SizedBox.shrink(),
+                          : (_viewerError != null
+                              ? Center(
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(maxWidth: 480),
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.all(16),
+                                          decoration: BoxDecoration(
+                                            color: Colors.redAccent.withValues(alpha: 0.12),
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: const Icon(
+                                            Icons.error_outline_rounded,
+                                            color: Colors.redAccent,
+                                            size: 40,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 18),
+                                        Text(
+                                          'Unable to display document',
+                                          style: GoogleFonts.inter(
+                                            color: Colors.white,
+                                            fontSize: 16,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                          textAlign: TextAlign.center,
+                                        ),
+                                        const SizedBox(height: 10),
+                                        Text(
+                                          _viewerError!,
+                                          style: GoogleFonts.inter(
+                                            color: Colors.white70,
+                                            fontSize: 13,
+                                            height: 1.4,
+                                          ),
+                                          textAlign: TextAlign.center,
+                                        ),
+                                        const SizedBox(height: 24),
+                                        ElevatedButton.icon(
+                                          icon: const Icon(Icons.refresh_rounded, size: 18),
+                                          label: const Text('Retry'),
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: AppColors.primary,
+                                            foregroundColor: Colors.white,
+                                            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                          ),
+                                          onPressed: _retryLoading,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                )
+                              : Center(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const SizedBox(
+                                        width: 44,
+                                        height: 44,
+                                        child: CircularProgressIndicator(
+                                          color: AppColors.primary,
+                                          strokeWidth: 3.5,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 16),
+                                      Text(
+                                        'Loading protected document...',
+                                        style: GoogleFonts.inter(
+                                          color: Colors.white70,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                )),
                     ),
                   ),
                 ],
