@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:video_player/video_player.dart';
 import 'package:flutter/foundation.dart';
 import 'package:universal_html/html.dart' as html;
+import 'package:universal_html/js.dart' as js;
 import 'package:student_frontend/core/theme/app_colors.dart';
 import 'package:student_frontend/services/video_metadata_resolver.dart';
 import 'package:student_frontend/utils/document_viewer_utils.dart';
@@ -70,6 +71,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   bool _didRetryRuntimeError = false;
   bool _isFullScreen = false;
   StreamSubscription<html.Event>? _fullscreenSubscription;
+  // iOS Safari only: subscription for webkitendfullscreen on the <video> element
+  StreamSubscription<html.Event>? _iosWebkitFullscreenSubscription;
 
   // Playback & duration state
   Duration? _duration;
@@ -1179,6 +1182,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     _centerControlsFadeController.dispose();
     _skipFadeController.dispose();
     _fullscreenSubscription?.cancel();
+    _iosWebkitFullscreenSubscription?.cancel();
     _webTracker?.dispose();
     try {
       SystemChrome.setPreferredOrientations(DeviceOrientation.values);
@@ -1214,6 +1218,88 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     _applyFullScreenState(targetFullScreen);
   }
 
+  /// Calls webkitEnterFullscreen() on the underlying <video> element for iOS Safari.
+  /// Returns true if the call was attempted (element found and API available).
+  bool _tryIosWebkitEnterFullscreen() {
+    if (!kIsWeb) return false;
+    try {
+      final result = js.context.callMethod('eval', [
+        r'''
+        (function() {
+          // Search shadow DOM inside flutter-view first, then whole document
+          function findVideo() {
+            var fvs = document.querySelectorAll('flutter-view');
+            for (var i = 0; i < fvs.length; i++) {
+              var sr = fvs[i].shadowRoot;
+              if (sr) {
+                var vids = sr.querySelectorAll('video');
+                for (var j = 0; j < vids.length; j++) {
+                  var v = vids[j];
+                  if (v.getAttribute && v.getAttribute('data-probe') === 'true') continue;
+                  if (v.style && (v.style.display === 'none' || v.style.width === '0px')) continue;
+                  return v;
+                }
+              }
+            }
+            var all = document.querySelectorAll('video');
+            for (var k = 0; k < all.length; k++) {
+              var av = all[k];
+              if (av.getAttribute && av.getAttribute('data-probe') === 'true') continue;
+              if (av.style && (av.style.display === 'none' || av.style.width === '0px')) continue;
+              return av;
+            }
+            return null;
+          }
+          var v = findVideo();
+          if (!v) return false;
+          // webkitEnterFullscreen is the only supported fullscreen method on iPhone Safari
+          if (typeof v.webkitEnterFullscreen === 'function') {
+            try { v.webkitEnterFullscreen(); } catch(e) {}
+            return true;
+          }
+          return false;
+        })()
+        '''
+      ]);
+      if (result is bool) return result;
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Sets up a one-shot listener for webkitendfullscreen on the iOS <video> element.
+  /// When fired, restores _isFullScreen = false so Flutter UI syncs with iOS exit.
+  void _listenForIosWebkitFullscreenEnd() {
+    if (!kIsWeb) return;
+    _iosWebkitFullscreenSubscription?.cancel();
+    _iosWebkitFullscreenSubscription = null;
+    try {
+      // Find the video element and attach a webkitendfullscreen listener via Dart
+      final videoElements = html.document.getElementsByTagName('video');
+      html.VideoElement? target;
+      for (final node in videoElements) {
+        if (node is html.VideoElement) {
+          if (node.getAttribute('data-probe') == 'true') continue;
+          if (node.style.display == 'none' || node.style.width == '0px') continue;
+          target = node;
+          break;
+        }
+      }
+      if (target != null) {
+        _iosWebkitFullscreenSubscription =
+            target.on['webkitendfullscreen'].listen((_) {
+          _iosWebkitFullscreenSubscription?.cancel();
+          _iosWebkitFullscreenSubscription = null;
+          if (mounted && _isFullScreen) {
+            setState(() => _isFullScreen = false);
+            _applyFullScreenState(false);
+          }
+        });
+      }
+    } catch (_) {}
+  }
+
   void _applyFullScreenState(bool isFull) {
     try {
       if (isFull) {
@@ -1233,13 +1319,33 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     try {
       if (kIsWeb) {
         if (isFull) {
-          if (html.document.fullscreenElement == null) {
-            html.document.documentElement?.requestFullscreen();
+          final isIos = WebMediaEventTracker.isSafariOrIos();
+          if (isIos) {
+            // iPhone Safari does not support requestFullscreen() on non-<video> elements.
+            // Use webkitEnterFullscreen() on the actual <video> element instead.
+            // This triggers the native iOS AVPlayer fullscreen presentation.
+            final entered = _tryIosWebkitEnterFullscreen();
+            if (entered) {
+              // Set up listener to sync Flutter state when the user exits iOS native fullscreen
+              _listenForIosWebkitFullscreenEnd();
+            }
+            // Also attempt orientation lock (may be ignored on iPhone)
+            try {
+              html.window.screen?.orientation?.lock('landscape').catchError((_) {});
+            } catch (_) {}
+          } else {
+            // Desktop / Android Chrome: use standard Fullscreen API
+            if (html.document.fullscreenElement == null) {
+              html.document.documentElement?.requestFullscreen();
+            }
+            try {
+              html.window.screen?.orientation?.lock('landscape').catchError((_) {});
+            } catch (_) {}
           }
-          try {
-            html.window.screen?.orientation?.lock('landscape').catchError((_) {});
-          } catch (_) {}
         } else {
+          // Exiting fullscreen
+          _iosWebkitFullscreenSubscription?.cancel();
+          _iosWebkitFullscreenSubscription = null;
           if (html.document.fullscreenElement != null) {
             html.document.exitFullscreen();
           }
@@ -1249,6 +1355,31 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         }
       }
     } catch (_) {}
+  }
+
+  /// Returns the effective viewport width for the fullscreen overlay.
+  /// On iOS Safari, MediaQuery.size.width reflects the layout viewport which
+  /// may be narrower than window.innerWidth when browser chrome is visible.
+  /// Using window.innerWidth ensures the overlay fills the actual visual viewport.
+  double _viewportWidth(double fallback) {
+    if (!kIsWeb) return fallback;
+    try {
+      final w = html.window.innerWidth;
+      if (w != null && w > 0) return w.toDouble();
+    } catch (_) {}
+    return fallback;
+  }
+
+  /// Returns the effective viewport height for the fullscreen overlay.
+  /// On iOS Safari, using window.innerHeight gives the visual viewport height
+  /// (between the URL bar and bottom toolbar), which is what the user sees.
+  double _viewportHeight(double fallback) {
+    if (!kIsWeb) return fallback;
+    try {
+      final h = html.window.innerHeight;
+      if (h != null && h > 0) return h.toDouble();
+    } catch (_) {}
+    return fallback;
   }
 
   void _applyNoDownloadRestrictions() {
@@ -1388,8 +1519,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
                     maxHeight: availableHeight.clamp(360.0, 680.0),
                   ),
             child: SizedBox(
-              width: _isFullScreen ? screenSize.width : null,
-              height: _isFullScreen ? screenSize.height : null,
+              width: _isFullScreen ? _viewportWidth(screenSize.width) : null,
+              height: _isFullScreen ? _viewportHeight(screenSize.height) : null,
               child: _isFullScreen
                   ? _buildFullScreenLayout()
                   : _buildWindowedLayout(),
@@ -2017,6 +2148,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         );
 
         final fullscreenButton = IconButton(
+          key: const Key('video_player_fullscreen_button'),
           icon: Icon(
             _isFullScreen
                 ? Icons.fullscreen_exit_rounded
@@ -2132,6 +2264,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
               ] else ...[
                 // Desktop / wide screen layout
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     backwardButton,
                     playPauseButton,
@@ -2141,11 +2274,18 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
                       child: durationText,
                     ),
                     const Spacer(),
-                    // Speed Control
-                    speedButton,
-                    volumeButton,
-                    const SizedBox(width: 8),
-                    fullscreenButton,
+                    // Compact right-side controls group (Playback Speed, Volume, Fullscreen)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        speedButton,
+                        const SizedBox(width: 4),
+                        volumeButton,
+                        const SizedBox(width: 4),
+                        fullscreenButton,
+                      ],
+                    ),
                   ],
                 ),
               ],
