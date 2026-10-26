@@ -536,6 +536,16 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     final value = controller.value;
 
     if (value.hasError && !_hasError) {
+      if (_isAndroidNativePlayer) {
+        debugPrint(
+          '[VideoPlayerModal][Android] player_error '
+          'category=${_playerErrorCategory(value.errorDescription)} '
+          'descriptionLength=${value.errorDescription?.length ?? 0} '
+          'positionMs=${value.position.inMilliseconds} '
+          'isPlaying=${value.isPlaying} isBuffering=${value.isBuffering} '
+          '${_androidMediaDiagnosticLabel()}',
+        );
+      }
       if (_isAutoplayNotAllowedError(value.errorDescription)) {
         debugPrint('[VideoPlayerModal] Browser autoplay blocked (NotAllowedError). Awaiting user gesture.');
         setState(() {
@@ -966,6 +976,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     }
 
     final seekId = ++_activeSeekId;
+    final seekClock = Stopwatch()..start();
+    var safetyTimerFired = false;
     final bool shouldPlay = playAfterSeek ??
         (_isPlaying || (_controller != null && _controller!.value.isPlaying));
 
@@ -978,6 +990,18 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     final double clampedMs = targetMs.clamp(0.0, effectiveMax);
     final targetDuration = Duration(milliseconds: clampedMs.round());
 
+    if (_isAndroidNativePlayer) {
+      final value = _controller!.value;
+      debugPrint(
+        '[VideoPlayerModal][Android] seek_start id=$seekId '
+        'targetMs=${targetDuration.inMilliseconds} '
+        'positionMs=${value.position.inMilliseconds} '
+        'durationMs=${value.duration.inMilliseconds} '
+        'isPlaying=${value.isPlaying} isBuffering=${value.isBuffering} '
+        'hasError=${value.hasError} ${_androidMediaDiagnosticLabel()}',
+      );
+    }
+
     setState(() {
       _position = targetDuration;
       _savedPlaybackPosition = targetDuration;
@@ -989,17 +1013,20 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     });
 
     _seekSafetyTimer?.cancel();
-    // Keep this aligned with WebMediaEventTracker's range/decoder window.
-    // The tracker remains the authority on whether the browser seek succeeded.
-    _seekSafetyTimer = Timer(const Duration(seconds: 32), () {
-      if (mounted && _activeSeekId == seekId) {
-        setState(() {
-          _isSeeking = false;
-          _isBuffering = false;
-          _seekErrorMessage = 'Seeking timed out. Tap Retry to reconnect.';
-        });
-      }
-    });
+    // The tracker decides whether a browser seek succeeded; this timer only
+    // releases the browser UI if its seek lifecycle does not settle.
+    if (kIsWeb) {
+      _seekSafetyTimer = Timer(const Duration(seconds: 12), () {
+        if (mounted && _activeSeekId == seekId) {
+          safetyTimerFired = true;
+          setState(() {
+            _isSeeking = false;
+            _isBuffering = false;
+            _seekErrorMessage = 'Seeking timed out. Tap Retry to reconnect.';
+          });
+        }
+      });
+    }
 
     // Failsafe buffering watchdog: auto-clear _isBuffering after 15s max
     // to ensure spinner never traps user if network request completely drops.
@@ -1020,9 +1047,28 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         seekSuccess = true;
       }
     } catch (e) {
-      debugPrint('[VideoPlayerModal] seek error: $e');
+      if (_isAndroidNativePlayer) {
+        debugPrint(
+          '[VideoPlayerModal][Android] seek_exception id=$seekId '
+          'elapsedMs=${seekClock.elapsedMilliseconds} '
+          'errorType=${e.runtimeType}',
+        );
+      } else {
+        debugPrint('[VideoPlayerModal] seek error: $e');
+      }
       seekSuccess = false;
     } finally {
+      if (_isAndroidNativePlayer) {
+        final value = _controller?.value;
+        debugPrint(
+          '[VideoPlayerModal][Android] seek_end id=$seekId '
+          'elapsedMs=${seekClock.elapsedMilliseconds} success=$seekSuccess '
+          'uiTimeoutFired=$safetyTimerFired '
+          'controllerPositionMs=${value?.position.inMilliseconds} '
+          'isPlaying=${value?.isPlaying} isBuffering=${value?.isBuffering} '
+          'hasError=${value?.hasError}',
+        );
+      }
       if (mounted && _activeSeekId == seekId) {
         _seekSafetyTimer?.cancel();
         if (seekSuccess) {
@@ -1224,6 +1270,43 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         _downloadRestrictionsApplied = true;
       }
     } catch (_) {}
+  }
+
+  bool get _isAndroidNativePlayer =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  String _androidMediaDiagnosticLabel() {
+    final uri = Uri.tryParse(widget.videoUrl);
+    final path = uri?.path.toLowerCase() ?? '';
+    final extension = path.endsWith('.webm')
+        ? 'webm'
+        : path.endsWith('.mp4')
+            ? 'mp4'
+            : 'unknown';
+    final signedQuery = uri?.queryParameters.keys.any(
+          (key) => key.toLowerCase().contains('signature') ||
+              key.toLowerCase().contains('credential'),
+        ) ??
+        false;
+    final scheme = uri?.scheme.isNotEmpty == true ? uri!.scheme : 'unknown';
+    final host = uri?.host.isNotEmpty == true ? uri!.host : 'unknown';
+    return 'scheme=$scheme host=$host format=$extension '
+        'signedQuery=$signedQuery';
+  }
+
+  String _playerErrorCategory(String? description) {
+    final value = (description ?? '').toLowerCase();
+    if (value.contains('code 4') || value.contains('not_supported')) {
+      return 'unsupported_format';
+    }
+    if (value.contains('timeout') || value.contains('timed out')) {
+      return 'timeout';
+    }
+    if (value.contains('http') || value.contains('network') ||
+        value.contains('connection')) {
+      return 'network';
+    }
+    return value.isEmpty ? 'empty' : 'platform_error';
   }
 
   static bool _isAutoplayNotAllowedError(String? errorDescription) {

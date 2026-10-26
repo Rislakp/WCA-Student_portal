@@ -1215,11 +1215,9 @@ class WebMediaEventTracker {
           checkFrameReady();
         });
 
-        // A distant WebM cluster can require a fresh HTTP Range request and
-        // decoder warm-up. Ten seconds was too short on normal mobile/slow
-        // connections and surfaced a false seek timeout before the browser
-        // could deliver a frame.
-        safetyTimer = Timer(const Duration(seconds: 30), () {
+        // Bound browser seek recovery so a missing frame cannot leave the
+        // player waiting indefinitely.
+        safetyTimer = Timer(const Duration(seconds: 10), () {
           if (!completer.isCompleted) {
             final rs = _getReadyState();
             final isSeeking = _isElementSeeking();
@@ -1230,7 +1228,7 @@ class WebMediaEventTracker {
       }
 
       final success = await completer.future.timeout(
-        const Duration(seconds: 30),
+        const Duration(seconds: 10),
         onTimeout: () => false,
       );
 
