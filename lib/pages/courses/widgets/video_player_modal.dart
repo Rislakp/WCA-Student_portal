@@ -1335,13 +1335,6 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     final double availableWidth = (screenSize.width - (horizPadding * 2)).clamp(280.0, screenSize.width);
     final double availableHeight = (screenSize.height - (vertPadding * 2)).clamp(360.0, screenSize.height);
 
-    final double dialogWidth = _isFullScreen
-        ? screenSize.width
-        : availableWidth.clamp(280.0, 960.0);
-    final double dialogHeight = _isFullScreen
-        ? screenSize.height
-        : availableHeight.clamp(360.0, 680.0);
-
     return Dialog(
       backgroundColor: const Color(0xFF0F172A),
       shape: RoundedRectangleBorder(
@@ -1391,12 +1384,12 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
                     maxHeight: double.infinity,
                   )
                 : BoxConstraints(
-                    maxWidth: dialogWidth,
-                    maxHeight: dialogHeight,
+                    maxWidth: availableWidth.clamp(280.0, 960.0),
+                    maxHeight: availableHeight.clamp(360.0, 680.0),
                   ),
             child: SizedBox(
-              width: dialogWidth,
-              height: dialogHeight,
+              width: _isFullScreen ? screenSize.width : null,
+              height: _isFullScreen ? screenSize.height : null,
               child: _isFullScreen
                   ? _buildFullScreenLayout()
                   : _buildWindowedLayout(),
@@ -2039,7 +2032,6 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         );
 
         return Container(
-          width: double.infinity,
           padding: EdgeInsets.only(
             left: horizontalPadding,
             right: horizontalPadding,
@@ -2064,52 +2056,48 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Seek / Progress bar Stack
-              SizedBox(
-                width: double.infinity,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    // Underneath: VideoProgressIndicator (keeps controller-level compatibility & test discovery)
-                    // Wrapped in IgnorePointer so it cannot intercept gestures or trigger unwanted controller.seekTo calls
-                    IgnorePointer(
-                      child: Opacity(
-                        opacity: 0.0,
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(4),
-                          child: VideoProgressIndicator(
-                            controller,
-                            allowScrubbing: false,
-                            padding: const EdgeInsets.symmetric(vertical: 6),
-                          ),
+              Stack(
+                alignment: Alignment.center,
+                children: [
+                  // Underneath: VideoProgressIndicator (keeps controller-level compatibility & test discovery)
+                  // Wrapped in IgnorePointer so it cannot intercept gestures or trigger unwanted controller.seekTo calls
+                  IgnorePointer(
+                    child: Opacity(
+                      opacity: 0.0,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: VideoProgressIndicator(
+                          controller,
+                          allowScrubbing: false,
+                          padding: const EdgeInsets.symmetric(vertical: 6),
                         ),
                       ),
                     ),
-                    // Draggable seek bar with clearly visible thumb
-                    SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        trackHeight: 4,
-                        trackShape: const RectangularSliderTrackShape(),
-                        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-                        overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
-                        activeTrackColor: AppColors.primary,
-                        inactiveTrackColor: Colors.white24,
-                        thumbColor: AppColors.primary,
-                        overlayColor: AppColors.primary.withValues(alpha: 0.2),
-                      ),
-                      child: Slider(
-                        value: currentSliderVal,
-                        min: 0.0,
-                        max: safeMax,
-                        onChangeStart: _onSeekStart,
-                        onChanged: hasValidDur ? _onSeekChanged : null,
-                        onChangeEnd: _onSeekEnd,
-                      ),
+                  ),
+                  // Draggable seek bar with clearly visible thumb
+                  SliderTheme(
+                    data: SliderTheme.of(context).copyWith(
+                      trackHeight: 4,
+                      trackShape: const RectangularSliderTrackShape(),
+                      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+                      overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+                      activeTrackColor: AppColors.primary,
+                      inactiveTrackColor: Colors.white24,
+                      thumbColor: AppColors.primary,
+                      overlayColor: AppColors.primary.withValues(alpha: 0.2),
                     ),
-                  ],
-                ),
+                    child: Slider(
+                      value: currentSliderVal,
+                      min: 0.0,
+                      max: safeMax,
+                      onChangeStart: _onSeekStart,
+                      onChanged: hasValidDur ? _onSeekChanged : null,
+                      onChangeEnd: _onSeekEnd,
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(height: 4),
               if (isNarrow) ...[
@@ -2150,11 +2138,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
                     forwardButton,
                     const SizedBox(width: 8),
                     Flexible(
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: Alignment.centerLeft,
-                        child: durationText,
-                      ),
+                      child: durationText,
                     ),
                     const Spacer(),
                     // Speed Control
