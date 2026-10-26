@@ -2266,15 +2266,24 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    backwardButton,
-                    playPauseButton,
-                    forwardButton,
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: durationText,
+                    // Left-side controls occupying available space
+                    Expanded(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          backwardButton,
+                          playPauseButton,
+                          forwardButton,
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: durationText,
+                          ),
+                        ],
+                      ),
                     ),
-                    const Spacer(),
-                    // Compact right-side controls group (Playback Speed, Volume, Fullscreen)
+                    const SizedBox(width: 8),
+                    // Extreme right-side controls group (Playback Speed, Volume, Fullscreen)
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.center,

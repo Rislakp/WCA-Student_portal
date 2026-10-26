@@ -126,8 +126,84 @@ void main() {
       expect((volumeCenterY - fsCenterY).abs(), lessThanOrEqualTo(1.0));
       expect((speedCenterY - volumeCenterY).abs(), lessThanOrEqualTo(4.0));
 
+      final containerBox = tester.renderObject(find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byWidgetPredicate((w) => w is Container && w.decoration is BoxDecoration && (w.decoration as BoxDecoration).color == const Color(0xFF1E293B)),
+      ).last) as RenderBox;
+      final containerGlobal = containerBox.localToGlobal(Offset.zero);
+      final containerRight = containerGlobal.dx + containerBox.size.width;
+      final fsRight = fsOffset.dx + fsBox.size.width;
+      final distFromRight = containerRight - fsRight;
+
+      final isDesktopOrTablet = entry.value.width >= 500;
+      final expectedPadding = isDesktopOrTablet ? 16.0 : 12.0;
+
+      // In windowed mode:
+      // Verify right-side group is anchored to the right edge with exactly the container padding (16px on desktop/tablet, 12px on mobile)
+      expect(
+        distFromRight,
+        closeTo(expectedPadding, 1.0),
+        reason: 'Fullscreen button should be anchored to the right edge with $expectedPadding padding on ${entry.key}',
+      );
+
+      // Verify left-side controls are positioned to the left of the right-side controls
+      final backwardFinder = find.byKey(const Key('video_player_backward_10_button'));
+      final playPauseFinder = find.byKey(const Key('video_player_play_pause_button'));
+      final forwardFinder = find.byKey(const Key('video_player_forward_10_button'));
+
+      expect(backwardFinder, findsOneWidget);
+      expect(playPauseFinder, findsOneWidget);
+      expect(forwardFinder, findsOneWidget);
+
+      final backwardBox = tester.renderObject(backwardFinder) as RenderBox;
+      final playPauseBox = tester.renderObject(playPauseFinder) as RenderBox;
+      final forwardBox = tester.renderObject(forwardFinder) as RenderBox;
+
+      final backwardOffset = backwardBox.localToGlobal(Offset.zero);
+      final playPauseOffset = playPauseBox.localToGlobal(Offset.zero);
+      final forwardOffset = forwardBox.localToGlobal(Offset.zero);
+
+      if (isDesktopOrTablet) {
+        // Desktop/Tablet layout: left controls in a single row
+        expect(backwardOffset.dx, lessThan(playPauseOffset.dx));
+        expect(playPauseOffset.dx, lessThan(forwardOffset.dx));
+        expect(forwardOffset.dx, lessThan(speedOffset.dx));
+      }
+
       // Verify no overflow occurred
       expect(tester.takeException(), isNull);
+
+      // Now verify FULLSCREEN mode for desktop/tablet viewports
+      if (isDesktopOrTablet) {
+        // Tap fullscreen button to enter fullscreen
+        await tester.tap(fullscreenFinder);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+
+        final fsFinderInFs = find.byKey(const Key('video_player_fullscreen_button'));
+        expect(fsFinderInFs, findsOneWidget);
+
+        final fsBoxInFs = tester.renderObject(fsFinderInFs) as RenderBox;
+        final fsOffsetInFs = fsBoxInFs.localToGlobal(Offset.zero);
+        final fsRightInFs = fsOffsetInFs.dx + fsBoxInFs.size.width;
+
+        // In fullscreen mode, the bottom controls overlay spans the entire viewport width
+        final screenWidth = entry.value.width;
+        final distFromScreenRight = screenWidth - fsRightInFs;
+
+        expect(
+          distFromScreenRight,
+          closeTo(16.0, 1.0),
+          reason: 'In fullscreen mode on ${entry.key}, fullscreen button must remain anchored at the extreme right (16px padding from screen edge)',
+        );
+
+        // Tap fullscreen button again to exit fullscreen
+        await tester.tap(fsFinderInFs);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(tester.takeException(), isNull);
+      }
     });
   }
 }
+
