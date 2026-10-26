@@ -4,6 +4,7 @@ import 'package:student_frontend/models/active_exam_model.dart';
 import 'package:student_frontend/models/student_result_model.dart';
 import 'package:student_frontend/services/answer_key_pdf_service.dart';
 import 'package:student_frontend/services/student_exam_service.dart';
+import 'package:student_frontend/utils/document_viewer_utils.dart';
 
 /// Data structure representing resolved option key (e.g. "B") and corresponding option text (e.g. "Right coronary artery").
 class OptionResolution {
@@ -537,6 +538,7 @@ class AnswerKeyItem {
   final bool isCorrect;
   final bool isAnswered;
   final String? explanation;
+  final String? imageUrl;
 
   const AnswerKeyItem({
     required this.index,
@@ -548,7 +550,10 @@ class AnswerKeyItem {
     required this.isCorrect,
     required this.isAnswered,
     this.explanation,
+    this.imageUrl,
   });
+
+  bool get hasImage => imageUrl != null && imageUrl!.trim().isNotEmpty;
 
   /// Canonical option key shared by the on-screen key and PDF renderer.
   String get correctOptionKey =>
@@ -632,6 +637,7 @@ List<AnswerKeyItem> buildAnswerKeyItems({
         'options': question.options,
         'correctAnswer': question.correctAnswer,
         'explanation': question.explanation,
+        'imageUrl': question.imageUrl,
       };
 
       if (matchingRaw != null) {
@@ -725,6 +731,28 @@ List<AnswerKeyItem> buildAnswerKeyItems({
             isCorrectFromBackend: answer?.isCorrect == true,
           );
 
+      final dynamic rawItemImage = question['imageUrl'] ??
+          question['image_url'] ??
+          question['image'] ??
+          question['questionImage'] ??
+          question['imagePath'] ??
+          question['diagramUrl'] ??
+          answer?.imageUrl;
+      String? itemImageUrl;
+      if (rawItemImage != null) {
+        if (rawItemImage is String && rawItemImage.trim().isNotEmpty) {
+          itemImageUrl = rawItemImage.trim();
+        } else if (rawItemImage is Map) {
+          final urlVal = rawItemImage['url'] ?? rawItemImage['secure_url'] ?? rawItemImage['secureUrl'];
+          if (urlVal != null && urlVal.toString().trim().isNotEmpty) {
+            itemImageUrl = urlVal.toString().trim();
+          }
+        }
+      }
+      if (itemImageUrl != null && itemImageUrl.isNotEmpty) {
+        itemImageUrl = DocumentViewerUtils.resolveUrl(itemImageUrl);
+      }
+
       items.add(AnswerKeyItem(
         index: i + 1,
         questionId: questionId,
@@ -741,6 +769,7 @@ List<AnswerKeyItem> buildAnswerKeyItems({
         isCorrect: isCorrect,
         isAnswered: isAnswered,
         explanation: answer?.explanation ?? question['explanation']?.toString(),
+        imageUrl: itemImageUrl,
       ));
     }
     return items;
@@ -755,6 +784,10 @@ List<AnswerKeyItem> buildAnswerKeyItems({
         resolveOptionTextAndKey(answer.selectedOption, options);
     final correctResolution =
         resolveOptionTextAndKey(answer.correctAnswer, options);
+    String? ansImg = answer.imageUrl;
+    if (ansImg != null && ansImg.trim().isNotEmpty) {
+      ansImg = DocumentViewerUtils.resolveUrl(ansImg.trim());
+    }
     items.add(AnswerKeyItem(
       index: i + 1,
       questionId: answer.questionId,
@@ -771,6 +804,7 @@ List<AnswerKeyItem> buildAnswerKeyItems({
       isCorrect: answer.isCorrect,
       isAnswered: answer.selectedOption.trim().isNotEmpty,
       explanation: answer.explanation,
+      imageUrl: ansImg,
     ));
   }
   if (items.isNotEmpty) return items;
@@ -1463,6 +1497,73 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
                 height: 1.4,
               ),
             ),
+
+            // Optional Question Image (rendered between question text and options)
+            if (item.hasImage) ...[
+              const SizedBox(height: 14),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  constraints: const BoxConstraints(
+                    maxHeight: 300,
+                    maxWidth: 550,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.25),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(
+                      color: colorScheme.outlineVariant.withValues(alpha: 0.5),
+                    ),
+                  ),
+                  child: Image.network(
+                    item.imageUrl!.trim(),
+                    fit: BoxFit.contain,
+                    loadingBuilder: (context, child, loadingProgress) {
+                      if (loadingProgress == null) return child;
+                      return Container(
+                        height: 140,
+                        alignment: Alignment.center,
+                        child: CircularProgressIndicator(
+                          value: loadingProgress.expectedTotalBytes != null
+                              ? loadingProgress.cumulativeBytesLoaded /
+                                  loadingProgress.expectedTotalBytes!
+                              : null,
+                        ),
+                      );
+                    },
+                    errorBuilder: (context, error, stackTrace) {
+                      return Container(
+                        height: 100,
+                        alignment: Alignment.center,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 12,
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.broken_image_outlined,
+                              size: 26,
+                              color: colorScheme.error,
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              'Unable to load question image',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ],
 
             // Row 3: Options (if available)
             if (item.options.isNotEmpty) ...[

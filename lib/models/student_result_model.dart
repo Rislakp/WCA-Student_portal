@@ -1,4 +1,5 @@
 import 'package:student_frontend/models/active_exam_model.dart';
+import 'package:student_frontend/utils/document_viewer_utils.dart';
 import 'package:student_frontend/widgets/mock_test/answer_key_dialog.dart';
 
 /// Models representing student exam results retrieved from GET `/api/student/results`.
@@ -248,6 +249,12 @@ class StudentResult {
                 matchedQ['rationale'] ??
                 matchedQ['solution'] ??
                 matchedQ['description'];
+            merged['imageUrl'] ??= matchedQ['imageUrl'] ??
+                matchedQ['image_url'] ??
+                matchedQ['image'] ??
+                matchedQ['questionImage'] ??
+                matchedQ['imagePath'] ??
+                matchedQ['diagramUrl'];
           }
           parsedAnswers.add(StudentAnswer.fromJson(merged));
         }
@@ -675,6 +682,7 @@ class StudentAnswer {
   final bool isCorrect;
   final Map<String, String>? options;
   final String? explanation;
+  final String? imageUrl;
 
   const StudentAnswer({
     required this.questionId,
@@ -684,6 +692,7 @@ class StudentAnswer {
     required this.isCorrect,
     this.options,
     this.explanation,
+    this.imageUrl,
   });
 
   factory StudentAnswer.fromJson(Map<String, dynamic> json) {
@@ -881,6 +890,33 @@ class StudentAnswer {
       isCorrectFromBackend: isBackendCorrect,
     );
 
+    final dynamic rawImage = qMap?['imageUrl'] ??
+        qMap?['image_url'] ??
+        qMap?['image'] ??
+        qMap?['questionImage'] ??
+        qMap?['imagePath'] ??
+        qMap?['diagramUrl'] ??
+        json['imageUrl'] ??
+        json['image_url'] ??
+        json['image'] ??
+        json['questionImage'] ??
+        json['imagePath'] ??
+        json['diagramUrl'];
+    String? parsedImageUrl;
+    if (rawImage != null) {
+      if (rawImage is String && rawImage.trim().isNotEmpty) {
+        parsedImageUrl = rawImage.trim();
+      } else if (rawImage is Map) {
+        final urlVal = rawImage['url'] ?? rawImage['secure_url'] ?? rawImage['secureUrl'];
+        if (urlVal != null && urlVal.toString().trim().isNotEmpty) {
+          parsedImageUrl = urlVal.toString().trim();
+        }
+      }
+    }
+    if (parsedImageUrl != null && parsedImageUrl.isNotEmpty) {
+      parsedImageUrl = DocumentViewerUtils.resolveUrl(parsedImageUrl);
+    }
+
     return StudentAnswer(
       questionId: qId,
       questionText: qText,
@@ -889,6 +925,7 @@ class StudentAnswer {
       isCorrect: correct,
       options: opts,
       explanation: expl,
+      imageUrl: parsedImageUrl,
     );
   }
 
@@ -901,6 +938,7 @@ class StudentAnswer {
       'isCorrect': isCorrect,
       if (options != null) 'options': options,
       if (explanation != null) 'explanation': explanation,
+      if (imageUrl != null) 'imageUrl': imageUrl,
     };
   }
 }

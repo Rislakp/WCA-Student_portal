@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:student_frontend/models/active_exam_model.dart';
 import 'package:student_frontend/models/student_result_model.dart';
@@ -634,6 +635,219 @@ void main() {
       // Q5: unanswered, but still has correctOptionKey == 'A'
       expect(items[4].isAnswered, isFalse);
       expect(items[4].correctOptionKey, equals('A'));
+    });
+
+    test('Requirement: StudentAnswer parses image across all field aliases and formats', () {
+      // 1. Direct imageUrl
+      final ans1 = StudentAnswer.fromJson({
+        'questionId': 'q1',
+        'questionText': 'Direct imageUrl question',
+        'selectedOption': 'A',
+        'imageUrl': 'https://example.com/images/q1.png',
+      });
+      expect(ans1.imageUrl, equals('https://example.com/images/q1.png'));
+
+      // 2. image_url alias
+      final ans2 = StudentAnswer.fromJson({
+        'questionId': 'q2',
+        'questionText': 'image_url question',
+        'selectedOption': 'B',
+        'image_url': 'https://example.com/images/q2.png',
+      });
+      expect(ans2.imageUrl, equals('https://example.com/images/q2.png'));
+
+      // 3. questionImage alias
+      final ans3 = StudentAnswer.fromJson({
+        'questionId': 'q3',
+        'questionText': 'questionImage question',
+        'selectedOption': 'C',
+        'questionImage': 'https://example.com/images/q3.png',
+      });
+      expect(ans3.imageUrl, equals('https://example.com/images/q3.png'));
+
+      // 4. Relative imagePath resolved to absolute HTTPS URL
+      final ans4 = StudentAnswer.fromJson({
+        'questionId': 'q4',
+        'questionText': 'Relative path question',
+        'selectedOption': 'D',
+        'imagePath': '/uploads/questions/q4.png',
+      });
+      expect(ans4.imageUrl, isNotNull);
+      expect(ans4.imageUrl, startsWith('https://'));
+      expect(ans4.imageUrl, contains('/uploads/questions/q4.png'));
+
+      // 5. Map object with secure_url (Cloudinary pattern)
+      final ans5 = StudentAnswer.fromJson({
+        'questionId': 'q5',
+        'questionText': 'Cloudinary map question',
+        'selectedOption': 'A',
+        'imageUrl': {
+          'secure_url': 'https://res.cloudinary.com/demo/image/upload/sample.jpg'
+        },
+      });
+      expect(ans5.imageUrl, equals('https://res.cloudinary.com/demo/image/upload/sample.jpg'));
+
+      // 6. Populated questionId map object
+      final ans6 = StudentAnswer.fromJson({
+        'questionId': {
+          '_id': 'q6',
+          'questionText': 'Populated question text',
+          'imageUrl': 'https://example.com/images/populated.png',
+        },
+        'selectedOption': 'B',
+      });
+      expect(ans6.imageUrl, equals('https://example.com/images/populated.png'));
+
+      // 7. No image -> null
+      final ans7 = StudentAnswer.fromJson({
+        'questionId': 'q7',
+        'questionText': 'No image question',
+        'selectedOption': 'C',
+      });
+      expect(ans7.imageUrl, isNull);
+    });
+
+    test('Requirement: StudentResult.fromJson merges question image from rawQuestions into answers', () {
+      final jsonResponse = {
+        '_id': 'res_img_1',
+        'studentId': 'stu_1',
+        'testType': 'grand_mock',
+        'score': 100,
+        'totalMarks': 100,
+        'totalAttempted': 1,
+        'totalCorrect': 1,
+        'totalWrong': 0,
+        'status': 'Completed',
+        'exam': {
+          '_id': 'exam_img_1',
+          'title': 'Exam with Question Images',
+          'totalQuestions': 2,
+          'marksPerQuestion': 50,
+          'questions': [
+            {
+              '_id': 'q_img_1',
+              'questionText': 'Heart anatomy question',
+              'imageUrl': 'https://example.com/images/heart.png',
+              'options': {'A': 'Left ventricle', 'B': 'Right atrium'},
+              'correctOption': 'A',
+            },
+            {
+              '_id': 'q_img_2',
+              'questionText': 'Text-only question',
+              'options': {'A': 'True', 'B': 'False'},
+              'correctOption': 'B',
+            },
+          ],
+        },
+        'answers': [
+          {
+            'questionId': 'q_img_1',
+            'selectedOption': 'A',
+            'isCorrect': true,
+          },
+          {
+            'questionId': 'q_img_2',
+            'selectedOption': 'B',
+            'isCorrect': true,
+          },
+        ],
+      };
+
+      final result = StudentResult.fromJson(jsonResponse);
+      expect(result.answers.length, equals(2));
+      expect(result.answers[0].imageUrl, equals('https://example.com/images/heart.png'));
+      expect(result.answers[1].imageUrl, isNull);
+
+      // Verify buildAnswerKeyItems correctly extracts imageUrl into AnswerKeyItem
+      final items = buildAnswerKeyItems(result: result);
+      expect(items.length, equals(2));
+      expect(items[0].hasImage, isTrue);
+      expect(items[0].imageUrl, equals('https://example.com/images/heart.png'));
+      expect(items[1].hasImage, isFalse);
+      expect(items[1].imageUrl, isNull);
+    });
+
+    test('Requirement: buildAnswerKeyItems populates imageUrl from SanitizedQuestionModel list', () {
+      final questions = [
+        SanitizedQuestionModel(
+          id: 'q_sq_1',
+          questionText: 'Question with image model',
+          options: {'A': 'Opt 1', 'B': 'Opt 2'},
+          correctAnswer: 'A',
+          imageUrl: 'https://example.com/images/diagram.png',
+        ),
+        SanitizedQuestionModel(
+          id: 'q_sq_2',
+          questionText: 'Question without image model',
+          options: {'A': 'Opt 1', 'B': 'Opt 2'},
+          correctAnswer: 'B',
+          imageUrl: null,
+        ),
+      ];
+
+      final items = buildAnswerKeyItems(
+        result: null,
+        questions: questions,
+        selectedAnswers: {'q_sq_1': 'A', 'q_sq_2': 'A'},
+      );
+
+      expect(items.length, equals(2));
+      expect(items[0].hasImage, isTrue);
+      expect(items[0].imageUrl, equals('https://example.com/images/diagram.png'));
+      expect(items[1].hasImage, isFalse);
+      expect(items[1].imageUrl, isNull);
+    });
+
+    testWidgets('Requirement: AnswerKeyDialogContent renders Image.network for questions with images', (tester) async {
+      final items = [
+        AnswerKeyItem(
+          index: 1,
+          questionId: 'q1',
+          questionText: 'Identify this structure from the image below',
+          options: {'A': 'Artery', 'B': 'Vein'},
+          selectedOption: 'A',
+          correctOption: 'A',
+          isCorrect: true,
+          isAnswered: true,
+          imageUrl: 'https://example.com/images/structure.png',
+        ),
+        AnswerKeyItem(
+          index: 2,
+          questionId: 'q2',
+          questionText: 'Question without an image',
+          options: {'A': 'Yes', 'B': 'No'},
+          selectedOption: 'B',
+          correctOption: 'B',
+          isCorrect: true,
+          isAnswered: true,
+          imageUrl: null,
+        ),
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AnswerKeyDialogContent(
+              examTitle: 'Anatomy Mock Test',
+              items: items,
+              totalCorrect: 2,
+              totalWrong: 0,
+            ),
+          ),
+        ),
+      );
+
+      // Verify question texts are visible
+      expect(find.text('Identify this structure from the image below'), findsOneWidget);
+      expect(find.text('Question without an image'), findsOneWidget);
+
+      // Verify exactly ONE Image widget is rendered for Q1, and NONE for Q2
+      expect(find.byType(Image), findsOneWidget);
+
+      final imageWidget = tester.widget<Image>(find.byType(Image));
+      expect(imageWidget.image, isA<NetworkImage>());
+      final networkImage = imageWidget.image as NetworkImage;
+      expect(networkImage.url, equals('https://example.com/images/structure.png'));
     });
   });
 }

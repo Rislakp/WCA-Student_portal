@@ -2,8 +2,37 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:pdf/widgets.dart' as pw;
 import 'package:student_frontend/services/answer_key_pdf_service.dart';
 import 'package:student_frontend/widgets/mock_test/answer_key_dialog.dart';
+
+class _MockHttpClient extends http.BaseClient {
+  final Future<http.Response> Function(http.BaseRequest request) handler;
+  _MockHttpClient(this.handler);
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    final response = await handler(request);
+    return http.StreamedResponse(
+      Stream.value(response.bodyBytes),
+      response.statusCode,
+      headers: response.headers,
+    );
+  }
+}
+
+final Uint8List _sample1x1PngBytes = Uint8List.fromList([
+  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, // PNG signature
+  0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, // IHDR
+  0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+  0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+  0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, // IDAT
+  0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+  0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00,
+  0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, // IEND
+  0x42, 0x60, 0x82,
+]);
 
 String _decodedPdfText(Uint8List bytes) {
   final source = latin1.decode(bytes);
@@ -521,6 +550,178 @@ void main() {
       expect(pdfDisplayText, isNot(contains('INCORRECTLY ANSWERED')));
       expect(pdfDisplayText, isNot(contains('NOT ANSWERED')));
       expect(pdfDisplayText, isNot(contains('Not Specified')));
+    });
+
+    test('Requirement: fetchImageBytes handles base64 data URLs, HTTP 200, and HTTP 404', () async {
+      // 1. Data URL
+      final b64 = base64Encode(_sample1x1PngBytes);
+      final dataUrl = 'data:image/png;base64,$b64';
+      final dataBytes = await AnswerKeyPdfService.fetchImageBytes(dataUrl);
+      expect(dataBytes, isNotNull);
+      expect(dataBytes, equals(_sample1x1PngBytes));
+
+      // 2. HTTP 200 via mock client
+      final mockClient = _MockHttpClient((req) async {
+        if (req.url.path.contains('image_ok.png')) {
+          return http.Response.bytes(_sample1x1PngBytes, 200);
+        }
+        return http.Response('Not Found', 404);
+      });
+
+      final netBytes = await AnswerKeyPdfService.fetchImageBytes(
+        'https://example.com/image_ok.png',
+        client: mockClient,
+      );
+      expect(netBytes, isNotNull);
+      expect(netBytes, equals(_sample1x1PngBytes));
+
+      // 3. HTTP 404 via mock client -> returns null safely
+      final failBytes = await AnswerKeyPdfService.fetchImageBytes(
+        'https://example.com/not_found.png',
+        client: mockClient,
+      );
+      expect(failBytes, isNull);
+
+      // 4. Invalid URL scheme -> returns null safely
+      final invalidBytes = await AnswerKeyPdfService.fetchImageBytes('ftp://invalid.com/file.png');
+      expect(invalidBytes, isNull);
+    });
+
+    test('Requirement: tryCreatePdfImage handles valid and corrupt bytes safely', () {
+      final validImage = AnswerKeyPdfService.tryCreatePdfImage(_sample1x1PngBytes);
+      expect(validImage, isNotNull);
+      expect(validImage, isA<pw.MemoryImage>());
+
+      final corruptBytes = Uint8List.fromList([1, 2, 3, 4, 5]);
+      final invalidImage = AnswerKeyPdfService.tryCreatePdfImage(corruptBytes);
+      expect(invalidImage, isNull);
+    });
+
+    test('Requirement: PDF generator embeds question images and preserves all text and answers', () async {
+      final sampleImage = pw.MemoryImage(_sample1x1PngBytes);
+      final items = [
+        AnswerKeyItem(
+          index: 1,
+          questionId: 'q1',
+          questionText: 'Identify the organ displayed in the image',
+          options: {'A': 'Liver', 'B': 'Kidney'},
+          selectedOption: 'A',
+          correctOption: 'A',
+          isCorrect: true,
+          isAnswered: true,
+          imageUrl: 'https://example.com/organ.png',
+        ),
+        AnswerKeyItem(
+          index: 2,
+          questionId: 'q2',
+          questionText: 'Which vitamin is synthesized via sunlight?',
+          options: {'A': 'Vitamin A', 'B': 'Vitamin D'},
+          selectedOption: 'B',
+          correctOption: 'B',
+          isCorrect: true,
+          isAnswered: true,
+          imageUrl: null,
+        ),
+      ];
+
+      final bytes = await AnswerKeyPdfService.generateAnswerKeyPdf(
+        examTitle: 'Clinical Pathology Exam',
+        items: items,
+        preloadedImages: {
+          'https://example.com/organ.png': sampleImage,
+        },
+      );
+
+      expect(bytes, isNotEmpty);
+
+      final rawPdf = latin1.decode(bytes);
+      // PDF documents containing images define an Image XObject dictionary (/Subtype/Image)
+      expect(rawPdf, contains('/Subtype/Image'));
+
+      final renderedText = _decodedPdfText(bytes);
+      expect(renderedText, contains('Identify the organ displayed in the image'));
+      expect(renderedText, contains('Which vitamin is synthesized via sunlight?'));
+      expect(renderedText, contains('Liver (CORRECT ANSWER)'));
+      expect(renderedText, contains('Vitamin D (CORRECT ANSWER)'));
+    });
+
+    test('Requirement: PDF generation succeeds gracefully when image is unavailable or missing', () async {
+      final mockClient = _MockHttpClient((req) async {
+        return http.Response('Internal Server Error', 500);
+      });
+
+      final items = [
+        AnswerKeyItem(
+          index: 1,
+          questionId: 'q_fail',
+          questionText: 'Question with unreachable image',
+          options: {'A': 'Alpha', 'B': 'Beta'},
+          selectedOption: 'A',
+          correctOption: 'A',
+          isCorrect: true,
+          isAnswered: true,
+          imageUrl: 'https://example.com/unreachable.png',
+        ),
+      ];
+
+      // Must not throw an unhandled exception when image fetching fails
+      final bytes = await AnswerKeyPdfService.generateAnswerKeyPdf(
+        examTitle: 'Resilience Test Exam',
+        items: items,
+        httpClient: mockClient,
+      );
+
+      expect(bytes, isNotEmpty);
+      final renderedText = _decodedPdfText(bytes);
+      expect(renderedText, contains('Question with unreachable image'));
+      expect(renderedText, contains('Alpha (CORRECT ANSWER)'));
+    });
+
+    test('Requirement: Mixed questions with and without images render correctly across multiple PDF pages', () async {
+      final sampleImage = pw.MemoryImage(_sample1x1PngBytes);
+      final List<AnswerKeyItem> mixedItems = [];
+
+      for (int i = 1; i <= 8; i++) {
+        mixedItems.add(
+          AnswerKeyItem(
+            index: i,
+            questionId: 'q_multi_$i',
+            questionText: 'Multi-page question $i with comprehensive explanation and test data',
+            options: {
+              'A': 'Alpha for question $i',
+              'B': 'Beta for question $i',
+              'C': 'Gamma for question $i',
+            },
+            selectedOption: 'A',
+            correctOption: 'B',
+            isCorrect: false,
+            isAnswered: true,
+            explanation: 'Detailed medical rationale explaining question $i.',
+            imageUrl: (i % 2 == 1) ? 'https://example.com/img_$i.png' : null,
+          ),
+        );
+      }
+
+      final preloaded = <String, pw.ImageProvider>{};
+      for (int i = 1; i <= 8; i += 2) {
+        preloaded['https://example.com/img_$i.png'] = sampleImage;
+      }
+
+      final bytes = await AnswerKeyPdfService.generateAnswerKeyPdf(
+        examTitle: 'Comprehensive 8-Question Multi-Page Exam',
+        items: mixedItems,
+        preloadedImages: preloaded,
+      );
+
+      expect(bytes, isNotEmpty);
+      final rawPdf = latin1.decode(bytes);
+      expect(rawPdf, contains('/Subtype/Image'));
+
+      final renderedText = _decodedPdfText(bytes);
+      for (int i = 1; i <= 8; i++) {
+        expect(renderedText, contains('Q$i. Multi-page question $i'));
+        expect(renderedText, contains('Beta for question $i (CORRECT ANSWER)'));
+      }
     });
   });
 }

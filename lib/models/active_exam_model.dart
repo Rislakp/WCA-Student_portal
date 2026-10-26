@@ -1,3 +1,5 @@
+import 'package:student_frontend/utils/document_viewer_utils.dart';
+
 /// Helper function to parse and canonicalize options map/list/flat fields to standard uppercase keys ('A', 'B', 'C', 'D').
 Map<String, String> parseCanonicalOptions(
     dynamic rawOptions, Map<String, dynamic> json) {
@@ -289,6 +291,9 @@ class SanitizedQuestionModel {
           parsedImageUrl = urlVal.toString().trim();
         }
       }
+    }
+    if (parsedImageUrl != null && parsedImageUrl.isNotEmpty) {
+      parsedImageUrl = DocumentViewerUtils.resolveUrl(parsedImageUrl);
     }
     final String? imageUrl = parsedImageUrl;
 

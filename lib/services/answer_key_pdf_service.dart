@@ -1,8 +1,10 @@
-import 'dart:typed_data';
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:student_frontend/core/utils/watermarked_pdf_theme.dart';
+import 'package:student_frontend/utils/document_viewer_utils.dart';
 import 'package:student_frontend/widgets/mock_test/answer_key_dialog.dart';
 
 class AnswerKeyPdfSummary {
@@ -119,6 +121,58 @@ class AnswerKeyPdfService {
     return cleaned.isNotEmpty ? cleaned : text;
   }
 
+  /// Safely downloads or decodes image bytes for a question image.
+  static Future<Uint8List?> fetchImageBytes(
+    String rawUrl, {
+    http.Client? client,
+  }) async {
+    try {
+      final trimmed = rawUrl.trim();
+      if (trimmed.isEmpty) return null;
+
+      if (trimmed.startsWith('data:image')) {
+        final commaIdx = trimmed.indexOf(',');
+        if (commaIdx != -1) {
+          final b64 = trimmed.substring(commaIdx + 1);
+          return base64Decode(b64);
+        }
+      }
+
+      final resolved = DocumentViewerUtils.resolveUrl(trimmed);
+      if (resolved.isEmpty) return null;
+
+      final uri = Uri.tryParse(resolved);
+      if (uri == null || (!uri.isScheme('http') && !uri.isScheme('https'))) {
+        return null;
+      }
+
+      final c = client ?? http.Client();
+      try {
+        final response = await c.get(uri).timeout(const Duration(seconds: 8));
+        if (response.statusCode == 200 && response.bodyBytes.isNotEmpty) {
+          return response.bodyBytes;
+        }
+      } finally {
+        if (client == null) {
+          c.close();
+        }
+      }
+    } catch (e) {
+      debugPrint('[PDF IMAGE FETCH] Error loading image for PDF: $e (url: $rawUrl)');
+    }
+    return null;
+  }
+
+  /// Safely creates a pdf [pw.MemoryImage] from binary bytes.
+  static pw.MemoryImage? tryCreatePdfImage(Uint8List bytes) {
+    try {
+      return pw.MemoryImage(bytes);
+    } catch (e) {
+      debugPrint('[PDF IMAGE PARSE] Failed to create MemoryImage: $e');
+      return null;
+    }
+  }
+
   /// Generates the watermarked Answer Key PDF binary data.
   static Future<Uint8List> generateAnswerKeyPdf({
     required String examTitle,
@@ -131,11 +185,38 @@ class AnswerKeyPdfService {
     double? totalMarks,
     DateTime? date,
     pw.ImageProvider? customWatermarkLogo,
+    Map<String, pw.ImageProvider>? preloadedImages,
+    http.Client? httpClient,
   }) async {
     final pdf = pw.Document();
     final pageTheme = await WatermarkedPdfTheme.create(
       customLogo: customWatermarkLogo,
     );
+
+    // Pre-load question images before PDF finalization
+    final Map<String, pw.ImageProvider> loadedImages = {};
+    if (preloadedImages != null) {
+      loadedImages.addAll(preloadedImages);
+    }
+
+    final List<Future<void>> loadTasks = [];
+    for (final item in items) {
+      final imgUrl = item.imageUrl?.trim();
+      if (imgUrl != null && imgUrl.isNotEmpty && !loadedImages.containsKey(imgUrl)) {
+        loadTasks.add(() async {
+          final bytes = await fetchImageBytes(imgUrl, client: httpClient);
+          if (bytes != null) {
+            final pdfImage = tryCreatePdfImage(bytes);
+            if (pdfImage != null) {
+              loadedImages[imgUrl] = pdfImage;
+            }
+          }
+        }());
+      }
+    }
+    if (loadTasks.isNotEmpty) {
+      await Future.wait(loadTasks);
+    }
 
     final title =
         examTitle.trim().isNotEmpty ? examTitle.trim() : 'Exam Answer Key';
@@ -253,6 +334,10 @@ class AnswerKeyPdfService {
             final item = items[qIdx];
             final qNum = item.index > 0 ? item.index : (qIdx + 1);
 
+            final pw.ImageProvider? qImage = (item.hasImage && item.imageUrl != null)
+                ? loadedImages[item.imageUrl!.trim()]
+                : null;
+
             widgets.add(
               pw.Container(
                 margin: const pw.EdgeInsets.only(bottom: 16),
@@ -269,6 +354,26 @@ class AnswerKeyPdfService {
                       ),
                     ),
                     pw.SizedBox(height: 8),
+
+                    // Optional Question Image
+                    if (qImage != null) ...[
+                      pw.Container(
+                        margin: const pw.EdgeInsets.only(bottom: 8),
+                        constraints: const pw.BoxConstraints(
+                          maxHeight: 180,
+                          maxWidth: 380,
+                        ),
+                        alignment: pw.Alignment.centerLeft,
+                        child: pw.ClipRRect(
+                          horizontalRadius: 4,
+                          verticalRadius: 4,
+                          child: pw.Image(
+                            qImage,
+                            fit: pw.BoxFit.contain,
+                          ),
+                        ),
+                      ),
+                    ],
 
                     // Options List
                     ...() {
