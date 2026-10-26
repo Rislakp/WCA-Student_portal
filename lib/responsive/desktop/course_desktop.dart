@@ -24,26 +24,17 @@ class CourseDesktop extends StatelessWidget {
                   ),
                   child: Row(
                     children: [
-                      Container(
+                      SizedBox(
                         width: 48,
                         height: 48,
-                        padding: const EdgeInsets.all(2),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: const Color(0xFFE2E8F0)),
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: Image.asset(
-                            'assets/images/WCA_LOGO.jpg',
-                            fit: BoxFit.contain,
-                            alignment: Alignment.center,
-                            errorBuilder: (context, error, stackTrace) => const Icon(
-                              Icons.school_rounded,
-                              color: AppColors.primary,
-                              size: 28,
-                            ),
+                        child: Image.asset(
+                          'assets/images/wca_logo.png',
+                          fit: BoxFit.contain,
+                          alignment: Alignment.center,
+                          errorBuilder: (context, error, stackTrace) => const Icon(
+                            Icons.school_rounded,
+                            color: AppColors.primary,
+                            size: 28,
                           ),
                         ),
                       ),

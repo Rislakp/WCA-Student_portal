@@ -447,35 +447,22 @@ class _StudentPortalLoginScreenState extends State<StudentPortalLoginScreen>
   }
 
   Widget _buildLogo() {
-    return Container(
+    return SizedBox(
       width: 88,
       height: 88,
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-              color: Colors.black.withValues(alpha: 0.08),
-              blurRadius: 16,
-              offset: const Offset(0, 4)),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(18),
-        child: Image.asset(
-          'assets/images/WCA_LOGO.jpg',
-          width: 88,
-          height: 88,
-          fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => Center(
-            child: Text(
-              'WCA',
-              style: GoogleFonts.inter(
-                  color: _gold,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 1.5),
-            ),
+      child: Image.asset(
+        'assets/images/wca_logo.png',
+        width: 88,
+        height: 88,
+        fit: BoxFit.contain,
+        errorBuilder: (_, __, ___) => Center(
+          child: Text(
+            'WCA',
+            style: GoogleFonts.inter(
+                color: _gold,
+                fontSize: 20,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 1.5),
           ),
         ),
       ),

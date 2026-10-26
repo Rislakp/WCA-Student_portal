@@ -636,8 +636,7 @@ class _CustomAppBarState extends State<CustomAppBar> {
 
   // Widget: Logo Section
   Widget _buildLogoSection({bool isMobile = false}) {
-    final double containerSize = isMobile ? 48.0 : 56.0;
-    final double imageSize = isMobile ? 44.0 : 52.0;
+    final double logoSize = isMobile ? 44.0 : 52.0;
 
     return MouseRegion(
       cursor: SystemMouseCursors.click,
@@ -646,45 +645,35 @@ class _CustomAppBarState extends State<CustomAppBar> {
           Navigator.pushNamedAndRemoveUntil(
               context, '/dashboard', (route) => false);
         },
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            Container(
-              width: containerSize,
-              height: containerSize,
-              padding: const EdgeInsets.all(2),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Center(
-                child: SizedBox(
-                  width: imageSize,
-                  height: imageSize,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: Image.asset(
-                      'assets/images/WCA_LOGO.jpg',
-                      fit: BoxFit.contain,
-                      alignment: Alignment.center,
-                      errorBuilder: (context, error, stackTrace) => Icon(
-                        Icons.school_rounded,
-                        color: AppColors.primary,
-                        size: isMobile ? 32 : 38,
-                      ),
-                    ),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              SizedBox(
+                width: logoSize,
+                height: logoSize,
+                child: Image.asset(
+                  'assets/images/wca_logo.png',
+                  fit: BoxFit.contain,
+                  alignment: Alignment.center,
+                  errorBuilder: (context, error, stackTrace) => Icon(
+                    Icons.school_rounded,
+                    color: AppColors.primary,
+                    size: isMobile ? 32 : 38,
                   ),
                 ),
               ),
-            ),
-            const SizedBox(width: 10),
-            BrandTitle(
-              isMobile: isMobile,
-              textColor: AppColors.textPrimary,
-              academyColor: AppColors.primary,
-            ),
-          ],
+              const SizedBox(width: 10),
+              BrandTitle(
+                isMobile: isMobile,
+                textColor: AppColors.textPrimary,
+                academyColor: AppColors.primary,
+              ),
+            ],
+          ),
         ),
       ),
     );
