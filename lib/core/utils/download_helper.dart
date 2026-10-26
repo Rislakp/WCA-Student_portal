@@ -152,43 +152,20 @@ class FileDownloadHelper {
     String? storageProvider,
     String? courseId,
   }) async {
-    String resolvedUrl = '';
-    if (MediaAccessService.isSignedUrlActive(rawUrl)) {
-      resolvedUrl = rawUrl;
-    } else {
-      try {
-        resolvedUrl = await MediaAccessService().resolveMediaUrl(
-          rawUrl,
-          s3Key: s3Key,
-          storageProvider: storageProvider,
-          courseId: courseId,
-        );
-      } catch (e) {
-        if (!context.mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Unable to preview: ${e.toString().replaceFirst("Exception: ", "")}'),
-            backgroundColor: Colors.redAccent,
-          ),
-        );
-        return;
-      }
-    }
-    if (!context.mounted) return;
-    if (resolvedUrl.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Unable to preview: invalid or empty file URL'),
-          backgroundColor: Colors.redAccent,
-        ),
-      );
-      return;
-    }
+    final bool isAlreadyActive = MediaAccessService.isSignedUrlActive(rawUrl);
 
     await PdfViewerModal.show(
       context,
-      pdfUrl: resolvedUrl,
+      pdfUrl: isAlreadyActive ? rawUrl : '',
       title: title ?? 'Document',
+      urlResolver: isAlreadyActive
+          ? null
+          : () => MediaAccessService().resolveMediaUrl(
+                rawUrl,
+                s3Key: s3Key,
+                storageProvider: storageProvider,
+                courseId: courseId,
+              ),
       refreshPdfUrl: () => MediaAccessService().resolveMediaUrl(
         rawUrl,
         s3Key: s3Key,

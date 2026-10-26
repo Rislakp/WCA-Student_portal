@@ -314,11 +314,10 @@ class WebMediaEventTracker {
     } catch (_) {}
 
     // Preload configuration:
-    // On Safari / iOS, preload='auto' allows WebKit to prebuffer media frames smoothly.
-    // On desktop Chrome, preload='metadata' fetches headers quickly without downloading full files upfront.
+    // In the active playback modal, preload='auto' ensures immediate initial byte-range
+    // buffering, slashing time-to-first-frame across desktop, Android, and iOS Safari.
     try {
-      final bool isSafari = isSafariOrIos();
-      final String desiredPreload = isSafari ? 'auto' : 'metadata';
+      const String desiredPreload = 'auto';
       if (_attachedElement != null) {
         if (_attachedElement!.preload != desiredPreload) {
           _attachedElement!.preload = desiredPreload;

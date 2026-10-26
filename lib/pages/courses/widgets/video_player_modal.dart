@@ -18,27 +18,33 @@ class VideoPlayerModal extends StatefulWidget {
   final String videoUrl;
   final String title;
   final int? initialDurationSeconds;
+  final Duration? initialPosition;
   final Future<String> Function()? refreshVideoUrl;
+  final Future<String> Function()? urlResolver;
   final void Function(double progressSeconds, double durationSeconds)? onProgress;
 
   const VideoPlayerModal({
     super.key,
-    required this.videoUrl,
+    this.videoUrl = '',
     required this.title,
     this.initialDurationSeconds,
+    this.initialPosition,
     this.refreshVideoUrl,
+    this.urlResolver,
     this.onProgress,
   });
 
   static Future<void> show(
     BuildContext context, {
-    required String videoUrl,
+    String videoUrl = '',
     required String title,
     int? initialDurationSeconds,
+    Duration? initialPosition,
     Future<String> Function()? refreshVideoUrl,
+    Future<String> Function()? urlResolver,
     void Function(double progressSeconds, double durationSeconds)? onProgress,
   }) {
-    final resolved = DocumentViewerUtils.resolveUrl(videoUrl);
+    final resolved = videoUrl.isNotEmpty ? DocumentViewerUtils.resolveUrl(videoUrl) : '';
     return showDialog(
       context: context,
       barrierDismissible: true,
@@ -46,7 +52,9 @@ class VideoPlayerModal extends StatefulWidget {
         videoUrl: resolved,
         title: title,
         initialDurationSeconds: initialDurationSeconds,
+        initialPosition: initialPosition,
         refreshVideoUrl: refreshVideoUrl,
+        urlResolver: urlResolver,
         onProgress: onProgress,
       ),
     );
@@ -120,6 +128,11 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       if (cachedSec != null && cachedSec > 0) {
         _duration = Duration(milliseconds: (cachedSec * 1000).round());
       }
+    }
+
+    if (widget.initialPosition != null && widget.initialPosition! > Duration.zero) {
+      _savedPlaybackPosition = widget.initialPosition;
+      _position = widget.initialPosition!;
     }
 
     _initPlayer();
@@ -219,9 +232,14 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         _downloadRestrictionsApplied = false;
       }
 
-      final resolved = refresh && widget.refreshVideoUrl != null
-          ? await widget.refreshVideoUrl!()
-          : DocumentViewerUtils.resolveUrl(widget.videoUrl);
+      String resolved = '';
+      if (refresh && widget.refreshVideoUrl != null) {
+        resolved = await widget.refreshVideoUrl!();
+      } else if (widget.videoUrl.isNotEmpty) {
+        resolved = DocumentViewerUtils.resolveUrl(widget.videoUrl);
+      } else if (widget.urlResolver != null) {
+        resolved = await widget.urlResolver!();
+      }
       if (resolved.isEmpty) {
         throw Exception('Video link is missing or empty.');
       }
