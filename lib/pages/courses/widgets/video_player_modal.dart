@@ -68,7 +68,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   bool _hasError = false;
   String _errorMessage = '';
   bool _isRetrying = false;
-  bool _didRetryRuntimeError = false;
+  int _runtimeRetryCount = 0;
+  DateTime? _bufferingStartedAt;
   bool _isFullScreen = false;
   StreamSubscription<html.Event>? _fullscreenSubscription;
   // iOS Safari only: subscription for webkitendfullscreen on the <video> element
@@ -155,6 +156,26 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     );
   }
 
+  @override
+  void didUpdateWidget(VideoPlayerModal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.videoUrl != widget.videoUrl) {
+      _controller?.removeListener(_playerListener);
+      _controller?.dispose();
+      _controller = null;
+      _webTracker?.dispose();
+      _webTracker = null;
+      _savedPlaybackPosition = null;
+      _position = Duration.zero;
+      _duration = null;
+      _isInitialized = false;
+      _hasError = false;
+      _errorMessage = '';
+      _runtimeRetryCount = 0;
+      _initPlayer();
+    }
+  }
+
   /// Manages buffering spinner state with a 15-second safety failsafe
   /// to ensure the student is never permanently trapped behind an orphaned spinner.
   void _setBuffering(bool buffering) {
@@ -162,14 +183,25 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     if (buffering) {
       if (!_isBuffering) {
         setState(() => _isBuffering = true);
+        _bufferingStartedAt = DateTime.now();
       }
       _bufferingWatchdogTimer?.cancel();
-      _bufferingWatchdogTimer = Timer(const Duration(seconds: 15), () {
+      final elapsed = _bufferingStartedAt != null
+          ? DateTime.now().difference(_bufferingStartedAt!).inSeconds
+          : 0;
+      final remaining = (15 - elapsed).clamp(1, 15);
+      _bufferingWatchdogTimer = Timer(Duration(seconds: remaining), () {
         if (mounted && _isBuffering) {
-          setState(() => _isBuffering = false);
+          setState(() {
+            _isBuffering = false;
+            if (_isPlaying && !_hasError) {
+              _seekErrorMessage = 'Buffering is taking longer than expected. Tap Retry to reconnect.';
+            }
+          });
         }
       });
     } else {
+      _bufferingStartedAt = null;
       _bufferingWatchdogTimer?.cancel();
       if (_isBuffering) {
         setState(() => _isBuffering = false);
@@ -229,10 +261,12 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         throw Exception('Invalid media URL: Expected an absolute cloud URL (https://...).');
       }
 
-      // Check for WebM on iOS Safari early to prevent 30s-60s infinite loading loops
+      // Check for WebM on iOS / Safari early to prevent 30s-60s infinite loading loops
       final isWebm = _isWebmUrl(resolved) || _isWebmUrl(widget.videoUrl);
-      if (kIsWeb && WebMediaEventTracker.isSafariOrIos() && isWebm) {
-        if (!WebMediaEventTracker.canPlayWebm()) {
+      final isIosPlatform = (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) ||
+          (kIsWeb && WebMediaEventTracker.isSafariOrIos());
+      if (isIosPlatform && isWebm) {
+        if (!kIsWeb || !WebMediaEventTracker.canPlayWebm()) {
           _initTimeoutTimer?.cancel();
           setState(() {
             _hasError = true;
@@ -382,25 +416,32 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
                   _isPlaying = false;
                   _isBuffering = false;
                 });
+                _triggerCenterControls();
                 return;
               }
               final isWebm = _isWebmUrl(resolved) || _isWebmUrl(widget.videoUrl);
-              final isFormatError = err.contains('code 4') ||
-                  err.contains('MEDIA_ERR_SRC_NOT_SUPPORTED') ||
-                  (WebMediaEventTracker.isSafariOrIos() && isWebm);
+              final isSafariWebm = WebMediaEventTracker.isSafariOrIos() && isWebm;
+              final isFormatError = isSafariWebm ||
+                  (isWebm && (err.contains('code 4') || err.contains('MEDIA_ERR_SRC_NOT_SUPPORTED'))) ||
+                  (!isWebm && (err.contains('code 4') || err.contains('MEDIA_ERR_SRC_NOT_SUPPORTED')) &&
+                      widget.refreshVideoUrl == null);
               if (isFormatError) {
                 _initTimeoutTimer?.cancel();
                 setState(() {
                   _hasError = true;
                   _isRetrying = false;
-                  _errorMessage = (WebMediaEventTracker.isSafariOrIos() && isWebm)
+                  _errorMessage = isSafariWebm
                       ? 'This video format (WebM) is not supported on iPhone Safari. Please view on Chrome/Desktop or use an MP4 version.'
                       : err;
                 });
                 return;
               }
-              if (widget.refreshVideoUrl != null && !_didRetryRuntimeError) {
-                _didRetryRuntimeError = true;
+              if (widget.refreshVideoUrl != null && _runtimeRetryCount < 2) {
+                _runtimeRetryCount++;
+                final curPos = _savedPlaybackPosition ?? _position;
+                if (curPos > Duration.zero) {
+                  _savedPlaybackPosition = curPos;
+                }
                 setState(() {
                   _isRetrying = true;
                 });
@@ -429,8 +470,18 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
             onStallTimeout: () {
               if (!mounted) return;
               debugPrint('[VideoPlayerModal] Playback stall timeout reached. Attempting recovery...');
-              if (_hasError && widget.refreshVideoUrl != null && !_didRetryRuntimeError) {
-                _didRetryRuntimeError = true;
+              final isWebm = _isWebmUrl(resolved) || _isWebmUrl(widget.videoUrl);
+              final isSafariWebm = WebMediaEventTracker.isSafariOrIos() && isWebm;
+              if (isSafariWebm) {
+                setState(() {
+                  _hasError = true;
+                  _isRetrying = false;
+                  _errorMessage = 'WebM video format is not supported on iPhone Safari. Please view on Chrome/Desktop or use an MP4 version.';
+                });
+                return;
+              }
+              if (widget.refreshVideoUrl != null && _runtimeRetryCount < 2) {
+                _runtimeRetryCount++;
                 final curPos = _savedPlaybackPosition ?? _position;
                 if (curPos > Duration.zero) {
                   _savedPlaybackPosition = curPos;
@@ -440,10 +491,13 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
                 });
                 _initPlayer(refresh: true);
               } else {
-                _webTracker?.play();
+                _webTracker?.unwedgeAndReload();
                 _controller?.play().catchError((_) {});
-                if (_isBuffering && (_webTracker?.isDataAvailableForPlayback() ?? false)) {
-                  setState(() => _isBuffering = false);
+                if (_isBuffering) {
+                  setState(() {
+                    _isBuffering = false;
+                    _seekErrorMessage = 'Video playback stalled. Tap Retry to reconnect.';
+                  });
                 }
               }
             },
@@ -461,12 +515,20 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         _controller!.addListener(_playerListener);
 
         if (kIsWeb) {
-          _webTracker?.play();
           if (MediaDurationFormatter.isValidDuration(_controller!.value.duration) &&
               _controller!.value.duration > Duration.zero &&
               _controller!.value.position != _controller!.value.duration) {
             _controller!.play().catchError((e) {
               debugPrint('[VideoPlayerModal] web play error: $e');
+              if (_isAutoplayNotAllowedError(e.toString())) {
+                if (mounted) {
+                  setState(() {
+                    _isPlaying = false;
+                    _isBuffering = false;
+                  });
+                  _triggerCenterControls();
+                }
+              }
             });
           }
         } else {
@@ -555,25 +617,32 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           _isPlaying = false;
           _isBuffering = false;
         });
+        _triggerCenterControls();
         return;
       }
       final errDesc = value.errorDescription ?? '';
       final isWebm = _isWebmUrl(widget.videoUrl);
-      final isFormatError = errDesc.contains('code 4') ||
-          errDesc.contains('MEDIA_ERR_SRC_NOT_SUPPORTED') ||
-          (WebMediaEventTracker.isSafariOrIos() && isWebm);
+      final isSafariWebm = WebMediaEventTracker.isSafariOrIos() && isWebm;
+      final isFormatError = isSafariWebm ||
+          (isWebm && (errDesc.contains('code 4') || errDesc.contains('MEDIA_ERR_SRC_NOT_SUPPORTED'))) ||
+          (!isWebm && (errDesc.contains('code 4') || errDesc.contains('MEDIA_ERR_SRC_NOT_SUPPORTED')) &&
+              widget.refreshVideoUrl == null);
       if (isFormatError) {
         setState(() {
           _hasError = true;
           _isRetrying = false;
-          _errorMessage = (WebMediaEventTracker.isSafariOrIos() && isWebm)
+          _errorMessage = isSafariWebm
               ? 'This video format (WebM) is not supported on iPhone Safari. Please view on Chrome/Desktop or use an MP4 version.'
               : (errDesc.isNotEmpty ? errDesc : 'Video format is not supported on this device.');
         });
         return;
       }
-      if (widget.refreshVideoUrl != null && !_didRetryRuntimeError) {
-        _didRetryRuntimeError = true;
+      if (widget.refreshVideoUrl != null && _runtimeRetryCount < 2) {
+        _runtimeRetryCount++;
+        final curPos = _savedPlaybackPosition ?? _position;
+        if (curPos > Duration.zero) {
+          _savedPlaybackPosition = curPos;
+        }
         setState(() {
           _isRetrying = true;
         });
@@ -596,6 +665,10 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
 
     if (isPlaying != _isPlaying) {
       _isPlaying = isPlaying;
+    }
+
+    if (isPlaying && pos.inSeconds > 10 && _runtimeRetryCount > 0) {
+      _runtimeRetryCount = 0;
     }
 
     if (kIsWeb) {
@@ -1183,6 +1256,11 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     _skipFadeController.dispose();
     _fullscreenSubscription?.cancel();
     _iosWebkitFullscreenSubscription?.cancel();
+    if (kIsWeb) {
+      try {
+        js.context.deleteProperty('__wca_on_ios_fullscreen_exit');
+      } catch (_) {}
+    }
     _webTracker?.dispose();
     try {
       SystemChrome.setPreferredOrientations(DeviceOrientation.values);
@@ -1268,35 +1346,61 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     }
   }
 
-  /// Sets up a one-shot listener for webkitendfullscreen on the iOS <video> element.
+  /// Sets up a listener for webkitendfullscreen on the iOS <video> element.
   /// When fired, restores _isFullScreen = false so Flutter UI syncs with iOS exit.
   void _listenForIosWebkitFullscreenEnd() {
     if (!kIsWeb) return;
     _iosWebkitFullscreenSubscription?.cancel();
     _iosWebkitFullscreenSubscription = null;
     try {
-      // Find the video element and attach a webkitendfullscreen listener via Dart
-      final videoElements = html.document.getElementsByTagName('video');
-      html.VideoElement? target;
-      for (final node in videoElements) {
-        if (node is html.VideoElement) {
-          if (node.getAttribute('data-probe') == 'true') continue;
-          if (node.style.display == 'none' || node.style.width == '0px') continue;
-          target = node;
-          break;
+      js.context['__wca_on_ios_fullscreen_exit'] = () {
+        if (mounted && _isFullScreen) {
+          setState(() => _isFullScreen = false);
+          _applyFullScreenState(false);
         }
-      }
-      if (target != null) {
-        _iosWebkitFullscreenSubscription =
-            target.on['webkitendfullscreen'].listen((_) {
-          _iosWebkitFullscreenSubscription?.cancel();
-          _iosWebkitFullscreenSubscription = null;
-          if (mounted && _isFullScreen) {
-            setState(() => _isFullScreen = false);
-            _applyFullScreenState(false);
+      };
+
+      js.context.callMethod('eval', [
+        r'''
+        (function() {
+          function findVideo() {
+            var fvs = document.querySelectorAll('flutter-view');
+            for (var i = 0; i < fvs.length; i++) {
+              var sr = fvs[i].shadowRoot;
+              if (sr) {
+                var vids = sr.querySelectorAll('video');
+                for (var j = 0; j < vids.length; j++) {
+                  var v = vids[j];
+                  if (v.getAttribute && v.getAttribute('data-probe') === 'true') continue;
+                  if (v.style && (v.style.display === 'none' || v.style.width === '0px')) continue;
+                  return v;
+                }
+              }
+            }
+            var all = document.querySelectorAll('video');
+            for (var k = 0; k < all.length; k++) {
+              var av = all[k];
+              if (av.getAttribute && av.getAttribute('data-probe') === 'true') continue;
+              if (av.style && (av.style.display === 'none' || av.style.width === '0px')) continue;
+              return av;
+            }
+            return null;
           }
-        });
-      }
+          var v = findVideo();
+          if (v && v.addEventListener) {
+            var onExit = function() {
+              if (v.removeEventListener) {
+                v.removeEventListener('webkitendfullscreen', onExit);
+              }
+              if (window.__wca_on_ios_fullscreen_exit) {
+                window.__wca_on_ios_fullscreen_exit();
+              }
+            };
+            v.addEventListener('webkitendfullscreen', onExit);
+          }
+        })()
+        '''
+      ]);
     } catch (_) {}
   }
 
@@ -1759,7 +1863,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
                     _hasError = false;
                     _isInitialized = false;
                     _isRetrying = true;
-                    _didRetryRuntimeError = false;
+                    _runtimeRetryCount = 0;
                   });
                   _initPlayer(refresh: true);
                 },

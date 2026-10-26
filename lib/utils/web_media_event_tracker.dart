@@ -279,9 +279,21 @@ class WebMediaEventTracker {
   }
 
   /// Checks if the current browser environment can play WebM containers.
-  /// On iOS Safari, WebM with H.264/Opus or older WebKit returns an empty string (unsupported).
+  /// On iOS Safari, WebM with Opus/Vorbis audio or older WebKit is unsupported.
   static bool canPlayWebm() {
     if (!kIsWeb) return true;
+    if (isSafariOrIos()) {
+      try {
+        final el = html.VideoElement();
+        final canVp8Opus = el.canPlayType('video/webm; codecs="vp8, opus"');
+        final canVp9Opus = el.canPlayType('video/webm; codecs="vp9, opus"');
+        if (canVp8Opus.isEmpty && canVp9Opus.isEmpty) {
+          return false;
+        }
+      } catch (_) {
+        return false;
+      }
+    }
     try {
       final el = html.VideoElement();
       final res = el.canPlayType('video/webm');
@@ -999,7 +1011,8 @@ class WebMediaEventTracker {
     if (stallMs >= 5000 && (!dataAvailable || readyState < 3)) {
       _emitBuffering(true);
 
-      // On Safari / iOS, never aggressively stall-recover or mutate pipeline during VFR keyframe transitions
+      // On Safari / iOS, never aggressively mutate pipeline during VFR keyframe transitions,
+      // but trigger stall recovery timeout after persistent stall (3 attempts ~ 15s)
       if (isSafariOrIos()) {
         if (stallMs >= 6000 && !dataAvailable && readyState < 3) {
           _emitBuffering(true);
@@ -1009,6 +1022,9 @@ class WebMediaEventTracker {
             _stallRecoveryAttempts++;
             _safePlay();
           }
+        }
+        if (_stallRecoveryAttempts >= 3) {
+          onStallTimeout?.call();
         }
         return;
       }
@@ -1550,6 +1566,28 @@ class WebMediaEventTracker {
       sub.cancel();
     }
     _subscriptions.clear();
+
+    // Release video element resources and hardware decoder slots in WebKit/Safari
+    if (_attachedElement != null) {
+      try {
+        _attachedElement!.pause();
+        _attachedElement!.removeAttribute('src');
+        _attachedElement!.load();
+      } catch (_) {}
+    }
+    if (_attachedJsElement != null) {
+      try {
+        js.context.callMethod('eval', [
+          '''(function(v) {
+            if (!v) return;
+            try { v.pause(); } catch(e) {}
+            try { v.removeAttribute('src'); } catch(e) {}
+            try { v.load(); } catch(e) {}
+          })'''
+        ])?.apply([_attachedJsElement]);
+      } catch (_) {}
+    }
+
     _attachedElement = null;
     _attachedJsElement = null;
   }

@@ -2535,12 +2535,16 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                         vp['mp4_url'] ??
                         vp['fallbackMp4Url'] ??
                         vp['fallbackVideoUrl'] ??
+                        vp['iosFallbackVideoUrl'] ??
+                        vp['iosVideoUrl'] ??
                         '')
                     .toString();
                 final vpMp4S3Key = (vp['mp4S3Key'] ??
                         vp['mp4_s3_key'] ??
                         vp['fallbackMp4S3Key'] ??
                         vp['fallbackS3Key'] ??
+                        vp['iosFallbackS3Key'] ??
+                        vp['iosS3Key'] ??
                         '')
                     .toString();
                 final vpItemId = (vp['_id'] ??
@@ -2695,6 +2699,25 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     mediaUrlOrPath.isNotEmpty ? mediaUrlOrPath : fileOrLink,
                 s3Key: (lesson['s3Key'] ?? '').toString(),
                 storageProvider: lesson['storageProvider']?.toString(),
+                androidFallbackVideoUrl: (lesson['mp4Url'] ??
+                        lesson['mp4_url'] ??
+                        lesson['fallbackMp4Url'] ??
+                        lesson['fallbackVideoUrl'] ??
+                        lesson['iosFallbackVideoUrl'] ??
+                        lesson['iosVideoUrl'] ??
+                        '')
+                    .toString(),
+                androidFallbackS3Key: (lesson['mp4S3Key'] ??
+                        lesson['mp4_s3_key'] ??
+                        lesson['fallbackMp4S3Key'] ??
+                        lesson['fallbackS3Key'] ??
+                        lesson['iosFallbackS3Key'] ??
+                        lesson['iosS3Key'] ??
+                        '')
+                    .toString(),
+                androidFallbackStorageProvider:
+                    lesson['mp4StorageProvider']?.toString() ??
+                        lesson['fallbackStorageProvider']?.toString(),
                 isEnrolled: isEnrolled,
                 moduleId: moduleId,
                 lessonId: lessonId,
