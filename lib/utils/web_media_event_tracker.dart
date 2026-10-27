@@ -27,7 +27,7 @@ typedef OnDimensionsDiscovered = void Function(int width, int height);
 /// - Full media state diagnostics for browser verification
 class WebMediaEventTracker {
   final String videoUrl;
-  final int? playerId;
+  int? playerId;
   final OnDurationDiscovered? onDurationDiscovered;
   final OnPositionUpdate? onPositionUpdate;
   final OnSeekStateChanged? onSeekStateChanged;
@@ -118,6 +118,7 @@ class WebMediaEventTracker {
   /// Starts listening to DOM video element events on Flutter Web.
   void initialize() {
     if (!kIsWeb) return;
+    installIosWebVideoHook();
 
     if (_knownDuration == null) {
       final cachedSec = VideoMetadataResolver.instance.getCachedDuration(videoUrl);
@@ -267,6 +268,113 @@ class WebMediaEventTracker {
     return null;
   }
 
+  /// Installs global iOS Safari WebKit helper to ensure inline playback attributes,
+  /// automatic byte-range preloading, and bridging loadedmetadata -> canplay for video_player_web.
+  static void installIosWebVideoHook() {
+    if (!kIsWeb) return;
+    try {
+      final installed = js.context['__wcaIosVideoHookInstalled'];
+      if (installed == true) return;
+      js.context.callMethod('eval', [
+        r'''
+        (function() {
+          if (window.__wcaIosVideoHookInstalled) return;
+          window.__wcaIosVideoHookInstalled = true;
+
+          function enhanceVideo(video) {
+            if (!video || video.__wcaEnhanced) return;
+            video.__wcaEnhanced = true;
+
+            try {
+              video.setAttribute('playsinline', 'true');
+              video.setAttribute('webkit-playsinline', 'true');
+              video.playsInline = true;
+              video.webkitPlaysInline = true;
+              if (!video.preload || video.preload === 'none') {
+                video.preload = 'auto';
+              }
+            } catch (e) {}
+
+            var canPlayFired = false;
+            video.addEventListener('canplay', function() {
+              canPlayFired = true;
+            });
+
+            video.addEventListener('loadedmetadata', function() {
+              if (!canPlayFired && video.readyState >= 1) {
+                setTimeout(function() {
+                  if (!canPlayFired && video.readyState >= 1) {
+                    try {
+                      video.dispatchEvent(new Event('canplay'));
+                    } catch (e) {}
+                  }
+                }, 100);
+              }
+            });
+          }
+
+          try {
+            var desc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
+            if (desc && desc.set) {
+              var origSet = desc.set;
+              desc.set = function(val) {
+                origSet.call(this, val);
+                enhanceVideo(this);
+              };
+              Object.defineProperty(HTMLMediaElement.prototype, 'src', desc);
+            }
+          } catch (e) {}
+
+          try {
+            var observer = new MutationObserver(function(mutations) {
+              for (var i = 0; i < mutations.length; i++) {
+                var m = mutations[i];
+                for (var j = 0; j < m.addedNodes.length; j++) {
+                  var node = m.addedNodes[j];
+                  if (node.nodeName === 'VIDEO') {
+                    enhanceVideo(node);
+                  } else if (node.querySelectorAll) {
+                    var vids = node.querySelectorAll('video');
+                    for (var k = 0; k < vids.length; k++) {
+                      enhanceVideo(vids[k]);
+                    }
+                  }
+                  if (node.shadowRoot) {
+                    try {
+                      observer.observe(node.shadowRoot, { childList: true, subtree: true });
+                    } catch (e) {}
+                  }
+                }
+              }
+            });
+
+            if (document.documentElement) {
+              observer.observe(document.documentElement, { childList: true, subtree: true });
+            }
+            var fvs = document.querySelectorAll('flutter-view');
+            for (var f = 0; f < fvs.length; f++) {
+              if (fvs[f].shadowRoot) {
+                try {
+                  observer.observe(fvs[f].shadowRoot, { childList: true, subtree: true });
+                } catch (e) {}
+              }
+            }
+          } catch (e) {}
+
+          try {
+            var existing = document.querySelectorAll('video');
+            for (var e = 0; e < existing.length; e++) {
+              enhanceVideo(existing[e]);
+            }
+          } catch (e) {}
+        })();
+        '''
+      ]);
+    } catch (e) {
+      debugPrint('[WebMediaEventTracker] installIosWebVideoHook error: $e');
+    }
+  }
+
   /// Detects whether running inside Apple Safari or mobile iOS WebKit
   static bool isSafariOrIos() {
     if (!kIsWeb) return false;
@@ -392,6 +500,7 @@ class WebMediaEventTracker {
     _startDecoderWatchdog();
 
     if (_getReadyState() >= 1) {
+      _dispatchCanPlayIfReady(_attachedElement ?? _attachedJsElement);
       _handleMetadataLoaded();
       _checkDimensions();
     }
@@ -400,6 +509,29 @@ class WebMediaEventTracker {
       onCanPlay?.call();
       _emitBuffering(false);
     }
+  }
+
+  void _dispatchCanPlayIfReady(dynamic el) {
+    if (!kIsWeb || !isSafariOrIos()) return;
+    try {
+      final readyState = _getReadyState();
+      final durSec = _getDurationSec();
+      if (readyState >= 1 && durSec.isFinite && durSec > 0) {
+        if (el is html.VideoElement) {
+          el.dispatchEvent(html.Event('canplay'));
+        } else if (el != null) {
+          js.context.callMethod('eval', [
+            '''(function(v) {
+              if (v && v.dispatchEvent) {
+                try {
+                  v.dispatchEvent(new Event('canplay'));
+                } catch(e) {}
+              }
+            })'''
+          ])?.apply([el]);
+        }
+      }
+    } catch (_) {}
   }
 
   bool _isElementConnected() {
@@ -787,6 +919,7 @@ class WebMediaEventTracker {
 
   void _handleMetadataLoaded() {
     if (_isDisposed) return;
+    _dispatchCanPlayIfReady(_attachedElement ?? _attachedJsElement);
     final durSec = _getDurationSec();
 
     if (durSec.isFinite && !durSec.isNaN && durSec > 0) {
@@ -1114,10 +1247,15 @@ class WebMediaEventTracker {
           '[WebMediaEventTracker] Decoder freeze detected at '
           '${curSec.toStringAsFixed(2)}s '
           '(frozen $_frozenTickCount tick(s), readyState: ${_getReadyState()}) '
-          '– triggering aggressive recovery',
+          '– triggering recovery',
         );
         _frozenTickCount = 0;
-        forceAggressiveRecovery();
+        if (isSafariOrIos()) {
+          // On Safari / iOS, never aggressively mutate pipeline during keyframe transitions
+          _safePlay();
+        } else {
+          forceAggressiveRecovery();
+        }
       }
     });
   }
@@ -1429,6 +1567,22 @@ class WebMediaEventTracker {
   void recoverStalledDecoder() {
     forceAggressiveRecovery();
   }
+
+  /// Updates playerId once controller texture/player ID is initialized on Flutter Web.
+  void updatePlayerId(int? id) {
+    if (id != null && id >= 0 && playerId != id) {
+      playerId = id;
+      try {
+        final diagKey = '__wca_video_diag_$id';
+        js.context[diagKey] = () {
+          return js.JsObject.jsify(getMediaDiagnostics());
+        };
+      } catch (_) {}
+    }
+  }
+
+  /// Exposes the current readyState of the underlying HTML5 video element.
+  int getReadyState() => _getReadyState();
 
   /// Synchronous fallback for legacy seek calls
   bool seekToMilliseconds(double targetMs) {

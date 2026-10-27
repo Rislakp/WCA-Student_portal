@@ -355,5 +355,48 @@ void main() {
       // Should return to windowed dialog layout
       expect(find.byType(VideoPlayerModal), findsOneWidget);
     });
+
+    testWidgets('9. WebMediaEventTracker updatePlayerId and getReadyState operate safely',
+        (WidgetTester tester) async {
+      final tracker = WebMediaEventTracker(
+        videoUrl: 'https://whitecoat-media-prod.s3.amazonaws.com/videos/lecture.mp4',
+        knownDuration: const Duration(seconds: 120),
+      );
+      tracker.initialize();
+
+      expect(tracker.getReadyState(), isA<int>());
+      expect(tracker.playerId, isNull);
+
+      // Updating playerId associates player texture and diagnostic hook
+      tracker.updatePlayerId(42);
+      expect(tracker.playerId, 42);
+
+      final diag = tracker.getMediaDiagnostics();
+      expect(diag['playerId'], 42);
+
+      tracker.dispose();
+    });
+
+    testWidgets('10. VideoPlayerModal proactively initializes tracker and renders video player interface',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://whitecoat-media-prod.s3.amazonaws.com/videos/lecture_ios.mp4',
+              title: 'iOS Safari MP4 Lecture',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Player modal is initialized and controls are responsive
+      expect(find.byType(VideoPlayerModal), findsOneWidget);
+      expect(find.text('iOS Safari MP4 Lecture'), findsOneWidget);
+      expect(find.byKey(const Key('video_player_play_pause_button')), findsOneWidget);
+    });
   });
 }
+

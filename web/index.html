@@ -30,6 +30,93 @@
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png"/>
 
+  <!-- iOS Safari WebKit Video Playback Enhancer -->
+  <script>
+    (function() {
+      if (window.__wcaIosVideoHookInstalled) return;
+      window.__wcaIosVideoHookInstalled = true;
+
+      function enhanceVideo(video) {
+        if (!video || video.__wcaEnhanced) return;
+        video.__wcaEnhanced = true;
+
+        try {
+          video.setAttribute('playsinline', 'true');
+          video.setAttribute('webkit-playsinline', 'true');
+          video.playsInline = true;
+          video.webkitPlaysInline = true;
+          if (!video.preload || video.preload === 'none') {
+            video.preload = 'auto';
+          }
+        } catch (e) {}
+
+        var canPlayFired = false;
+        video.addEventListener('canplay', function() {
+          canPlayFired = true;
+        });
+
+        // iOS Safari AVPlayer parses moov on loadedmetadata.
+        // If canplay is delayed awaiting user gesture, bridge canplay
+        // so video_player_web's _onVideoElementInitialization resolves promptly.
+        video.addEventListener('loadedmetadata', function() {
+          if (!canPlayFired && video.readyState >= 1) {
+            setTimeout(function() {
+              if (!canPlayFired && video.readyState >= 1) {
+                try {
+                  video.dispatchEvent(new Event('canplay'));
+                } catch (e) {}
+              }
+            }, 100);
+          }
+        });
+      }
+
+      try {
+        var desc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src');
+        if (desc && desc.set) {
+          var origSet = desc.set;
+          desc.set = function(val) {
+            origSet.call(this, val);
+            enhanceVideo(this);
+          };
+          Object.defineProperty(HTMLMediaElement.prototype, 'src', desc);
+        }
+      } catch (e) {}
+
+      try {
+        var observer = new MutationObserver(function(mutations) {
+          for (var i = 0; i < mutations.length; i++) {
+            var m = mutations[i];
+            for (var j = 0; j < m.addedNodes.length; j++) {
+              var node = m.addedNodes[j];
+              if (node.nodeName === 'VIDEO') {
+                enhanceVideo(node);
+              } else if (node.querySelectorAll) {
+                var vids = node.querySelectorAll('video');
+                for (var k = 0; k < vids.length; k++) {
+                  enhanceVideo(vids[k]);
+                }
+              }
+              if (node.shadowRoot) {
+                try {
+                  observer.observe(node.shadowRoot, { childList: true, subtree: true });
+                } catch (e) {}
+              }
+            }
+          }
+        });
+
+        if (document.documentElement) {
+          observer.observe(document.documentElement, { childList: true, subtree: true });
+        } else {
+          document.addEventListener('DOMContentLoaded', function() {
+            observer.observe(document.documentElement, { childList: true, subtree: true });
+          });
+        }
+      } catch (e) {}
+    })();
+  </script>
+
   <title>White Coat Academy - Student E-Learning</title>
   <link rel="manifest" href="manifest.json">
 </head>
