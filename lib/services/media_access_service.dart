@@ -30,27 +30,27 @@ class MediaAccessService {
     _inFlightRequests.clear();
   }
 
-  /// Checks if a given S3 URL is already signed with active (unexpired) SigV4 credentials.
-  static bool isSignedUrlActive(String url, {Duration buffer = const Duration(seconds: 30)}) {
+  /// Extracts the expiration DateTime for a signed S3 SigV4 URL, or null if unparseable.
+  static DateTime? getSignedUrlExpiration(String url) {
     final trimmed = url.trim();
-    if (trimmed.isEmpty) return false;
+    if (trimmed.isEmpty) return null;
     final uri = Uri.tryParse(trimmed);
     if (uri == null || uri.scheme != 'https' || !_isS3Host(uri.host)) {
-      return false;
+      return null;
     }
     final q = uri.queryParameters;
     if (!q.containsKey('X-Amz-Signature') || !q.containsKey('X-Amz-Expires')) {
-      return false;
+      return null;
     }
     final dateStr = q['X-Amz-Date'];
     final expiresSecStr = q['X-Amz-Expires'];
-    if (dateStr == null || expiresSecStr == null) return false;
+    if (dateStr == null || expiresSecStr == null) return null;
 
     final expiresSec = int.tryParse(expiresSecStr);
-    if (expiresSec == null) return false;
+    if (expiresSec == null) return null;
 
     try {
-      if (dateStr.length < 15) return false;
+      if (dateStr.length < 15) return null;
       final year = int.parse(dateStr.substring(0, 4));
       final month = int.parse(dateStr.substring(4, 6));
       final day = int.parse(dateStr.substring(6, 8));
@@ -58,11 +58,18 @@ class MediaAccessService {
       final minute = int.parse(dateStr.substring(11, 13));
       final second = int.parse(dateStr.substring(13, 15));
       final signedAt = DateTime.utc(year, month, day, hour, minute, second);
-      final expiresAt = signedAt.add(Duration(seconds: expiresSec)).subtract(buffer);
-      return DateTime.now().toUtc().isBefore(expiresAt);
+      return signedAt.add(Duration(seconds: expiresSec));
     } catch (_) {
-      return false;
+      return null;
     }
+  }
+
+  /// Checks if a given S3 URL is already signed with active (unexpired) SigV4 credentials.
+  static bool isSignedUrlActive(String url, {Duration buffer = const Duration(minutes: 2)}) {
+    final expiration = getSignedUrlExpiration(url);
+    if (expiration == null) return false;
+    final expiresAt = expiration.subtract(buffer);
+    return DateTime.now().toUtc().isBefore(expiresAt);
   }
 
   /// Resolves private S3 media through the backend; other supported media stays
@@ -143,8 +150,12 @@ class MediaAccessService {
     final cacheKey = '${key.toLowerCase()}::${(courseId ?? '').trim().toLowerCase()}';
     if (!_isMockClient && !forceRefresh) {
       final cached = _cache[cacheKey];
-      if (cached != null && DateTime.now().isBefore(cached.expiresAt)) {
-        return cached.url;
+      if (cached != null) {
+        if (DateTime.now().isBefore(cached.expiresAt)) {
+          return cached.url;
+        } else {
+          _cache.remove(cacheKey);
+        }
       }
       final inFlight = _inFlightRequests[cacheKey];
       if (inFlight != null) {
@@ -216,11 +227,19 @@ class MediaAccessService {
         signedUri.host.isEmpty) {
       throw Exception('The server returned an invalid signed media URL.');
     }
-    // Cache verified signed URL for 10 minutes (S3 signed URLs are valid for 1 hour)
+    // Cache verified signed URL safely bounded by its real SigV4 expiration
     if (!_isMockClient) {
+      final realExpiration = getSignedUrlExpiration(signedUrl);
+      DateTime cacheExpiry = DateTime.now().add(const Duration(minutes: 10));
+      if (realExpiration != null) {
+        final safeS3Expiry = realExpiration.subtract(const Duration(minutes: 2)).toLocal();
+        if (safeS3Expiry.isAfter(DateTime.now()) && safeS3Expiry.isBefore(cacheExpiry)) {
+          cacheExpiry = safeS3Expiry;
+        }
+      }
       _cache[cacheKey] = _CachedMediaUrl(
         signedUrl,
-        DateTime.now().add(const Duration(minutes: 10)),
+        cacheExpiry,
       );
     }
     return signedUrl;

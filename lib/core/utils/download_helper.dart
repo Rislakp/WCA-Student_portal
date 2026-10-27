@@ -158,14 +158,12 @@ class FileDownloadHelper {
       context,
       pdfUrl: isAlreadyActive ? rawUrl : '',
       title: title ?? 'Document',
-      urlResolver: isAlreadyActive
-          ? null
-          : () => MediaAccessService().resolveMediaUrl(
-                rawUrl,
-                s3Key: s3Key,
-                storageProvider: storageProvider,
-                courseId: courseId,
-              ),
+      urlResolver: () => MediaAccessService().resolveMediaUrl(
+        rawUrl,
+        s3Key: s3Key,
+        storageProvider: storageProvider,
+        courseId: courseId,
+      ),
       refreshPdfUrl: () => MediaAccessService().resolveMediaUrl(
         rawUrl,
         s3Key: s3Key,

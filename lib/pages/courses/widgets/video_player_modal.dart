@@ -560,6 +560,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         _controller!.addListener(_playerListener);
 
         if (kIsWeb) {
+          _webTracker?.play();
           if (MediaDurationFormatter.isValidDuration(_controller!.value.duration) &&
               _controller!.value.duration > Duration.zero &&
               _controller!.value.position != _controller!.value.duration) {
@@ -1608,6 +1609,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           if (node is html.Element) {
             node.setAttribute('controlsList', 'nodownload');
             node.setAttribute('disablePictureInPicture', 'true');
+            node.setAttribute('preload', 'metadata');
             node.style.objectFit = 'contain';
             if (node.getAttribute('data-context-blocked') != 'true') {
               node.setAttribute('data-context-blocked', 'true');
@@ -1798,17 +1800,17 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          IconButton(
-            icon: Icon(
-              _isFullScreen
-                  ? Icons.fullscreen_exit_rounded
-                  : Icons.fullscreen_rounded,
-              color: Colors.white70,
-              size: 22,
-            ),
-            tooltip: _isFullScreen ? 'Exit Full Screen' : 'Full Screen',
-            onPressed: _toggleFullScreen,
-          ),
+          // IconButton(
+          //   icon: Icon(
+          //     _isFullScreen
+          //         ? Icons.fullscreen_exit_rounded
+          //         : Icons.fullscreen_rounded,
+          //     color: Colors.white70,
+          //     size: 22,
+          //   ),
+          //   tooltip: _isFullScreen ? 'Exit Full Screen' : 'Full Screen',
+          //   onPressed: _toggleFullScreen,
+          // ),
           IconButton(
             icon: const Icon(Icons.close_rounded,
                 color: Colors.white70, size: 22),

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -93,33 +94,53 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
     _messageSubscription = html.window.onMessage.listen((event) {
       if (!mounted) return;
       try {
-        final data = event.data;
-        if (data is Map) {
-          final type = data['type'];
-          if (type == 'WCA_CLOSE_MODAL') {
-            _closeModal();
-          } else if (type == 'WCA_COPY_RESTRICTED') {
-            _showCopyRestrictedToast();
-          } else if (type == 'WCA_VIEWER_READY') {
-            _loadTimeoutTimer?.cancel();
-            if (!_isViewerReady) {
-              setState(() {
-                _isViewerReady = true;
-                _viewerError = null;
-              });
+        final rawData = event.data;
+        String? type;
+        String? errorMsg;
+
+        if (rawData is String) {
+          try {
+            final decoded = jsonDecode(rawData);
+            if (decoded is Map) {
+              type = decoded['type']?.toString();
+              errorMsg = decoded['error']?.toString();
             }
-          } else if (type == 'WCA_VIEWER_RETRY') {
-            _retryLoading();
-          } else if (type == 'WCA_VIEWER_ERROR') {
-            _loadTimeoutTimer?.cancel();
-            final errorMsg =
-                data['error']?.toString() ?? 'Failed to load document.';
+          } catch (_) {}
+        } else if (rawData is Map) {
+          type = rawData['type']?.toString();
+          errorMsg = rawData['error']?.toString();
+        } else if (rawData != null) {
+          try {
+            type = (rawData as dynamic).type?.toString();
+            errorMsg = (rawData as dynamic).error?.toString();
+          } catch (_) {}
+        }
+
+        if (type == null) return;
+
+        if (type == 'WCA_CLOSE_MODAL') {
+          _closeModal();
+        } else if (type == 'WCA_COPY_RESTRICTED') {
+          _showCopyRestrictedToast();
+        } else if (type == 'WCA_VIEWER_READY') {
+          _loadTimeoutTimer?.cancel();
+          if (!_isViewerReady) {
             setState(() {
-              _viewerError = errorMsg;
+              _isViewerReady = true;
+              _viewerError = null;
             });
-            debugPrint(
-                '[PdfViewerModal] Protected viewer error: $errorMsg for ${_sanitizeUrlForLog(_currentPdfUrl)}');
           }
+        } else if (type == 'WCA_VIEWER_RETRY') {
+          _retryLoading();
+        } else if (type == 'WCA_VIEWER_ERROR') {
+          _loadTimeoutTimer?.cancel();
+          final effectiveError =
+              errorMsg ?? 'Failed to load document.';
+          setState(() {
+            _viewerError = effectiveError;
+          });
+          debugPrint(
+              '[PdfViewerModal] Protected viewer error: $effectiveError for ${_sanitizeUrlForLog(_currentPdfUrl)}');
         }
       } catch (_) {}
     });
@@ -250,7 +271,7 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
     if (kIsWeb) {
       final isMobile = _isMobileEnv();
       final timeoutDuration =
-          isMobile ? const Duration(seconds: 30) : const Duration(seconds: 15);
+          isMobile ? const Duration(seconds: 45) : const Duration(seconds: 30);
       _loadTimeoutTimer = Timer(timeoutDuration, () {
         if (!mounted || _isViewerReady) return;
         setState(() {
