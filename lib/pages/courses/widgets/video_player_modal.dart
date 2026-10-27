@@ -159,6 +159,12 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       _fullscreenSubscription = html.document.onFullscreenChange.listen((_) {
         if (!mounted) return;
         final isBrowserFullscreen = html.document.fullscreenElement != null;
+        if (isBrowserFullscreen) {
+          _lockOrientationLandscapeSafe();
+        } else {
+          _unlockOrientationSafe();
+        }
+
         if (_isFullScreen != isBrowserFullscreen) {
           final wasPlaying = _isPlaying || (_controller?.value.isPlaying ?? false);
           setState(() {
@@ -1370,21 +1376,118 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     }
   }
 
-  void _lockOrientationLandscapeSafe() {
+  static void _lockOrientationLandscapeSafe() {
     if (!kIsWeb) return;
     try {
       final orientationObj = html.window.screen?.orientation;
       if (orientationObj != null) {
-        orientationObj.lock('landscape').catchError((_) {});
+        orientationObj.lock('landscape').catchError((err) {
+          debugPrint('[VideoPlayerModal] screen.orientation.lock error: $err');
+        });
       }
+    } catch (_) {}
+    try {
+      js.context.callMethod('eval', [
+        r'''
+        (function() {
+          try {
+            if (screen.orientation && typeof screen.orientation.lock === 'function') {
+              screen.orientation.lock('landscape').catch(function(e) {});
+            } else if (screen.lockOrientation) {
+              screen.lockOrientation('landscape');
+            } else if (screen.mozLockOrientation) {
+              screen.mozLockOrientation('landscape');
+            } else if (screen.msLockOrientation) {
+              screen.msLockOrientation('landscape');
+            }
+          } catch(e) {}
+        })()
+        '''
+      ]);
     } catch (_) {}
   }
 
-  void _unlockOrientationSafe() {
+  static void _unlockOrientationSafe() {
     if (!kIsWeb) return;
     try {
       html.window.screen?.orientation?.unlock();
     } catch (_) {}
+    try {
+      js.context.callMethod('eval', [
+        r'''
+        (function() {
+          try {
+            if (screen.orientation && typeof screen.orientation.unlock === 'function') {
+              screen.orientation.unlock();
+            } else if (screen.unlockOrientation) {
+              screen.unlockOrientation();
+            } else if (screen.mozUnlockOrientation) {
+              screen.mozUnlockOrientation();
+            } else if (screen.msUnlockOrientation) {
+              screen.msUnlockOrientation();
+            }
+          } catch(e) {}
+        })()
+        '''
+      ]);
+    } catch (_) {}
+  }
+
+  static void _requestFullscreenWithLandscapeOrientation() {
+    if (!kIsWeb) return;
+    try {
+      js.context.callMethod('eval', [
+        r'''
+        (function() {
+          var elem = document.documentElement;
+          if (!elem) return;
+          var lockOrientation = function() {
+            try {
+              if (screen.orientation && typeof screen.orientation.lock === 'function') {
+                screen.orientation.lock('landscape').catch(function(err) {
+                  console.debug('[VideoPlayerModal] orientation.lock error:', err);
+                });
+              } else if (screen.lockOrientation) {
+                screen.lockOrientation('landscape');
+              } else if (screen.mozLockOrientation) {
+                screen.mozLockOrientation('landscape');
+              } else if (screen.msLockOrientation) {
+                screen.msLockOrientation('landscape');
+              }
+            } catch (e) {
+              console.debug('[VideoPlayerModal] orientation lock exception:', e);
+            }
+          };
+
+          var req = elem.requestFullscreen ||
+                    elem.webkitRequestFullscreen ||
+                    elem.mozRequestFullScreen ||
+                    elem.msRequestFullscreen;
+
+          if (typeof req === 'function') {
+            try {
+              var p = req.call(elem);
+              if (p && typeof p.then === 'function') {
+                p.then(function() {
+                  lockOrientation();
+                }).catch(function(err) {
+                  console.debug('[VideoPlayerModal] requestFullscreen rejected:', err);
+                });
+              } else {
+                setTimeout(lockOrientation, 150);
+              }
+            } catch (err) {
+              console.debug('[VideoPlayerModal] requestFullscreen exception:', err);
+            }
+          }
+        })()
+        '''
+      ]);
+    } catch (_) {
+      try {
+        html.document.documentElement?.requestFullscreen();
+      } catch (_) {}
+    }
   }
 
   void _toggleFullScreen() {
@@ -1635,9 +1738,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           }
           _lockOrientationLandscapeSafe();
         } else {
-          // Desktop / Android Chrome / iPad Safari: use standard Fullscreen API
+          // Desktop / Android Chrome / iPad Safari: use standard Fullscreen API with landscape lock
           if (!fromBrowserEvent && html.document.fullscreenElement == null) {
-            html.document.documentElement?.requestFullscreen();
+            _requestFullscreenWithLandscapeOrientation();
           } else if (html.document.fullscreenElement != null) {
             _lockOrientationLandscapeSafe();
           }

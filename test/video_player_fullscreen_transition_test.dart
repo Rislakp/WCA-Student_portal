@@ -243,4 +243,32 @@ void main() {
     expect(find.text('Dialog Test Video'), findsOneWidget);
     expect(find.byKey(const Key('active_wca_video_player')), findsOneWidget);
   });
+
+  testWidgets('Orientation lock failure or unsupported platform degrades gracefully without errors', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1280)); // Mobile portrait dimensions
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(buildTestWidget());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    final fullscreenBtn = find.byKey(const Key('video_player_fullscreen_button'));
+    expect(fullscreenBtn, findsOneWidget);
+
+    // Enter fullscreen: triggers orientation locking logic safely
+    await tester.tap(fullscreenBtn);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 700));
+
+    expect(find.byKey(const Key('active_wca_video_player')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    // Exit fullscreen: unlocks orientation safely
+    await tester.tap(fullscreenBtn);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 700));
+
+    expect(find.byKey(const Key('active_wca_video_player')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
