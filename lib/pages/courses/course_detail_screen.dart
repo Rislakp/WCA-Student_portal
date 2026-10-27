@@ -66,6 +66,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   double _apiStudyTimeHours = 0.0;
   double _localStudyTimeSeconds = 0.0;
   final List<Map<String, dynamic>> _activityLogs = [];
+  bool _isOpeningModal = false;
 
   @override
   void initState() {
@@ -2915,6 +2916,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
           // PLAY Action Button (Gated & triggers Cloudinary streaming modal)
           ElevatedButton.icon(
             onPressed: () async {
+              if (_isOpeningModal) return;
               if (!isEnrolled) {
                 _promptEnrollment('stream "$title"');
                 return;
@@ -2984,26 +2986,26 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               final bool isAlreadyActive =
                   MediaAccessService.isSignedUrlActive(mediaReference);
 
-              await VideoPlayerModal.show(
-                context,
-                videoUrl: isAlreadyActive ? mediaReference : '',
-                title: title,
-                initialPosition: initialPos,
-                urlResolver: isAlreadyActive
-                    ? null
-                    : () => _mediaAccessService.resolveMediaUrl(
-                          mediaReference,
-                          s3Key: selectedS3Key,
-                          storageProvider: selectedStorageProvider,
-                          courseId: effectiveCourseId,
-                        ),
-                refreshVideoUrl: () => _mediaAccessService.resolveMediaUrl(
-                  mediaReference,
-                  s3Key: selectedS3Key,
-                  storageProvider: selectedStorageProvider,
-                  courseId: effectiveCourseId,
-                  forceRefresh: true,
-                ),
+              _isOpeningModal = true;
+              try {
+                await VideoPlayerModal.show(
+                  context,
+                  videoUrl: isAlreadyActive ? mediaReference : '',
+                  title: title,
+                  initialPosition: initialPos,
+                  urlResolver: () => _mediaAccessService.resolveMediaUrl(
+                    mediaReference,
+                    s3Key: selectedS3Key,
+                    storageProvider: selectedStorageProvider,
+                    courseId: effectiveCourseId,
+                  ),
+                  refreshVideoUrl: () => _mediaAccessService.resolveMediaUrl(
+                    mediaReference,
+                    s3Key: selectedS3Key,
+                    storageProvider: selectedStorageProvider,
+                    courseId: effectiveCourseId,
+                    forceRefresh: true,
+                  ),
                 onProgress: (pos, dur) {
                   final double delta = pos - lastReportedPos;
                   if (delta > 0 && delta < 60) {
@@ -3054,6 +3056,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   }
                 },
               );
+            } finally {
+              _isOpeningModal = false;
+            }
 
               if (mounted) {
                 setState(() {});
@@ -3165,6 +3170,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
           // PREVIEW Action Button
           OutlinedButton.icon(
             onPressed: () async {
+              if (_isOpeningModal) return;
               if (!isEnrolled) {
                 _promptEnrollment('preview "$title"');
                 return;
@@ -3199,14 +3205,19 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 completed: true,
               );
               final startTime = DateTime.now();
-              await FileDownloadHelper.previewDocument(
-                context,
-                pdfUrl,
-                s3Key: s3Key,
-                storageProvider: storageProvider,
-                title: title,
-                courseId: effectiveCourseId,
-              );
+              _isOpeningModal = true;
+              try {
+                await FileDownloadHelper.previewDocument(
+                  context,
+                  pdfUrl,
+                  s3Key: s3Key,
+                  storageProvider: storageProvider,
+                  title: title,
+                  courseId: effectiveCourseId,
+                );
+              } finally {
+                _isOpeningModal = false;
+              }
               final endTime = DateTime.now();
               final durationSeconds = endTime.difference(startTime).inSeconds;
               if (durationSeconds > 0) {
@@ -3311,6 +3322,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
           // PREVIEW Action Button
           OutlinedButton.icon(
             onPressed: () async {
+              if (_isOpeningModal) return;
               if (!isEnrolled) {
                 _promptEnrollment('preview "$title"');
                 return;
@@ -3347,14 +3359,19 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 completed: true,
               );
               final startTime = DateTime.now();
-              await FileDownloadHelper.previewDocument(
-                context,
-                fileUrl,
-                s3Key: s3Key,
-                storageProvider: storageProvider,
-                title: title,
-                courseId: effectiveCourseId,
-              );
+              _isOpeningModal = true;
+              try {
+                await FileDownloadHelper.previewDocument(
+                  context,
+                  fileUrl,
+                  s3Key: s3Key,
+                  storageProvider: storageProvider,
+                  title: title,
+                  courseId: effectiveCourseId,
+                );
+              } finally {
+                _isOpeningModal = false;
+              }
               final endTime = DateTime.now();
               final durationSeconds = endTime.difference(startTime).inSeconds;
               if (durationSeconds > 0) {

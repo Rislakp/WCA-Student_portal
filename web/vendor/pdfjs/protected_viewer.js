@@ -4,12 +4,19 @@
 (function () {
   'use strict';
 
-  function notifyParentCopyRestricted() {
+  function sendParentMessage(payload) {
     try {
       if (window.parent && window.parent !== window) {
-        window.parent.postMessage({ type: 'WCA_COPY_RESTRICTED' }, '*');
+        // Post stringified JSON first for guaranteed cross-realm Dart Web deserialization
+        window.parent.postMessage(JSON.stringify(payload), '*');
+        // Also post raw object for backward compatibility
+        window.parent.postMessage(payload, '*');
       }
     } catch (_) {}
+  }
+
+  function notifyParentCopyRestricted() {
+    sendParentMessage({ type: 'WCA_COPY_RESTRICTED' });
   }
 
   // 1. Strict anti-copy, anti-selection, anti-drag, anti-contextmenu hooks
@@ -168,9 +175,8 @@
         withCredentials: false,
         cMapUrl: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/',
         cMapPacked: true,
-        disableAutoFetch: true,
+        disableAutoFetch: false,
         disableStream: false,
-        rangeChunkSize: 131072,
       });
 
       pdfDoc = await loadingTask.promise;
@@ -189,10 +195,14 @@
       // Build placeholders for all pages
       createPagePlaceholders();
 
-      // Prioritize immediate first page rendering before hiding loading overlay
-      await renderPage(1);
+      // Prioritize rendering first page with non-fatal catch
+      try {
+        await renderPage(1);
+      } catch (renderErr) {
+        console.warn('[ProtectedViewer] First page render non-fatal warning:', renderErr);
+      }
 
-      // Hide loading overlay now that the first visible page is painted
+      // Hide loading overlay now that document structure and first page are prepared
       loadingOverlay.style.display = 'none';
 
       // Initialize intersection observer for remaining lazy rendering
@@ -201,11 +211,7 @@
       updateControls();
 
       // Notify parent Flutter modal that document is ready
-      try {
-        if (window.parent && window.parent !== window) {
-          window.parent.postMessage({ type: 'WCA_VIEWER_READY' }, '*');
-        }
-      } catch (_) {}
+      sendParentMessage({ type: 'WCA_VIEWER_READY' });
     } catch (err) {
       console.error('[ProtectedViewer] Failed to load PDF:', sanitizeUrl(url), err && err.message ? err.message : err);
       let msg = 'Failed to load PDF document.';
@@ -215,19 +221,16 @@
         msg = err.message;
       }
       showError(msg);
-      try {
-        if (window.parent && window.parent !== window) {
-          window.parent.postMessage({ type: 'WCA_VIEWER_ERROR', error: msg }, '*');
-        }
-      } catch (_) {}
+      sendParentMessage({ type: 'WCA_VIEWER_ERROR', error: msg });
     }
   }
 
   function calculateFitWidthScale() {
     if (!naturalPageWidth) return;
-    const availableWidth = viewerContainer.clientWidth - 40; // padding
-    if (availableWidth > 200) {
-      const targetScale = Math.min(Math.max(availableWidth / naturalPageWidth, 0.5), 2.5);
+    const containerWidth = viewerContainer.clientWidth || window.innerWidth;
+    const availableWidth = containerWidth - 32; // padding
+    if (availableWidth > 100) {
+      const targetScale = Math.min(Math.max(availableWidth / naturalPageWidth, 0.4), 3.0);
       currentScale = Math.round(targetScale * 100) / 100;
     }
   }
@@ -346,6 +349,8 @@
   function reRenderAllPages(renderNow = true) {
     if (!pdfDoc) return;
 
+    const currentPage = parseInt(pageNumberInput.value, 10) || 1;
+
     // Cancel in-flight render tasks
     pageRenderingTasks.forEach((task) => {
       try {
@@ -375,6 +380,12 @@
     initIntersectionObserver();
 
     if (renderNow) {
+      if (currentPage > 1) {
+        const currentWrapper = document.getElementById('page-wrapper-' + currentPage);
+        if (currentWrapper) {
+          currentWrapper.scrollIntoView({ behavior: 'auto', block: 'start' });
+        }
+      }
       renderVisiblePages();
     }
 
@@ -460,12 +471,7 @@
   });
 
   retryBtn.addEventListener('click', () => {
-    try {
-      if (window.parent && window.parent !== window) {
-        window.parent.postMessage({ type: 'WCA_VIEWER_RETRY' }, '*');
-        return;
-      }
-    } catch (_) {}
+    sendParentMessage({ type: 'WCA_VIEWER_RETRY' });
     loadDocument(getPdfUrl());
   });
 
@@ -609,11 +615,7 @@
 
   // Notify parent modal if back action reaches iframe window
   window.addEventListener('popstate', () => {
-    try {
-      if (window.parent && window.parent !== window) {
-        window.parent.postMessage({ type: 'WCA_CLOSE_MODAL' }, '*');
-      }
-    } catch (_) {}
+    sendParentMessage({ type: 'WCA_CLOSE_MODAL' });
   });
 
   // Track scrolling to update current page indicator
@@ -649,13 +651,54 @@
       if (pdfDoc && naturalPageWidth && !isPinching) {
         calculateFitWidthScale();
         zoomLevelText.textContent = Math.round(currentScale * 100) + '%';
-        reRenderAllPages(false);
+        reRenderAllPages(true);
       }
     }, 150);
   }
 
   window.addEventListener('resize', handleLayoutResize);
-  window.addEventListener('orientationchange', handleLayoutResize);
+  window.addEventListener('orientationchange', () => {
+    handleLayoutResize();
+    setTimeout(handleLayoutResize, 350);
+  });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', handleLayoutResize);
+  }
+
+  // Handle viewport resize notifications dispatched by parent Flutter frame
+  window.addEventListener('message', (event) => {
+    try {
+      let data = event.data;
+      if (typeof data === 'string') {
+        try { data = JSON.parse(data); } catch (_) {}
+      }
+      if (data && data.type === 'WCA_VIEWPORT_RESIZE') {
+        handleLayoutResize();
+        setTimeout(handleLayoutResize, 350);
+      }
+    } catch (_) {}
+  });
+
+  // Clean up PDF.js worker, canvases, and rendering tasks on iframe unload
+  function cleanupViewer() {
+    try {
+      if (pageObserver) {
+        pageObserver.disconnect();
+        pageObserver = null;
+      }
+      pageRenderingTasks.forEach((task) => {
+        try { task.cancel(); } catch (_) {}
+      });
+      pageRenderingTasks.clear();
+      renderedPages.clear();
+      if (pdfDoc) {
+        pdfDoc.destroy();
+        pdfDoc = null;
+      }
+    } catch (_) {}
+  }
+  window.addEventListener('beforeunload', cleanupViewer);
+  window.addEventListener('unload', cleanupViewer);
 
   // 7. Initial load
   const documentUrl = getPdfUrl();
