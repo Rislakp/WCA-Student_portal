@@ -64,7 +64,49 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
   Timer? _loadTimeoutTimer;
   StreamSubscription<html.Event>? _fullscreenSubscription;
   StreamSubscription<html.MessageEvent>? _messageSubscription;
+  StreamSubscription<html.Event>? _resizeSubscription;
+  Orientation? _lastOrientation;
   DateTime? _lastCopyToastTime;
+
+  double _viewportWidth(double fallback) {
+    if (!kIsWeb) return fallback;
+    try {
+      final visualW = html.window.visualViewport?.width;
+      if (visualW != null && visualW > 0) return visualW.toDouble();
+      final innerW = html.window.innerWidth;
+      if (innerW != null && innerW > 0) return innerW.toDouble();
+    } catch (_) {}
+    return fallback;
+  }
+
+  double _viewportHeight(double fallback) {
+    if (!kIsWeb) return fallback;
+    try {
+      final visualH = html.window.visualViewport?.height;
+      if (visualH != null && visualH > 0) return visualH.toDouble();
+      final innerH = html.window.innerHeight;
+      if (innerH != null && innerH > 0) return innerH.toDouble();
+    } catch (_) {}
+    return fallback;
+  }
+
+  void _notifyIframeResize() {
+    if (!kIsWeb) return;
+    try {
+      final iframe = html.document.getElementById('protected-iframe-$_iframeId')
+          as html.IFrameElement?;
+      if (iframe?.contentWindow != null) {
+        iframe!.contentWindow!.postMessage(
+          jsonEncode({'type': 'WCA_VIEWPORT_RESIZE'}),
+          '*',
+        );
+        iframe.contentWindow!.postMessage(
+          {'type': 'WCA_VIEWPORT_RESIZE'},
+          '*',
+        );
+      }
+    } catch (_) {}
+  }
 
   // Single-close guard to prevent duplicate pops
   bool _isClosing = false;
@@ -80,6 +122,11 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
 
   void _setupWebListeners() {
     if (!kIsWeb) return;
+
+    _resizeSubscription = html.window.onResize.listen((_) {
+      if (!mounted) return;
+      _notifyIframeResize();
+    });
 
     _fullscreenSubscription = html.document.onFullscreenChange.listen((_) {
       if (!mounted) return;
@@ -322,6 +369,7 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
     _loadTimeoutTimer?.cancel();
     _fullscreenSubscription?.cancel();
     _messageSubscription?.cancel();
+    _resizeSubscription?.cancel();
 
     if (kIsWeb && _isFullScreen) {
       try {
@@ -356,24 +404,41 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
   Widget build(BuildContext context) {
     final mediaQuery = MediaQuery.of(context);
     final screenSize = mediaQuery.size;
-    final isMobile = screenSize.width < 600;
-    final isTablet = screenSize.width >= 600 && screenSize.width < 1024;
-    final double horizPadding = _isFullScreen
+    final isMobile = mediaQuery.size.shortestSide < 600 || screenSize.width < 600;
+    final isTablet = !isMobile && mediaQuery.size.shortestSide < 1024;
+    final isPhoneLandscape = isMobile && mediaQuery.orientation == Orientation.landscape;
+
+    final currentOrientation = mediaQuery.orientation;
+    if (_lastOrientation != null && _lastOrientation != currentOrientation) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _notifyIframeResize();
+      });
+    }
+    _lastOrientation = currentOrientation;
+
+    final double horizPadding = (_isFullScreen || isPhoneLandscape)
         ? 0.0
         : (isMobile ? 12.0 : (isTablet ? 16.0 : 24.0));
-    final double vertPadding = _isFullScreen
+    final double vertPadding = (_isFullScreen || isPhoneLandscape)
         ? 0.0
         : (isMobile ? 16.0 : (isTablet ? 20.0 : 24.0));
 
-    final double availableWidth = (screenSize.width - (horizPadding * 2)).clamp(280.0, screenSize.width);
-    final double availableHeight = (screenSize.height - (vertPadding * 2)).clamp(360.0, screenSize.height);
+    final double rawAvailableWidth = screenSize.width - (horizPadding * 2);
+    final double availableWidth = rawAvailableWidth > 0 ? rawAvailableWidth : screenSize.width;
 
-    final dialogWidth = _isFullScreen
-        ? screenSize.width
+    final double rawAvailableHeight = screenSize.height - (vertPadding * 2);
+    final double availableHeight = rawAvailableHeight > 0 ? rawAvailableHeight : screenSize.height;
+
+    final double dialogWidth = (_isFullScreen || isPhoneLandscape)
+        ? _viewportWidth(screenSize.width)
         : availableWidth.clamp(280.0, 960.0);
-    final dialogHeight = _isFullScreen
-        ? screenSize.height
-        : availableHeight.clamp(360.0, 840.0);
+
+    final double minDialogHeight = isPhoneLandscape ? 220.0 : 320.0;
+    final double dialogHeight = (_isFullScreen || isPhoneLandscape)
+        ? _viewportHeight(screenSize.height)
+        : (availableHeight < minDialogHeight
+            ? availableHeight
+            : availableHeight.clamp(minDialogHeight, 840.0));
 
     return PopScope(
       canPop: !_isFullScreen,
@@ -386,10 +451,10 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
       child: Dialog(
         backgroundColor: const Color(0xFF0F172A),
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(_isFullScreen ? 0 : 16),
+          borderRadius: BorderRadius.circular((_isFullScreen || isPhoneLandscape) ? 0 : 16),
         ),
         clipBehavior: Clip.antiAlias,
-        insetPadding: _isFullScreen
+        insetPadding: (_isFullScreen || isPhoneLandscape)
             ? EdgeInsets.zero
             : EdgeInsets.symmetric(
                 horizontal: horizPadding,
@@ -424,8 +489,10 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
                 children: [
                   // Top bar
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: isPhoneLandscape ? 14 : 18,
+                      vertical: isPhoneLandscape ? 8 : 14,
+                    ),
                     decoration: const BoxDecoration(
                       color: Color(0xFF1E293B),
                       border:

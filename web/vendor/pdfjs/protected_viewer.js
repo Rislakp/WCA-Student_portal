@@ -227,9 +227,10 @@
 
   function calculateFitWidthScale() {
     if (!naturalPageWidth) return;
-    const availableWidth = viewerContainer.clientWidth - 40; // padding
-    if (availableWidth > 200) {
-      const targetScale = Math.min(Math.max(availableWidth / naturalPageWidth, 0.5), 2.5);
+    const containerWidth = viewerContainer.clientWidth || window.innerWidth;
+    const availableWidth = containerWidth - 32; // padding
+    if (availableWidth > 100) {
+      const targetScale = Math.min(Math.max(availableWidth / naturalPageWidth, 0.4), 3.0);
       currentScale = Math.round(targetScale * 100) / 100;
     }
   }
@@ -348,6 +349,8 @@
   function reRenderAllPages(renderNow = true) {
     if (!pdfDoc) return;
 
+    const currentPage = parseInt(pageNumberInput.value, 10) || 1;
+
     // Cancel in-flight render tasks
     pageRenderingTasks.forEach((task) => {
       try {
@@ -377,6 +380,12 @@
     initIntersectionObserver();
 
     if (renderNow) {
+      if (currentPage > 1) {
+        const currentWrapper = document.getElementById('page-wrapper-' + currentPage);
+        if (currentWrapper) {
+          currentWrapper.scrollIntoView({ behavior: 'auto', block: 'start' });
+        }
+      }
       renderVisiblePages();
     }
 
@@ -642,13 +651,33 @@
       if (pdfDoc && naturalPageWidth && !isPinching) {
         calculateFitWidthScale();
         zoomLevelText.textContent = Math.round(currentScale * 100) + '%';
-        reRenderAllPages(false);
+        reRenderAllPages(true);
       }
     }, 150);
   }
 
   window.addEventListener('resize', handleLayoutResize);
-  window.addEventListener('orientationchange', handleLayoutResize);
+  window.addEventListener('orientationchange', () => {
+    handleLayoutResize();
+    setTimeout(handleLayoutResize, 350);
+  });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', handleLayoutResize);
+  }
+
+  // Handle viewport resize notifications dispatched by parent Flutter frame
+  window.addEventListener('message', (event) => {
+    try {
+      let data = event.data;
+      if (typeof data === 'string') {
+        try { data = JSON.parse(data); } catch (_) {}
+      }
+      if (data && data.type === 'WCA_VIEWPORT_RESIZE') {
+        handleLayoutResize();
+        setTimeout(handleLayoutResize, 350);
+      }
+    } catch (_) {}
+  });
 
   // Clean up PDF.js worker, canvases, and rendering tasks on iframe unload
   function cleanupViewer() {
