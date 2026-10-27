@@ -79,6 +79,10 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   int _runtimeRetryCount = 0;
   DateTime? _bufferingStartedAt;
   bool _isFullScreen = false;
+  final GlobalKey _videoSurfaceKey = GlobalKey(debugLabel: 'wca_video_surface_key');
+  bool _isTogglingFullScreen = false;
+  Timer? _fullscreenDebounceTimer;
+  Timer? _playbackVerificationTimer;
   StreamSubscription<html.Event>? _fullscreenSubscription;
   // iOS Safari only: subscription for webkitendfullscreen on the <video> element
   StreamSubscription<html.Event>? _iosWebkitFullscreenSubscription;
@@ -156,10 +160,20 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         if (!mounted) return;
         final isBrowserFullscreen = html.document.fullscreenElement != null;
         if (_isFullScreen != isBrowserFullscreen) {
+          final wasPlaying = _isPlaying || (_controller?.value.isPlaying ?? false);
           setState(() {
             _isFullScreen = isBrowserFullscreen;
           });
-          _applyFullScreenState(isBrowserFullscreen);
+          _applyFullScreenState(isBrowserFullscreen, fromBrowserEvent: true);
+          if (wasPlaying) {
+            _playbackVerificationTimer?.cancel();
+            _playbackVerificationTimer = Timer(const Duration(milliseconds: 80), () {
+              if (mounted && wasPlaying && _controller != null && !_controller!.value.isPlaying) {
+                _controller!.play();
+                _webTracker?.play();
+              }
+            });
+          }
         }
       });
     }
@@ -542,8 +556,18 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
             onWebkitFullscreenEnd: () {
               if (!mounted) return;
               if (_isFullScreen) {
+                final wasPlaying = _isPlaying || (_controller?.value.isPlaying ?? false);
                 setState(() => _isFullScreen = false);
-                _applyFullScreenState(false);
+                _applyFullScreenState(false, fromBrowserEvent: true);
+                if (wasPlaying) {
+                  _playbackVerificationTimer?.cancel();
+                  _playbackVerificationTimer = Timer(const Duration(milliseconds: 80), () {
+                    if (mounted && wasPlaying && _controller != null && !_controller!.value.isPlaying) {
+                      _controller!.play();
+                      _webTracker?.play();
+                    }
+                  });
+                }
               }
             },
           )..initialize();
@@ -1299,6 +1323,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     _skipFeedbackTimer?.cancel();
     _centerControlsInactivityTimer?.cancel();
     _rotationHintTimer?.cancel();
+    _fullscreenDebounceTimer?.cancel();
+    _playbackVerificationTimer?.cancel();
     _centerControlsFadeController.dispose();
     _skipFadeController.dispose();
     _fullscreenSubscription?.cancel();
@@ -1334,13 +1360,62 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     super.dispose();
   }
 
+  static bool _isIPhoneWeb() {
+    if (!kIsWeb) return false;
+    try {
+      final ua = html.window.navigator.userAgent.toLowerCase();
+      return ua.contains('iphone') || ua.contains('ipod');
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void _lockOrientationLandscapeSafe() {
+    if (!kIsWeb) return;
+    try {
+      final orientationObj = html.window.screen?.orientation;
+      if (orientationObj != null) {
+        orientationObj.lock('landscape').catchError((_) {});
+      }
+    } catch (_) {}
+  }
+
+  void _unlockOrientationSafe() {
+    if (!kIsWeb) return;
+    try {
+      html.window.screen?.orientation?.unlock();
+    } catch (_) {}
+  }
+
   void _toggleFullScreen() {
+    if (_isTogglingFullScreen) return;
+    _isTogglingFullScreen = true;
+
     final targetFullScreen = !_isFullScreen;
+    final wasPlaying = _isPlaying || (_controller?.value.isPlaying ?? false);
+
     setState(() {
       _isFullScreen = targetFullScreen;
     });
     _triggerCenterControls();
-    _applyFullScreenState(targetFullScreen);
+    _applyFullScreenState(targetFullScreen, fromBrowserEvent: false);
+
+    // Verify and resume playback if it was interrupted by browser fullscreen transition
+    _playbackVerificationTimer?.cancel();
+    _playbackVerificationTimer = Timer(const Duration(milliseconds: 80), () {
+      if (mounted) {
+        if (wasPlaying && _controller != null && !_controller!.value.isPlaying) {
+          _controller!.play();
+          _webTracker?.play();
+        }
+      }
+    });
+
+    // Safety timer to clear debounce flag
+    _fullscreenDebounceTimer?.cancel();
+    _fullscreenDebounceTimer = Timer(const Duration(milliseconds: 50), () {
+      _isTogglingFullScreen = false;
+    });
   }
 
   /// Calls webkitEnterFullscreen() on the underlying <video> element for iOS Safari.
@@ -1448,16 +1523,34 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         jsListener.apply([
           () {
             if (mounted && _isFullScreen) {
+              final wasPlaying = _isPlaying || (_controller?.value.isPlaying ?? false);
               setState(() => _isFullScreen = false);
-              _applyFullScreenState(false);
+              _applyFullScreenState(false, fromBrowserEvent: true);
+              if (wasPlaying) {
+                Future.delayed(const Duration(milliseconds: 150), () {
+                  if (mounted && wasPlaying && _controller != null && !_controller!.value.isPlaying) {
+                    _controller!.play();
+                    _webTracker?.play();
+                  }
+                });
+              }
             }
           }
         ]);
       }
       js.context['__wca_on_ios_fullscreen_exit'] = () {
         if (mounted && _isFullScreen) {
+          final wasPlaying = _isPlaying || (_controller?.value.isPlaying ?? false);
           setState(() => _isFullScreen = false);
-          _applyFullScreenState(false);
+          _applyFullScreenState(false, fromBrowserEvent: true);
+          if (wasPlaying) {
+            Future.delayed(const Duration(milliseconds: 150), () {
+              if (mounted && wasPlaying && _controller != null && !_controller!.value.isPlaying) {
+                _controller!.play();
+                _webTracker?.play();
+              }
+            });
+          }
         }
       };
 
@@ -1505,7 +1598,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     } catch (_) {}
   }
 
-  void _applyFullScreenState(bool isFull) {
+  void _applyFullScreenState(bool isFull, {bool fromBrowserEvent = false}) {
     try {
       if (isFull) {
         SystemChrome.setPreferredOrientations([
@@ -1527,52 +1620,43 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       }
     } catch (_) {}
 
+    if (!kIsWeb) return;
+
     try {
-      if (kIsWeb) {
-        if (isFull) {
-          final isIos = WebMediaEventTracker.isSafariOrIos();
-          if (isIos) {
-            // iPhone Safari does not support requestFullscreen() on non-<video> elements.
-            // Use webkitEnterFullscreen() on the actual <video> element instead.
-            // This triggers the native iOS AVPlayer fullscreen presentation.
+      if (isFull) {
+        if (_isIPhoneWeb()) {
+          // iPhone Safari does not support requestFullscreen() on non-<video> elements.
+          // Use webkitEnterFullscreen() on the actual <video> element instead.
+          if (!fromBrowserEvent) {
             final entered = _tryIosWebkitEnterFullscreen();
             if (entered) {
-              // Set up listener to sync Flutter state when the user exits iOS native fullscreen
               _listenForIosWebkitFullscreenEnd();
             }
-            // In iOS Safari, screen.orientation.lock('landscape') is not supported and throws NotSupportedError.
-            // Apple requires physical manual rotation on iPhones. Safely attempt only without breaking.
-            try {
-              final orientationObj = html.window.screen?.orientation;
-              if (orientationObj != null) {
-                orientationObj.lock('landscape').catchError((_) {});
-              }
-            } catch (_) {}
-          } else {
-            // Desktop / Android Chrome: use standard Fullscreen API
-            if (html.document.fullscreenElement == null) {
-              html.document.documentElement?.requestFullscreen();
-            }
-            try {
-              html.window.screen?.orientation?.lock('landscape').catchError((_) {});
-            } catch (_) {}
           }
+          _lockOrientationLandscapeSafe();
         } else {
-          // Exiting fullscreen
-          _iosWebkitFullscreenSubscription?.cancel();
-          _iosWebkitFullscreenSubscription = null;
-          if (WebMediaEventTracker.isSafariOrIos()) {
-            _webTracker?.exitWebkitFullscreen();
+          // Desktop / Android Chrome / iPad Safari: use standard Fullscreen API
+          if (!fromBrowserEvent && html.document.fullscreenElement == null) {
+            html.document.documentElement?.requestFullscreen();
+          } else if (html.document.fullscreenElement != null) {
+            _lockOrientationLandscapeSafe();
           }
-          if (html.document.fullscreenElement != null) {
-            html.document.exitFullscreen();
-          }
-          try {
-            html.window.screen?.orientation?.unlock();
-          } catch (_) {}
         }
+      } else {
+        // Exiting fullscreen
+        _iosWebkitFullscreenSubscription?.cancel();
+        _iosWebkitFullscreenSubscription = null;
+        if (_isIPhoneWeb() && !fromBrowserEvent) {
+          _webTracker?.exitWebkitFullscreen();
+        }
+        if (!fromBrowserEvent && html.document.fullscreenElement != null) {
+          html.document.exitFullscreen();
+        }
+        _unlockOrientationSafe();
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('[VideoPlayerModal] _applyFullScreenState error: $e');
+    }
   }
 
   /// Returns the effective viewport width for the fullscreen overlay.
@@ -2135,6 +2219,13 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   }
 
   Widget _buildVideoSurface() {
+    return KeyedSubtree(
+      key: _videoSurfaceKey,
+      child: _buildVideoSurfaceContent(),
+    );
+  }
+
+  Widget _buildVideoSurfaceContent() {
     final controller = _controller!;
     final effectiveDur = _duration ?? controller.value.duration;
     final hasValidDur = MediaDurationFormatter.isValidDuration(effectiveDur);
@@ -2156,7 +2247,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           children: [
             AspectRatio(
               aspectRatio: _getVideoAspectRatio(),
-              child: VideoPlayer(controller),
+              child: VideoPlayer(controller, key: const Key('active_wca_video_player')),
             ),
             // Buffering spinner: shown when genuinely buffering and not ended (never blocks interaction)
             if (_isBuffering && !isEnded)
