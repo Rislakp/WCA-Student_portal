@@ -27,14 +27,18 @@ class StudentResultService {
   /// and applies client-side courseId filtering.
   static final Map<String, Future<List<StudentResult>>> _inFlightResults = {};
 
-  Future<List<StudentResult>> getStudentResults({String? testType}) async {
+  Future<List<StudentResult>> getStudentResults({
+    String? testType,
+    int? page,
+    int? limit,
+  }) async {
     final cacheKey = testType ?? '';
     if (_inFlightResults.containsKey(cacheKey)) {
       debugPrint('StudentResultService: Deduplicating in-flight getStudentResults: $cacheKey');
       return _inFlightResults[cacheKey]!;
     }
 
-    final future = _getStudentResultsInternal(testType: testType);
+    final future = _getStudentResultsInternal(testType: testType, page: page, limit: limit);
     _inFlightResults[cacheKey] = future;
     try {
       final res = await future;
@@ -44,7 +48,11 @@ class StudentResultService {
     }
   }
 
-  Future<List<StudentResult>> _getStudentResultsInternal({String? testType}) async {
+  Future<List<StudentResult>> _getStudentResultsInternal({
+    String? testType,
+    int? page,
+    int? limit,
+  }) async {
     final AuthService authService = AuthService();
     final currentUser = await authService.getCurrentUser();
     if (currentUser == null) {
@@ -59,9 +67,19 @@ class StudentResultService {
       throw Exception('Session expired. Please login again.');
     }
 
-    Uri url = Uri.parse(ApiConstants.studentResults);
+    final Map<String, String> queryParams = {};
     if (testType != null && testType.trim().isNotEmpty) {
-      url = url.replace(queryParameters: {'testType': testType.trim()});
+      queryParams['testType'] = testType.trim();
+    }
+    if (page != null) {
+      queryParams['page'] = page.toString();
+    }
+    if (limit != null) {
+      queryParams['limit'] = limit.toString();
+    }
+    Uri url = Uri.parse(ApiConstants.studentResults);
+    if (queryParams.isNotEmpty) {
+      url = url.replace(queryParameters: queryParams);
     }
 
     final Map<String, String> headers = {

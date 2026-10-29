@@ -7,6 +7,11 @@ class StudentExamModel {
   final int durationMinutes;
   final int totalQuestions;
   final String status;
+  final String? attemptStatus;
+  final num? latestScore;
+  final num? bestScore;
+  final int totalAttempts;
+  final String? latestResultId;
   final num? previousScore;
   final int totalMarks;
   final DateTime? lastAttemptedAt;
@@ -34,7 +39,12 @@ class StudentExamModel {
     required this.durationMinutes,
     required this.totalQuestions,
     required this.status,
+    this.attemptStatus,
     this.previousScore,
+    this.latestScore,
+    this.bestScore,
+    this.totalAttempts = 0,
+    this.latestResultId,
     required this.totalMarks,
     this.lastAttemptedAt,
     this.resultId,
@@ -57,10 +67,16 @@ class StudentExamModel {
   /// Helper getter to check if the student has completed/submitted the exam.
   bool get isCompleted {
     final s = status.toLowerCase().trim();
+    final a = (attemptStatus ?? '').toLowerCase().trim();
     return s == 'attempted' ||
         s == 'completed' ||
         s == 'submitted' ||
+        a == 'attempted' ||
+        a == 'completed' ||
+        a == 'submitted' ||
         previousScore != null ||
+        latestScore != null ||
+        latestResultId != null ||
         resultId != null;
   }
 
@@ -71,7 +87,13 @@ class StudentExamModel {
   bool get isInProgress {
     if (isCompleted) return false;
     final s = status.toLowerCase().trim();
-    return s == 'in_progress' || s == 'in progress' || s == 'started';
+    final a = (attemptStatus ?? '').toLowerCase().trim();
+    return s == 'in_progress' ||
+        s == 'in progress' ||
+        s == 'started' ||
+        a == 'in_progress' ||
+        a == 'in progress' ||
+        a == 'started';
   }
 
   /// Helper to check if the student has never started or attempted the exam.
@@ -370,6 +392,43 @@ class StudentExamModel {
       }
     }
 
+    final String? parsedAttemptStatus = _asNullableString(
+      json['attemptStatus'] ??
+          json['attempt_status'] ??
+          attemptMap?['status'] ??
+          resultMap?['status'],
+    );
+
+    final num? parsedLatestScore = _asNullableNum(
+      json['latestScore'] ??
+          json['latest_score'] ??
+          parsedPreviousScore,
+    );
+
+    final num? parsedBestScore = _asNullableNum(
+      json['bestScore'] ??
+          json['best_score'] ??
+          attemptMap?['bestScore'] ??
+          resultMap?['bestScore'],
+    );
+
+    int parsedTotalAttempts = _asInt(
+      json['totalAttempts'] ??
+          json['total_attempts'] ??
+          json['attemptsCount'] ??
+          attemptMap?['totalAttempts'] ??
+          resultMap?['totalAttempts'],
+    );
+    if (parsedTotalAttempts == 0 && determinedStatus == 'Completed') {
+      parsedTotalAttempts = 1;
+    }
+
+    final String? parsedLatestResultId = _asNullableString(
+      json['latestResultId'] ??
+          json['latest_result_id'] ??
+          parsedResultId,
+    );
+
     return StudentExamModel(
       id: _asString(json['_id'] ?? json['id']),
       title: _asString(json['title']),
@@ -378,6 +437,11 @@ class StudentExamModel {
       durationMinutes: _asInt(json['durationMinutes']),
       totalQuestions: totalQ,
       status: determinedStatus,
+      attemptStatus: parsedAttemptStatus ?? (determinedStatus == 'Completed' ? 'completed' : (determinedStatus == 'In Progress' ? 'in_progress' : 'not_started')),
+      latestScore: parsedLatestScore ?? parsedPreviousScore,
+      bestScore: parsedBestScore ?? parsedLatestScore ?? parsedPreviousScore,
+      totalAttempts: parsedTotalAttempts,
+      latestResultId: parsedLatestResultId ?? parsedResultId,
       previousScore: parsedPreviousScore,
       totalMarks: _asInt(json['totalMarks'], fallback: calculatedTotalMarks),
       lastAttemptedAt: parsedLastAttemptedAt,
@@ -412,6 +476,11 @@ class StudentExamModel {
     int? durationMinutes,
     int? totalQuestions,
     String? status,
+    String? attemptStatus,
+    num? latestScore,
+    num? bestScore,
+    int? totalAttempts,
+    String? latestResultId,
     num? previousScore,
     int? totalMarks,
     DateTime? lastAttemptedAt,
@@ -439,6 +508,11 @@ class StudentExamModel {
       durationMinutes: durationMinutes ?? this.durationMinutes,
       totalQuestions: totalQuestions ?? this.totalQuestions,
       status: status ?? this.status,
+      attemptStatus: attemptStatus ?? this.attemptStatus,
+      latestScore: latestScore ?? this.latestScore,
+      bestScore: bestScore ?? this.bestScore,
+      totalAttempts: totalAttempts ?? this.totalAttempts,
+      latestResultId: latestResultId ?? this.latestResultId,
       previousScore: previousScore ?? this.previousScore,
       totalMarks: totalMarks ?? this.totalMarks,
       lastAttemptedAt: lastAttemptedAt ?? this.lastAttemptedAt,
@@ -497,6 +571,11 @@ class StudentExamModel {
       'durationMinutes': durationMinutes,
       'totalQuestions': totalQuestions,
       'status': status,
+      if (attemptStatus != null) 'attemptStatus': attemptStatus,
+      if (latestScore != null) 'latestScore': latestScore,
+      if (bestScore != null) 'bestScore': bestScore,
+      'totalAttempts': totalAttempts,
+      if (latestResultId != null) 'latestResultId': latestResultId,
       'previousScore': previousScore,
       'totalMarks': totalMarks,
       if (testType != null) 'testType': testType,

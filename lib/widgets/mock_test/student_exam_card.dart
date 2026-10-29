@@ -1,16 +1,29 @@
+import 'package:student_frontend/models/student_result_model.dart';
 import 'package:flutter/material.dart';
 import 'package:student_frontend/models/student_exam_model.dart';
 import 'package:student_frontend/pages/courses/models/course_model.dart';
 import 'package:student_frontend/services/student_exam_service.dart';
+import 'package:student_frontend/widgets/mock_test/attempt_history_dialog.dart';
+import 'package:student_frontend/widgets/mock_test/reattempt_confirmation_dialog.dart';
 
-/// Reusable Exam Card widget for the Student Portal Grand Mock Test screen.
-class StudentExamCard extends StatelessWidget {
+/// Reusable Exam Card widget for the Student Portal Mock Test screens.
+///
+/// Supports:
+/// - Start Test / Continue Test / View Result flows.
+/// - Reattempt option for completed Course Test cards alongside View Result.
+/// - Performance overview section displaying Latest Score, Best Score, and Total Attempts.
+/// - Expandable attempt-history breakdown with mock/preview disclaimers.
+class StudentExamCard extends StatefulWidget {
   final StudentExamModel exam;
   final String? courseLabel;
   final VoidCallback? onActionPressed;
   final VoidCallback? onStartTest;
   final VoidCallback? onContinueTest;
   final VoidCallback? onViewResult;
+  final void Function(String? resultId)? onViewResultWithId;
+  final VoidCallback? onReattempt;
+  final bool? isCourseTest;
+  final List<StudentResult>? availableResults;
 
   const StudentExamCard({
     super.key,
@@ -20,13 +33,26 @@ class StudentExamCard extends StatelessWidget {
     this.onStartTest,
     this.onContinueTest,
     this.onViewResult,
+    this.onViewResultWithId,
+    this.onReattempt,
+    this.isCourseTest,
+    this.availableResults,
   });
+
+  @override
+  State<StudentExamCard> createState() => _StudentExamCardState();
+}
+
+class _StudentExamCardState extends State<StudentExamCard> {
+  bool _isHistoryExpanded = false;
+
+  bool get _isCourseTest => widget.isCourseTest ?? widget.exam.isCourseTest;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final bool isCompleted = exam.isCompleted;
+    final bool isCompleted = widget.exam.isCompleted;
 
     return Card(
       elevation: 0,
@@ -52,7 +78,9 @@ class StudentExamCard extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(
-                    exam.title.isNotEmpty ? exam.title : 'Grand Mock Test',
+                    widget.exam.title.isNotEmpty
+                        ? widget.exam.title
+                        : 'Grand Mock Test',
                     style: theme.textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w700,
                       color: colorScheme.onSurface,
@@ -65,10 +93,10 @@ class StudentExamCard extends StatelessWidget {
                 _buildPatternBadge(context),
               ],
             ),
-            if (exam.isCourseTest &&
-                (courseLabel?.trim().isNotEmpty ?? false)) ...[
+            if (_isCourseTest &&
+                (widget.courseLabel?.trim().isNotEmpty ?? false)) ...[
               const SizedBox(height: 8),
-              _buildCourseBadge(context, courseLabel!.trim()),
+              _buildCourseBadge(context, widget.courseLabel!.trim()),
             ],
             const SizedBox(height: 14),
 
@@ -79,10 +107,14 @@ class StudentExamCard extends StatelessWidget {
             const SizedBox(height: 16),
 
             // -----------------------------------------------------------
-            // 3. Previous Score Container (Conditional: Attempted & score exists)
+            // 3. Score & Performance Section (Conditional: Completed)
             // -----------------------------------------------------------
-            if (isCompleted && exam.previousScore != null) ...[
-              _buildPreviousScoreContainer(context),
+            if (isCompleted) ...[
+              if (_isCourseTest) ...[
+                _buildCourseTestResultSection(context),
+              ] else if (widget.exam.previousScore != null || widget.exam.latestScore != null) ...[
+                _buildPreviousScoreContainer(context),
+              ],
               const SizedBox(height: 16),
             ],
 
@@ -90,7 +122,7 @@ class StudentExamCard extends StatelessWidget {
             const SizedBox(height: 14),
 
             // -----------------------------------------------------------
-            // 4. Action Row: Status Badge & Primary Action Button
+            // 4. Action Row: Status Badge & Action Button(s)
             // -----------------------------------------------------------
             Wrap(
               alignment: WrapAlignment.spaceBetween,
@@ -136,7 +168,7 @@ class StudentExamCard extends StatelessWidget {
   Widget _buildPatternBadge(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final bool isCourse = exam.isCourseTest;
+    final bool isCourse = _isCourseTest;
 
     final Color badgeBg = colorScheme.primary.withValues(alpha: 0.08);
     final Color badgeBorder = colorScheme.primary.withValues(alpha: 0.25);
@@ -186,19 +218,19 @@ class StudentExamCard extends StatelessWidget {
         _buildStatItem(
           context,
           icon: Icons.help_outline_rounded,
-          label: '${exam.totalQuestions} Qs',
+          label: '${widget.exam.totalQuestions} Qs',
           color: colorScheme.onSurfaceVariant,
         ),
         _buildStatItem(
           context,
           icon: Icons.timer_outlined,
-          label: '${exam.durationMinutes} mins',
+          label: '${widget.exam.durationMinutes} mins',
           color: colorScheme.onSurfaceVariant,
         ),
         _buildStatItem(
           context,
           icon: Icons.emoji_events_outlined,
-          label: '${exam.totalMarks} Marks',
+          label: '${widget.exam.totalMarks} Marks',
           color: colorScheme.onSurfaceVariant,
         ),
       ],
@@ -230,7 +262,7 @@ class StudentExamCard extends StatelessWidget {
     );
   }
 
-  /// Builds the full-width previous score banner showing score / totalMarks.
+  /// Standard previous score banner for grand mock exams.
   Widget _buildPreviousScoreContainer(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
@@ -267,12 +299,290 @@ class StudentExamCard extends StatelessWidget {
             ],
           ),
           Text(
-            '${exam.previousScore} / ${exam.totalMarks}',
+            '${widget.exam.latestScore ?? widget.exam.previousScore} / ${widget.exam.totalMarks}',
             style: theme.textTheme.bodyMedium?.copyWith(
               color: colorScheme.primary,
               fontWeight: FontWeight.w800,
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  /// Enhanced result section for completed Course Test cards.
+  ///
+  /// Displays:
+  /// - Latest Score (shows existing score where available)
+  /// - Best Score
+  /// - Total Attempts
+  /// - Attempt History expandable toggle & layout
+  Widget _buildCourseTestResultSection(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    final attempts = ExamAttemptHistoryResolver.resolve(
+      exam: widget.exam,
+      availableResults: widget.availableResults,
+    );
+
+    final num? latestScoreNum = widget.exam.latestScore ??
+        widget.exam.previousScore ??
+        (attempts.isNotEmpty ? attempts.last.score : null);
+
+    final num bestScoreNum = widget.exam.bestScore ??
+        (attempts.isNotEmpty
+            ? attempts.map((a) => a.score).reduce((a, b) => a > b ? a : b)
+            : (latestScoreNum ?? 0));
+
+    final int totalAttemptsCount = widget.exam.totalAttempts > 0
+        ? widget.exam.totalAttempts
+        : attempts.length;
+
+    final String latestScoreText = latestScoreNum != null
+        ? '$latestScoreNum / ${widget.exam.totalMarks}'
+        : '-- / ${widget.exam.totalMarks}';
+
+    final String bestScoreText = '$bestScoreNum / ${widget.exam.totalMarks}';
+
+    return Container(
+      key: const Key('course_test_result_section'),
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colorScheme.primaryContainer.withValues(alpha: 0.22),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: colorScheme.primary.withValues(alpha: 0.18),
+          width: 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // -------------------------------------------------------------
+          // Header: "Result Overview" + Attempt History Toggle Button
+          // -------------------------------------------------------------
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.analytics_outlined,
+                    size: 16,
+                    color: colorScheme.primary,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Result Overview',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurface,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
+              InkWell(
+                key: Key('attempt_history_toggle_${widget.exam.id}'),
+                onTap: () {
+                  setState(() {
+                    _isHistoryExpanded = !_isHistoryExpanded;
+                  });
+                },
+                borderRadius: BorderRadius.circular(6),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _isHistoryExpanded ? 'Hide History' : 'Attempt History',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colorScheme.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      Icon(
+                        _isHistoryExpanded
+                            ? Icons.keyboard_arrow_up_rounded
+                            : Icons.keyboard_arrow_down_rounded,
+                        size: 16,
+                        color: colorScheme.primary,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+
+          // -------------------------------------------------------------
+          // 3 Metric Tiles: Latest Score, Best Score, Total Attempts
+          // -------------------------------------------------------------
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final isNarrow = constraints.maxWidth < 360;
+
+              if (isNarrow) {
+                return Column(
+                  children: [
+                    _buildStatTile(
+                      context,
+                      icon: Icons.flag_outlined,
+                      title: 'Latest Score',
+                      subtitle: 'Previous Score',
+                      value: latestScoreText,
+                    ),
+                    const SizedBox(height: 6),
+                    _buildStatTile(
+                      context,
+                      icon: Icons.emoji_events_outlined,
+                      title: 'Best Score',
+                      value: bestScoreText,
+                    ),
+                    const SizedBox(height: 6),
+                    _buildStatTile(
+                      context,
+                      icon: Icons.replay_rounded,
+                      title: 'Total Attempts',
+                      value: '$totalAttemptsCount',
+                    ),
+                  ],
+                );
+              }
+
+              return Row(
+                children: [
+                  Expanded(
+                    child: _buildStatTile(
+                      context,
+                      icon: Icons.flag_outlined,
+                      title: 'Latest Score',
+                      subtitle: 'Previous Score',
+                      value: latestScoreText,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: _buildStatTile(
+                      context,
+                      icon: Icons.emoji_events_outlined,
+                      title: 'Best Score',
+                      value: bestScoreText,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: _buildStatTile(
+                      context,
+                      icon: Icons.replay_rounded,
+                      title: 'Total Attempts',
+                      value: '$totalAttemptsCount',
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+
+          // -------------------------------------------------------------
+          // Expandable Attempt History Layout
+          // -------------------------------------------------------------
+          if (_isHistoryExpanded) ...[
+            const SizedBox(height: 12),
+            const Divider(height: 1),
+            const SizedBox(height: 10),
+            AttemptHistoryView(
+              attempts: attempts,
+              showPreviewBanner: attempts.any((a) => a.isPreview),
+              onViewResult: widget.onViewResultWithId,
+              onOpenFullDialog: () {
+                AttemptHistoryDialog.show(
+                  context: context,
+                  exam: widget.exam,
+                  attempts: attempts,
+                  onViewResult: widget.onViewResultWithId,
+                );
+              },
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStatTile(
+    BuildContext context, {
+    required IconData icon,
+    required String title,
+    String? subtitle,
+    required String value,
+  }) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      decoration: BoxDecoration(
+        color: colorScheme.surface.withValues(alpha: 0.9),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: colorScheme.outlineVariant.withValues(alpha: 0.5),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 12, color: colorScheme.onSurfaceVariant),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  title,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            value,
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: colorScheme.primary,
+              fontSize: 12,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          if (subtitle != null) ...[
+            const SizedBox(height: 2),
+            Text(
+              subtitle,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: colorScheme.onSurfaceVariant.withValues(alpha: 0.75),
+                fontSize: 9,
+                fontWeight: FontWeight.w500,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
         ],
       ),
     );
@@ -289,13 +599,13 @@ class StudentExamCard extends StatelessWidget {
     final Color borderColor;
     final IconData icon;
 
-    if (exam.isCompleted) {
+    if (widget.exam.isCompleted) {
       label = 'Completed';
       bgColor = const Color(0xFFDCFCE7); // Soft Green
       textColor = const Color(0xFF15803D); // Forest Green
       borderColor = const Color(0xFF86EFAC);
       icon = Icons.check_circle_outline_rounded;
-    } else if (exam.isInProgress) {
+    } else if (widget.exam.isInProgress) {
       label = 'In Progress';
       bgColor = const Color(0xFFFEF3C7); // Soft Amber
       textColor = const Color(0xFFB45309); // Dark Amber
@@ -334,17 +644,101 @@ class StudentExamCard extends StatelessWidget {
     );
   }
 
-  /// Builds the primary action button based on the actual status:
-  /// - Completed: 'View Result >'
+  /// Triggers the Reattempt confirmation dialog prior to callback execution.
+  Future<void> _handleReattemptPressed() async {
+    if (widget.onReattempt != null) {
+      widget.onReattempt!();
+      return;
+    }
+
+    final confirmed = await ReattemptConfirmationDialog.show(
+      context: context,
+      exam: widget.exam,
+      courseLabel: widget.courseLabel,
+    );
+
+    if (confirmed == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Reattempt confirmed for "${widget.exam.title}".',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  /// Builds the action button(s):
+  /// - Completed Course Test: BOTH 'View Result >' AND 'Reattempt'
+  /// - Completed Grand Mock: 'View Result >'
   /// - In Progress: 'Continue Test >'
   /// - Not Started: 'Start Test >'
   Widget _buildActionButton(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final bool isCourse = _isCourseTest;
 
-    if (exam.isCompleted) {
+    if (widget.exam.isCompleted) {
+      if (isCourse) {
+        return Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            OutlinedButton.icon(
+              key: Key('view_result_button_${widget.exam.id}'),
+              onPressed: widget.onViewResult ?? widget.onActionPressed,
+              icon: const Icon(Icons.analytics_outlined, size: 15),
+              label: const Text('View Result >'),
+              style: OutlinedButton.styleFrom(
+                side: BorderSide(
+                  color: colorScheme.primary,
+                  width: 1.5,
+                ),
+                foregroundColor: colorScheme.primary,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                textStyle: theme.textTheme.labelMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
+                ),
+              ),
+            ),
+            ElevatedButton.icon(
+              key: Key('reattempt_button_${widget.exam.id}'),
+              onPressed: _handleReattemptPressed,
+              icon: const Icon(Icons.replay_rounded, size: 15),
+              label: const Text('Reattempt'),
+              style: ElevatedButton.styleFrom(
+                elevation: 0,
+                backgroundColor: colorScheme.primary,
+                foregroundColor: colorScheme.onPrimary,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                textStyle: theme.textTheme.labelMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
+                ),
+              ),
+            ),
+          ],
+        );
+      }
+
       return OutlinedButton.icon(
-        onPressed: onViewResult ?? onActionPressed,
+        key: Key('view_result_button_${widget.exam.id}'),
+        onPressed: widget.onViewResult ?? widget.onActionPressed,
         icon: const Icon(Icons.analytics_outlined, size: 15),
         label: const Text('View Result >'),
         style: OutlinedButton.styleFrom(
@@ -368,9 +762,9 @@ class StudentExamCard extends StatelessWidget {
       );
     }
 
-    if (exam.isInProgress) {
+    if (widget.exam.isInProgress) {
       return ElevatedButton.icon(
-        onPressed: onContinueTest ?? onActionPressed,
+        onPressed: widget.onContinueTest ?? widget.onActionPressed,
         icon: const Icon(Icons.play_circle_outline_rounded, size: 15),
         label: const Text('Continue Test >'),
         style: ElevatedButton.styleFrom(
@@ -393,10 +787,10 @@ class StudentExamCard extends StatelessWidget {
     }
 
     return ElevatedButton(
-      onPressed: onStartTest ??
-          onActionPressed ??
+      onPressed: widget.onStartTest ??
+          widget.onActionPressed ??
           () {
-            debugPrint('Exam selected: ${exam.id} (${exam.title})');
+            debugPrint('Exam selected: ${widget.exam.id} (${widget.exam.title})');
           },
       style: ElevatedButton.styleFrom(
         elevation: 0,
@@ -447,7 +841,8 @@ String? resolveStudentExamCourseLabel(
 
   // 3. Exam course names list
   if (exam.courseNames.isNotEmpty) {
-    final validNames = exam.courseNames.where((n) => n.trim().isNotEmpty).toList();
+    final validNames =
+        exam.courseNames.where((n) => n.trim().isNotEmpty).toList();
     if (validNames.isNotEmpty) return validNames.join(', ');
   }
 

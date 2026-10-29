@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:student_frontend/core/constants/api_constants.dart';
 import 'package:student_frontend/models/active_exam_model.dart';
+import 'package:student_frontend/models/exam_eligibility_model.dart';
 import 'package:student_frontend/models/student_exam_model.dart';
 import 'package:student_frontend/models/test_result_model.dart';
 import 'package:student_frontend/models/auth_model.dart';
@@ -10,6 +11,8 @@ import 'package:student_frontend/models/student_result_model.dart';
 import 'package:student_frontend/services/auth_service.dart';
 import 'package:student_frontend/services/authenticated_http_client.dart';
 import 'package:student_frontend/services/student_result_service.dart';
+import 'package:student_frontend/utils/document_viewer_utils.dart';
+import 'package:student_frontend/widgets/mock_test/answer_key_dialog.dart';
 
 /// Service responsible for fetching available mock exams, starting exam sessions,
 /// and submitting test answers.
@@ -168,14 +171,16 @@ class StudentExamService {
   Future<List<StudentExamModel>> getAvailableExams({
     String? token,
     String? testType,
+    int? page,
+    int? limit,
   }) async {
-    final cacheKey = '${token ?? ''}|${testType ?? ''}';
+    final cacheKey = '${token ?? ''}|${testType ?? ''}|${page ?? ''}|${limit ?? ''}';
     if (_inFlightExams.containsKey(cacheKey)) {
       debugPrint('StudentExamService: Deduplicating in-flight getAvailableExams: $cacheKey');
       return _inFlightExams[cacheKey]!;
     }
 
-    final future = _getAvailableExamsInternal(token: token, testType: testType);
+    final future = _getAvailableExamsInternal(token: token, testType: testType, page: page, limit: limit);
     _inFlightExams[cacheKey] = future;
     try {
       final res = await future;
@@ -188,8 +193,10 @@ class StudentExamService {
   Future<List<StudentExamModel>> _getAvailableExamsInternal({
     String? token,
     String? testType,
+    int? page,
+    int? limit,
   }) async {
-    final cacheKey = '${token ?? ''}|${testType ?? ''}';
+    final cacheKey = '${token ?? ''}|${testType ?? ''}|${page ?? ''}|${limit ?? ''}';
     // Canonicalize the type key so comparisons are case-insensitive.
     final String normalizedType = (testType ?? '').trim().toLowerCase();
     final bool isGrandMock =
@@ -201,6 +208,12 @@ class StudentExamService {
     final Map<String, String> queryParams = {};
     if (testType != null && testType.trim().isNotEmpty) {
       queryParams['testType'] = testType.trim();
+    }
+    if (page != null && page > 0) {
+      queryParams['page'] = page.toString();
+    }
+    if (limit != null && limit > 0) {
+      queryParams['limit'] = limit.toString();
     }
     // OPTION A: Cache-busting query parameter dynamically generated for Course Test
     // requests to prevent browsers/proxies from returning unusable 304 on fresh page loads.
@@ -586,7 +599,19 @@ class StudentExamService {
     };
 
     try {
-      final response = await _client.get(url, headers: headers);
+      http.Response response;
+      try {
+        response = await _client.post(
+          url,
+          headers: headers,
+          body: json.encode({}),
+        );
+        if (response.statusCode == 405) {
+          response = await _client.get(url, headers: headers);
+        }
+      } catch (_) {
+        response = await _client.get(url, headers: headers);
+      }
       debugPrint('startExam status: ${response.statusCode}');
       debugPrint('startExam body: ${response.body}');
 
@@ -760,9 +785,27 @@ class StudentExamService {
   /// Returns raw binary PDF bytes ([List<int>]). The PDF watermark is owned by
   /// the backend because this client does not generate or parse PDF pages.
   /// Throws an [Exception] if session token is missing or if the backend returns an error.
-  Future<List<int>> downloadAnswerKeyPdf(String examId) async {
-    final String url = ApiConstants.studentAnswerKeyDownload(examId);
-    debugPrint('StudentExamService.downloadAnswerKeyPdf → GET $url');
+  static final Map<String, Future<List<AnswerKeyItem>>> _inFlightAnswerKeys = {};
+
+  /// Downloads the backend-generated answer key PDF binary data for [examId].
+  /// Optionally passes [resultId] to retrieve the attempt-specific answer key PDF,
+  /// avoiding falling back to the latest attempt when reviewing past attempts.
+  /// If [isUnani] is true, calls the dedicated Unani exam answer-key download endpoint.
+  Future<List<int>> downloadAnswerKeyPdf(
+    String examId, {
+    String? resultId,
+    bool isUnani = false,
+  }) async {
+    final String cleanExamId = examId.trim();
+    final String? cleanResultId =
+        (resultId != null && resultId.trim().isNotEmpty) ? resultId.trim() : null;
+
+    final String url = isUnani
+        ? ApiConstants.unaniExamAnswerKeyDownload(cleanExamId, cleanResultId)
+        : ApiConstants.studentAnswerKeyDownload(cleanExamId, cleanResultId);
+
+    debugPrint(
+        'StudentExamService.downloadAnswerKeyPdf → GET $url (resultId=$cleanResultId, isUnani=$isUnani)');
 
     final String? authToken = await _getAuthToken();
 
@@ -803,6 +846,355 @@ class StudentExamService {
       }
     } catch (e) {
       debugPrint('Error in StudentExamService.downloadAnswerKeyPdf: $e');
+      rethrow;
+    }
+  }
+
+  /// Fetches answer key JSON data from the backend and parses it into [AnswerKeyItem]s.
+  /// Deduplicates concurrent in-flight requests for the same exam, attempt, and exam type.
+  Future<List<AnswerKeyItem>> fetchAnswerKeyItems(
+    String examId, {
+    String? resultId,
+    bool isUnani = false,
+  }) async {
+    final cleanExamId = examId.trim();
+    final cleanResultId =
+        (resultId != null && resultId.trim().isNotEmpty) ? resultId.trim() : null;
+    final cacheKey = '$cleanExamId|${cleanResultId ?? ''}|$isUnani';
+
+    if (_inFlightAnswerKeys.containsKey(cacheKey)) {
+      debugPrint(
+          'StudentExamService: Deduplicating in-flight fetchAnswerKeyItems: $cacheKey');
+      return _inFlightAnswerKeys[cacheKey]!;
+    }
+
+    final future = _fetchAnswerKeyItemsInternal(
+      cleanExamId,
+      resultId: cleanResultId,
+      isUnani: isUnani,
+    );
+    _inFlightAnswerKeys[cacheKey] = future;
+    try {
+      final res = await future;
+      return res;
+    } finally {
+      _inFlightAnswerKeys.remove(cacheKey);
+    }
+  }
+
+  Future<List<AnswerKeyItem>> _fetchAnswerKeyItemsInternal(
+    String examId, {
+    String? resultId,
+    bool isUnani = false,
+  }) async {
+    final String url = isUnani
+        ? ApiConstants.unaniExamAnswerKey(examId, resultId)
+        : ApiConstants.studentAnswerKey(examId, resultId);
+
+    debugPrint('StudentExamService.fetchAnswerKeyItems → GET $url');
+
+    final String? authToken = await _getAuthToken();
+    if (authToken == null || authToken.trim().isEmpty) {
+      throw Exception('Session expired. Please log in again.');
+    }
+
+    final Map<String, String> headers = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'Authorization': 'Bearer $authToken',
+    };
+
+    try {
+      final response = await _client.get(Uri.parse(url), headers: headers);
+      debugPrint('fetchAnswerKeyItems status: ${response.statusCode}');
+
+      if (response.statusCode == 200) {
+        final decoded = json.decode(response.body);
+        final dynamic rawData = (decoded is Map<String, dynamic>)
+            ? (decoded['data'] ?? decoded)
+            : decoded;
+
+        List<dynamic> rawQuestions = [];
+        if (rawData is Map<String, dynamic>) {
+          if (rawData['questions'] is List) {
+            rawQuestions = rawData['questions'] as List;
+          } else if (rawData['answers'] is List) {
+            rawQuestions = rawData['answers'] as List;
+          }
+        } else if (rawData is List) {
+          rawQuestions = rawData;
+        }
+
+        final List<AnswerKeyItem> items = [];
+        for (int i = 0; i < rawQuestions.length; i++) {
+          final item = rawQuestions[i];
+          if (item is! Map) continue;
+
+          final itemMap = Map<String, dynamic>.from(item);
+          final String qId =
+              (itemMap['questionId'] ?? itemMap['_id'] ?? itemMap['id'] ?? '$i')
+                  .toString()
+                  .trim();
+          final String qText = (itemMap['questionText'] ??
+                  itemMap['question'] ??
+                  itemMap['title'] ??
+                  'Question ${i + 1}')
+              .toString();
+
+          final options = parseCanonicalOptions(itemMap['options'], itemMap);
+
+          final rawCorrect = (itemMap['correctOption'] ??
+                  itemMap['correctAnswer'] ??
+                  itemMap['correct'] ??
+                  '')
+              .toString();
+          final rawSelected = (itemMap['selectedOption'] ??
+                  itemMap['selectedAnswer'] ??
+                  itemMap['studentAnswer'] ??
+                  itemMap['studentSelectedOption'] ??
+                  '')
+              .toString();
+
+          final canonicalCorrectKey =
+              normalizeCanonicalOptionKey(rawCorrect, options);
+          final selectedResolution =
+              resolveOptionTextAndKey(rawSelected, options);
+          final correctResolution = resolveOptionTextAndKey(
+              canonicalCorrectKey.isNotEmpty ? canonicalCorrectKey : rawCorrect,
+              options);
+
+          final resolvedCorrectKey = canonicalCorrectKey.isNotEmpty
+              ? canonicalCorrectKey
+              : (correctResolution.key.isNotEmpty
+                  ? correctResolution.key
+                  : rawCorrect);
+
+          final bool isAnswered =
+              selectedResolution.key.isNotEmpty || rawSelected.trim().isNotEmpty;
+          final bool isCorrect = itemMap['isCorrect'] is bool
+              ? itemMap['isCorrect'] as bool
+              : (isAnswered &&
+                  isAnswerCorrect(
+                    selectedOption: rawSelected,
+                    correctOption: resolvedCorrectKey,
+                    options: options,
+                    isCorrectFromBackend: itemMap['isCorrect'] == true,
+                  ));
+
+          String? itemImageUrl;
+          final dynamic rawImg =
+              itemMap['imageUrl'] ?? itemMap['image_url'] ?? itemMap['image'];
+          if (rawImg is String && rawImg.trim().isNotEmpty) {
+            itemImageUrl = DocumentViewerUtils.resolveUrl(rawImg.trim());
+          }
+
+          final String? explanation =
+              (itemMap['explanation'] ?? itemMap['explanationText'])?.toString();
+
+          items.add(AnswerKeyItem(
+            index: i + 1,
+            questionId: qId,
+            questionText: qText,
+            options: options,
+            selectedOption: selectedResolution.key.isNotEmpty
+                ? selectedResolution.key
+                : rawSelected.trim(),
+            correctOption: resolvedCorrectKey,
+            isCorrect: isCorrect,
+            isAnswered: isAnswered,
+            explanation: (explanation != null && explanation.trim().isNotEmpty)
+                ? explanation
+                : null,
+            imageUrl: itemImageUrl,
+          ));
+        }
+
+        return items;
+      } else {
+        String errorMessage =
+            'Failed to fetch answer key (Status: ${response.statusCode}).';
+        try {
+          final decoded = json.decode(response.body);
+          if (decoded is Map<String, dynamic>) {
+            errorMessage = decoded['message'] as String? ??
+                decoded['error'] as String? ??
+                errorMessage;
+          }
+        } catch (_) {}
+        throw Exception(errorMessage);
+      }
+    } catch (e) {
+      debugPrint('Error in StudentExamService.fetchAnswerKeyItems: $e');
+      rethrow;
+    }
+  }
+
+  /// Fetches historical exam attempts for a specific Unani exam.
+  /// Calls GET `/api/unani-exams/:examId/results`.
+  Future<List<Map<String, dynamic>>> getUnaniExamHistory(String examId) async {
+    final String? authToken = await _getAuthToken();
+    if (authToken == null || authToken.trim().isEmpty) {
+      throw Exception('Session expired. Please log in again.');
+    }
+
+    final Uri url = Uri.parse(ApiConstants.unaniExamResults(examId));
+    debugPrint('StudentExamService.getUnaniExamHistory → GET $url');
+
+    final Map<String, String> headers = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'Authorization': 'Bearer $authToken',
+    };
+
+    try {
+      final response = await _client.get(url, headers: headers);
+      debugPrint('getUnaniExamHistory status: ${response.statusCode}');
+
+      if (response.statusCode == 200) {
+        final decoded = json.decode(response.body);
+        List<dynamic> rawList = [];
+        if (decoded is Map<String, dynamic>) {
+          final dynamic data = decoded['data'] ?? decoded['results'];
+          if (data is List) {
+            rawList = data;
+          } else if (data is Map<String, dynamic> && data['rankings'] is List) {
+            rawList = data['rankings'] as List;
+          }
+        } else if (decoded is List) {
+          rawList = decoded;
+        }
+
+        return rawList.whereType<Map<String, dynamic>>().toList();
+      } else {
+        throw Exception(
+            'Failed to fetch Unani exam history (Status: ${response.statusCode}).');
+      }
+    } catch (e) {
+      debugPrint('Error in StudentExamService.getUnaniExamHistory: $e');
+      rethrow;
+    }
+  }
+
+  /// Fetches student's calculated result for a Unani exam (or specific attempt by [resultId]).
+  /// Calls GET `/api/unani-exams/:examId/results/:resultId` or `/api/unani-exams/student/:examId/result`.
+  Future<Map<String, dynamic>?> getUnaniStudentResult(String examId,
+      {String? resultId}) async {
+    final String? authToken = await _getAuthToken();
+    if (authToken == null || authToken.trim().isEmpty) {
+      throw Exception('Session expired. Please log in again.');
+    }
+
+    final Uri url = (resultId != null && resultId.trim().isNotEmpty)
+        ? Uri.parse(ApiConstants.unaniExamResultById(examId, resultId.trim()))
+        : Uri.parse(ApiConstants.unaniExamStudentResult(examId));
+
+    debugPrint('StudentExamService.getUnaniStudentResult → GET $url');
+
+    final Map<String, String> headers = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'Authorization': 'Bearer $authToken',
+    };
+
+    try {
+      final response = await _client.get(url, headers: headers);
+      debugPrint('getUnaniStudentResult status: ${response.statusCode}');
+
+      if (response.statusCode == 200) {
+        final decoded = json.decode(response.body);
+        if (decoded is Map<String, dynamic>) {
+          final dynamic data = decoded['data'] ?? decoded;
+          if (data is Map<String, dynamic>) {
+            return data;
+          }
+        }
+        return null;
+      } else {
+        String errorMessage =
+            'Failed to fetch Unani result (Status: ${response.statusCode}).';
+        try {
+          final decoded = json.decode(response.body);
+          if (decoded is Map<String, dynamic>) {
+            errorMessage =
+                decoded['message'] as String? ?? errorMessage;
+          }
+        } catch (_) {}
+        throw Exception(errorMessage);
+      }
+    } catch (e) {
+      debugPrint('Error in StudentExamService.getUnaniStudentResult: $e');
+      rethrow;
+    }
+  }
+  /// Checks whether the student is eligible to reattempt the exam [examId].
+  ///
+  /// GET /api/student/exams/:id/eligibility
+  /// Includes Authorization: Bearer \<token>\ header.
+  /// Returns parsed [ExamEligibilityModel] with eligibility metrics and reasons.
+  Future<ExamEligibilityModel> checkReattemptEligibility(String examId) async {
+    final String url = ApiConstants.studentExamEligibility(examId);
+    debugPrint('StudentExamService.checkReattemptEligibility ? GET $url');
+
+    final String? authToken = await _getAuthToken();
+    if (authToken == null || authToken.trim().isEmpty) {
+      throw Exception('Session expired. Please log in again.');
+    }
+
+    final Map<String, String> headers = {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      'Authorization': 'Bearer $authToken',
+    };
+
+    try {
+      final response = await _client.get(Uri.parse(url), headers: headers);
+      debugPrint('checkReattemptEligibility status: ${response.statusCode}');
+      debugPrint('checkReattemptEligibility body: ${response.body}');
+
+      Map<String, dynamic> responseData = {};
+      if (response.body.isNotEmpty) {
+        try {
+          final decoded = json.decode(response.body);
+          if (decoded is Map<String, dynamic>) {
+            responseData = decoded;
+          }
+        } catch (e) {
+          debugPrint('JSON decode error in checkReattemptEligibility: $e');
+        }
+      }
+
+      if (response.statusCode == 200) {
+        return ExamEligibilityModel.fromJson(responseData);
+      } else if (response.statusCode == 400 || response.statusCode == 403) {
+        final model = ExamEligibilityModel.fromJson(responseData);
+        final String? msg = responseData['message'] as String? ??
+            responseData['reason'] as String?;
+        return ExamEligibilityModel(
+          eligible: false,
+          isReattempt: model.isReattempt,
+          totalAttempts: model.totalAttempts,
+          maxAttempts: model.maxAttempts,
+          attemptsRemaining: model.attemptsRemaining,
+          hasInProgressAttempt: model.hasInProgressAttempt,
+          latestScore: model.latestScore,
+          bestScore: model.bestScore,
+          message: model.message ?? msg,
+          reason: model.reason ??
+              msg ??
+              'You are not eligible to reattempt this exam.',
+        );
+      } else if (response.statusCode == 404) {
+        final String msg = responseData['message'] as String? ??
+            'Eligibility check endpoint not found or exam not found.';
+        throw Exception(msg);
+      } else {
+        final String errorMessage = responseData['message'] as String? ??
+            responseData['error'] as String? ??
+            'Failed to check exam eligibility (Status: ${response.statusCode}).';
+        throw Exception(errorMessage);
+      }
+    } catch (e) {
+      debugPrint('Error in StudentExamService.checkReattemptEligibility: $e');
       rethrow;
     }
   }

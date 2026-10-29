@@ -836,6 +836,9 @@ Future<void> showAnswerKeyModal({
   int? totalCorrect,
   int? totalWrong,
   String? examId,
+  String? resultId,
+  bool isUnani = false,
+  String? studentName,
 }) {
   final isMobile = MediaQuery.of(context).size.width < 640;
 
@@ -850,6 +853,9 @@ Future<void> showAnswerKeyModal({
         totalCorrect: totalCorrect,
         totalWrong: totalWrong,
         examId: examId,
+        resultId: resultId,
+        isUnani: isUnani,
+        studentName: studentName,
       ),
     );
   } else {
@@ -871,6 +877,9 @@ Future<void> showAnswerKeyModal({
               totalCorrect: totalCorrect,
               totalWrong: totalWrong,
               examId: examId,
+              resultId: resultId,
+              isUnani: isUnani,
+              studentName: studentName,
             ),
           ),
         ),
@@ -888,6 +897,9 @@ class AnswerKeyDialogContent extends StatefulWidget {
   final int? totalCorrect;
   final int? totalWrong;
   final String? examId;
+  final String? resultId;
+  final bool isUnani;
+  final String? studentName;
 
   const AnswerKeyDialogContent({
     super.key,
@@ -896,6 +908,9 @@ class AnswerKeyDialogContent extends StatefulWidget {
     this.totalCorrect,
     this.totalWrong,
     this.examId,
+    this.resultId,
+    this.isUnani = false,
+    this.studentName,
   });
 
   @override
@@ -907,6 +922,49 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
   String _searchQuery = '';
   final TextEditingController _searchController = TextEditingController();
   bool _isDownloadingPdf = false;
+  late List<AnswerKeyItem> _items = List.from(widget.items);
+  bool _isLoading = false;
+  String? _loadError;
+
+  @override
+  void initState() {
+    super.initState();
+    _items = List.from(widget.items);
+    if (_items.isEmpty && widget.examId != null && widget.examId!.trim().isNotEmpty) {
+      _loadAnswerKey();
+    }
+  }
+
+  Future<void> _loadAnswerKey() async {
+    final examId = widget.examId;
+    if (examId == null || examId.trim().isEmpty) return;
+
+    setState(() {
+      _isLoading = true;
+      _loadError = null;
+    });
+
+    try {
+      final fetched = await StudentExamService().fetchAnswerKeyItems(
+        examId.trim(),
+        resultId: widget.resultId,
+        isUnani: widget.isUnani,
+      );
+      if (mounted) {
+        setState(() {
+          _items = fetched;
+          _isLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _loadError = e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
+        });
+      }
+    }
+  }
 
   Future<void> _downloadPdf() async {
     final examId = widget.examId;
@@ -918,15 +976,20 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
 
     try {
       List<int> bytes;
-      if (widget.items.isNotEmpty) {
+      if (_items.isNotEmpty) {
         bytes = await AnswerKeyPdfService.generateAnswerKeyPdf(
           examTitle: widget.examTitle,
-          items: widget.items,
+          items: _items,
+          studentName: widget.studentName,
           totalCorrect: widget.totalCorrect,
-          totalQuestions: widget.items.length,
+          totalQuestions: _items.length,
         );
       } else if (examId != null && examId.isNotEmpty) {
-        bytes = await StudentExamService().downloadAnswerKeyPdf(examId);
+        bytes = await StudentExamService().downloadAnswerKeyPdf(
+          examId,
+          resultId: widget.resultId,
+          isUnani: widget.isUnani,
+        );
       } else {
         throw Exception('Exam data not available for download.');
       }
@@ -979,7 +1042,7 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
   }
 
   List<AnswerKeyItem> get _filteredItems {
-    return widget.items.where((item) {
+    return _items.where((item) {
       // 1. Filter match
       switch (_currentFilter) {
         case _AnswerKeyFilter.all:
@@ -1015,11 +1078,10 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
-    final int correctCount = widget.items.where((i) => i.isCorrect).length;
-    final int answeredCount = widget.items.where((i) => i.isAnswered).length;
-    final int wrongCount =
-        widget.items.where((i) => i.isAnswered && !i.isCorrect).length;
-    final int unansweredCount = widget.items.length - answeredCount;
+    final int correctCount = widget.totalCorrect ?? _items.where((i) => i.isCorrect).length;
+    final int answeredCount = _items.where((i) => i.isAnswered).length;
+    final int wrongCount = widget.totalWrong ?? _items.where((i) => i.isAnswered && !i.isCorrect).length;
+    final int unansweredCount = _items.length - answeredCount;
 
     return Container(
       color: colorScheme.surface,
@@ -1266,37 +1328,87 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
           // 3. QUESTIONS LIST SECTION
           // -------------------------------------------------------------
           Expanded(
-            child: _filteredItems.isEmpty
+            child: _isLoading
                 ? Center(
                     child: Padding(
                       padding: const EdgeInsets.all(32.0),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
-                            Icons.search_off_rounded,
-                            size: 44,
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                          const SizedBox(height: 12),
+                          const CircularProgressIndicator(),
+                          const SizedBox(height: 16),
                           Text(
-                            'No questions match the criteria',
+                            'Loading answer key...',
                             style: theme.textTheme.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.w600,
+                              color: colorScheme.onSurfaceVariant,
                             ),
                           ),
                         ],
                       ),
                     ),
                   )
-                : ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                    itemCount: _filteredItems.length,
-                    itemBuilder: (context, index) {
-                      final item = _filteredItems[index];
-                      return _buildQuestionCard(context, item);
-                    },
-                  ),
+                : _loadError != null && _items.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(32.0),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.error_outline_rounded,
+                                size: 44,
+                                color: colorScheme.error,
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                _loadError!,
+                                textAlign: TextAlign.center,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: colorScheme.error,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 16),
+                              FilledButton.icon(
+                                onPressed: _loadAnswerKey,
+                                icon: const Icon(Icons.refresh_rounded, size: 18),
+                                label: const Text('Retry'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : _filteredItems.isEmpty
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(32.0),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.search_off_rounded,
+                                    size: 44,
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    'No questions match the criteria',
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                        : ListView.builder(
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                            itemCount: _filteredItems.length,
+                            itemBuilder: (context, index) {
+                              final item = _filteredItems[index];
+                              return _buildQuestionCard(context, item);
+                            },
+                          ),
           ),
 
           // -------------------------------------------------------------
@@ -1789,6 +1901,9 @@ class AnswerKeyBottomSheet extends StatelessWidget {
   final int? totalCorrect;
   final int? totalWrong;
   final String? examId;
+  final String? resultId;
+  final bool isUnani;
+  final String? studentName;
 
   const AnswerKeyBottomSheet({
     super.key,
@@ -1797,6 +1912,9 @@ class AnswerKeyBottomSheet extends StatelessWidget {
     this.totalCorrect,
     this.totalWrong,
     this.examId,
+    this.resultId,
+    this.isUnani = false,
+    this.studentName,
   });
 
   @override
@@ -1835,6 +1953,9 @@ class AnswerKeyBottomSheet extends StatelessWidget {
                 totalCorrect: totalCorrect,
                 totalWrong: totalWrong,
                 examId: examId,
+                resultId: resultId,
+                isUnani: isUnani,
+                studentName: studentName,
               ),
             ),
           ),

@@ -73,7 +73,6 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     super.initState();
     _courseService = widget.courseService ?? CourseService();
     _course = widget.course;
-    _expandedModules[0] = true;
     _fetchCourseDetails();
   }
 
@@ -83,6 +82,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     if (oldWidget.course.id != widget.course.id ||
         oldWidget.course.courseId != widget.course.courseId) {
       _course = widget.course;
+      _expandedModules.clear();
       _fetchCourseDetails();
     } else if (oldWidget.course != widget.course) {
       setState(() {
@@ -128,9 +128,6 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             modules: resolvedModules,
           );
           _courseLoadError = null;
-          if (_course.modules.isNotEmpty) {
-            _expandedModules[0] = true;
-          }
         });
         _hydrateActivityLogs();
         _logContentItemBreakdown(detailedCourse);
@@ -1196,24 +1193,29 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Row(
-                    children: [
-                      const Icon(
-                        Icons.school_rounded,
-                        color: AppColors.primary,
-                        size: 22,
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        'Curriculum Modules & Materials',
-                        style: GoogleFonts.inter(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.textPrimary,
+                  Expanded(
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.school_rounded,
+                          color: AppColors.primary,
+                          size: 22,
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 10),
+                        Flexible(
+                          child: Text(
+                            'Curriculum Modules & Materials',
+                            style: GoogleFonts.inter(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
+                  const SizedBox(width: 8),
                   if (modules.isNotEmpty)
                     TextButton.icon(
                       onPressed: () {

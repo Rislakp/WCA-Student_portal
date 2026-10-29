@@ -196,7 +196,7 @@ void main() {
       expect(find.text('50 Marks'), findsOneWidget);
       expect(find.text('Completed'), findsOneWidget);
       expect(find.text('Previous Score'), findsOneWidget);
-      expect(find.text('42 / 50'), findsOneWidget);
+      expect(find.text('42 / 50'), findsAtLeastNWidgets(1));
 
       final resultButton = find.widgetWithText(OutlinedButton, 'View Result >');
       expect(resultButton, findsOneWidget);
