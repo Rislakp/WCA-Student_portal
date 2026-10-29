@@ -11,6 +11,7 @@ class StudentExamCard extends StatelessWidget {
   final VoidCallback? onStartTest;
   final VoidCallback? onContinueTest;
   final VoidCallback? onViewResult;
+  final VoidCallback? onReattempt;
 
   const StudentExamCard({
     super.key,
@@ -20,6 +21,7 @@ class StudentExamCard extends StatelessWidget {
     this.onStartTest,
     this.onContinueTest,
     this.onViewResult,
+    this.onReattempt,
   });
 
   @override
@@ -235,6 +237,10 @@ class StudentExamCard extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
+    final latest = exam.latestScore ?? exam.previousScore;
+    final best = exam.bestScore ?? exam.previousScore;
+    final attempts = exam.totalAttempts > 0 ? exam.totalAttempts : 1;
+
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -246,33 +252,81 @@ class StudentExamCard extends StatelessWidget {
           width: 1,
         ),
       ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      child: Column(
         children: [
           Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Icon(
-                Icons.analytics_outlined,
-                size: 16,
-                color: colorScheme.primary,
+              Row(
+                children: [
+                  Icon(
+                    Icons.analytics_outlined,
+                    size: 16,
+                    color: colorScheme.primary,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Latest Score',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(width: 6),
               Text(
-                'Previous Score',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
+                '$latest / ${exam.totalMarks}',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colorScheme.primary,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
             ],
           ),
-          Text(
-            '${exam.previousScore} / ${exam.totalMarks}',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: colorScheme.primary,
-              fontWeight: FontWeight.w800,
+          if (best != null && best != latest) ...[
+            const SizedBox(height: 4),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Best Score',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                Text(
+                  '$best / ${exam.totalMarks}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.primary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
             ),
-          ),
+          ],
+          if (attempts > 1) ...[
+            const SizedBox(height: 4),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Total Attempts',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                Text(
+                  '$attempts',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -343,28 +397,57 @@ class StudentExamCard extends StatelessWidget {
     final colorScheme = theme.colorScheme;
 
     if (exam.isCompleted) {
-      return OutlinedButton.icon(
-        onPressed: onViewResult ?? onActionPressed,
-        icon: const Icon(Icons.analytics_outlined, size: 15),
-        label: const Text('View Result >'),
-        style: OutlinedButton.styleFrom(
-          side: BorderSide(
-            color: colorScheme.primary,
-            width: 1.5,
+      return Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          OutlinedButton.icon(
+            onPressed: onViewResult ?? onActionPressed,
+            icon: const Icon(Icons.analytics_outlined, size: 15),
+            label: const Text('View Result >'),
+            style: OutlinedButton.styleFrom(
+              side: BorderSide(
+                color: colorScheme.primary,
+                width: 1.5,
+              ),
+              foregroundColor: colorScheme.primary,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 10,
+              ),
+              textStyle: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+                fontSize: 14,
+              ),
+            ),
           ),
-          foregroundColor: colorScheme.primary,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
+          ElevatedButton.icon(
+            onPressed: onReattempt ?? onStartTest ?? onActionPressed,
+            icon: const Icon(Icons.replay_rounded, size: 15),
+            label: const Text('Reattempt'),
+            style: ElevatedButton.styleFrom(
+              elevation: 0,
+              backgroundColor: colorScheme.primary,
+              foregroundColor: colorScheme.onPrimary,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 10,
+              ),
+              textStyle: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+                fontSize: 14,
+              ),
+            ),
           ),
-          padding: const EdgeInsets.symmetric(
-            horizontal: 14,
-            vertical: 10,
-          ),
-          textStyle: theme.textTheme.labelMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-            fontSize: 14,
-          ),
-        ),
+        ],
       );
     }
 

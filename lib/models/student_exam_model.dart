@@ -25,6 +25,9 @@ class StudentExamModel {
   final String? moduleName;
   final DateTime? createdAt;
   final DateTime? updatedAt;
+  final int totalAttempts;
+  final num? latestScore;
+  final num? bestScore;
 
   const StudentExamModel({
     required this.id,
@@ -52,6 +55,9 @@ class StudentExamModel {
     this.moduleName,
     this.createdAt,
     this.updatedAt,
+    this.totalAttempts = 0,
+    this.latestScore,
+    this.bestScore,
   });
 
   /// Helper getter to check if the student has completed/submitted the exam.
@@ -308,6 +314,18 @@ class StudentExamModel {
           attemptMap?['obtainedMarks'],
     );
 
+    // 4b. Extract attempt & score metrics
+    final num? parsedLatestScore = _asNullableNum(
+      json['latestScore'] ?? json['latest_score'] ?? parsedPreviousScore,
+    );
+    final num? parsedBestScore = _asNullableNum(
+      json['bestScore'] ?? json['best_score'] ?? parsedPreviousScore,
+    );
+    final int parsedTotalAttempts = _asInt(
+      json['totalAttempts'] ?? json['attempts'] ?? json['total_attempts'],
+      fallback: (hasAttempted || completedFlag || submittedFlag || parsedResultId != null || parsedPreviousScore != null) ? 1 : 0,
+    );
+
     // 5. Extract lastAttemptedAt
     final dynamic rawLastAttempted = json['lastAttemptedAt'] ??
         json['last_attempted_at'] ??
@@ -378,7 +396,10 @@ class StudentExamModel {
       durationMinutes: _asInt(json['durationMinutes']),
       totalQuestions: totalQ,
       status: determinedStatus,
-      previousScore: parsedPreviousScore,
+      previousScore: parsedPreviousScore ?? parsedLatestScore,
+      totalAttempts: parsedTotalAttempts,
+      latestScore: parsedLatestScore,
+      bestScore: parsedBestScore,
       totalMarks: _asInt(json['totalMarks'], fallback: calculatedTotalMarks),
       lastAttemptedAt: parsedLastAttemptedAt,
       resultId: parsedResultId,
@@ -428,6 +449,9 @@ class StudentExamModel {
     List<String>? courseNames,
     String? moduleId,
     String? moduleName,
+    int? totalAttempts,
+    num? latestScore,
+    num? bestScore,
     DateTime? createdAt,
     DateTime? updatedAt,
   }) {
@@ -455,6 +479,9 @@ class StudentExamModel {
       courseNames: courseNames ?? this.courseNames,
       moduleId: moduleId ?? this.moduleId,
       moduleName: moduleName ?? this.moduleName,
+      totalAttempts: totalAttempts ?? this.totalAttempts,
+      latestScore: latestScore ?? this.latestScore,
+      bestScore: bestScore ?? this.bestScore,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );

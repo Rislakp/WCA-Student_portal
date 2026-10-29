@@ -55,15 +55,15 @@ class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
   }
 
   /// Handles starting an active exam session by fetching questions and navigating.
-  Future<void> _handleStartExam(StudentExamModel exam) async {
-    // Guard: Prevent re-attempting an already completed exam
-    if (exam.isAttempted) {
+  Future<void> _handleStartExam(StudentExamModel exam, {bool isReattempt = false}) async {
+    // Guard: Prevent accidental start of an already completed exam if NOT explicitly reattempting
+    if (exam.isAttempted && !isReattempt) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: const Text(
-            'This exam has already been completed and cannot be attempted again.',
+            'This exam has already been completed. Click Reattempt to take it again.',
           ),
-          backgroundColor: Theme.of(context).colorScheme.error,
+          backgroundColor: Theme.of(context).colorScheme.primary,
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -630,6 +630,7 @@ class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
                     : null,
                 onStartTest: () => _handleStartExam(exam),
                 onContinueTest: () => _handleStartExam(exam),
+                onReattempt: () => _handleStartExam(exam, isReattempt: true),
                 onViewResult: () {
                   Navigator.of(context).push(
                     MaterialPageRoute(
