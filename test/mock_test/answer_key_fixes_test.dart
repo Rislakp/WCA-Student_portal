@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:student_frontend/core/constants/api_constants.dart';
 import 'package:student_frontend/models/student_exam_model.dart';
@@ -464,6 +463,10 @@ void main() {
       const exam = StudentExamModel(
         id: 'unani_exam_1',
         title: 'Unani Test 1',
+        marksPerQuestion: 1.0,
+        durationMinutes: 60,
+        totalQuestions: 50,
+        status: 'published',
         isUnani: true,
         totalMarks: 50,
       );
@@ -496,3 +499,4 @@ class _MockAuthService extends AuthService {
   @override
   Future<String?> getToken() async => _testToken;
 }
+
