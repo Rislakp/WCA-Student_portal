@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:universal_html/html.dart' as html;
 import 'package:student_frontend/core/theme/app_colors.dart';
+import 'package:student_frontend/core/utils/document_type_helper.dart';
+import 'word_viewer_modal.dart';
 import 'pdf_view_factory_stub.dart'
     if (dart.library.html) 'pdf_view_factory_web.dart';
 
@@ -301,6 +303,21 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
     _loadTimeoutTimer?.cancel();
     _isViewerReady = false;
     _viewerError = null;
+
+    if (DocumentTypeHelper.isWordDocument(url: _currentPdfUrl, title: widget.title)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        Navigator.of(context).pop();
+        WordViewerModal.show(
+          context,
+          fileUrl: _currentPdfUrl,
+          title: widget.title,
+          urlResolver: widget.urlResolver,
+          refreshUrl: widget.refreshPdfUrl,
+        );
+      });
+      return;
+    }
 
     final raw = _currentPdfUrl;
     _viewerUrl = raw.contains('#') ? raw : '$raw#toolbar=0&navpanes=0&view=FitH';

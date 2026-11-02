@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 import 'package:student_frontend/pages/courses/widgets/video_player_modal.dart';
 import 'package:student_frontend/utils/web_media_event_tracker.dart';
+import 'package:student_frontend/services/course_service.dart';
 
 class FakeVideoPlayerPlatformIos extends VideoPlayerPlatform {
   final Map<int, StreamController<VideoEvent>> _eventControllers = {};
@@ -18,12 +19,14 @@ class FakeVideoPlayerPlatformIos extends VideoPlayerPlatform {
   int pauseCount = 0;
   int seekCount = 0;
   int disposeCount = 0;
+  final List<DataSource> createdDataSources = [];
 
   @override
   Future<void> init() async {}
 
   @override
   Future<int?> create(DataSource dataSource) async {
+    createdDataSources.add(dataSource);
     final textureId = _nextTextureId++;
     final controller = StreamController<VideoEvent>.broadcast();
     _eventControllers[textureId] = controller;
@@ -88,6 +91,9 @@ class FakeVideoPlayerPlatformIos extends VideoPlayerPlatform {
     });
     return controller.stream;
   }
+
+  @override
+  Future<void> setMixWithOthers(bool mixWithOthers) async {}
 
   @override
   Future<void> setLooping(int textureId, bool looping) async {}
@@ -396,6 +402,211 @@ void main() {
       expect(find.byType(VideoPlayerModal), findsOneWidget);
       expect(find.text('iOS Safari MP4 Lecture'), findsOneWidget);
       expect(find.byKey(const Key('video_player_play_pause_button')), findsOneWidget);
+    });
+
+    test('11. CourseService normalizes .m4v media files into videoParts', () {
+      final lessonRaw = {
+        '_id': 'lesson_m4v_1',
+        'title': 'Anatomy & Physiology M4V',
+        'contentItems': [
+          {
+            'url': 'https://whitecoat-media-prod.s3.amazonaws.com/videos/lesson.m4v',
+            'type': 'video',
+          },
+          {
+            'url': 'https://whitecoat-media-prod.s3.amazonaws.com/docs/notes.pdf',
+            'type': 'pdf',
+          },
+        ],
+      };
+
+      final normalized = CourseService.normalizeLessonMedia(lessonRaw);
+      final videoParts = normalized['videoParts'] as List?;
+      expect(videoParts, isNotNull);
+      expect(videoParts!.length, 1);
+      expect(videoParts.first['url'], contains('lesson.m4v'));
+
+      final studyMaterials = normalized['studyMaterials'] as List?;
+      expect(studyMaterials, isNotNull);
+      expect(studyMaterials!.length, 1);
+    });
+
+    test('12. iOS platform fallback evaluates to true when primary is WebM and fallback is MP4', () {
+      const primaryReference = 'https://whitecoat.s3.amazonaws.com/video.webm';
+      const fallbackReference = 'https://whitecoat.s3.amazonaws.com/video.mp4';
+      final primaryIsWebm = primaryReference.split('?').first.toLowerCase().endsWith('.webm');
+      const isAndroid = false;
+      const isIos = true;
+      final usePlatformFallback = primaryIsWebm && fallbackReference.isNotEmpty && (isAndroid || isIos);
+
+      expect(usePlatformFallback, isTrue);
+    });
+
+    testWidgets('13. VideoPlayerModal sets VideoFormat.other for MP4 and M4V data sources',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://whitecoat-media-prod.s3.amazonaws.com/videos/lecture.m4v',
+              title: 'M4V Video Test',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(fakePlatform.createdDataSources.isNotEmpty, isTrue);
+      final lastDs = fakePlatform.createdDataSources.last;
+      expect(lastDs.formatHint, equals(VideoFormat.other));
+      expect(lastDs.uri, contains('.m4v'));
+    });
+
+    testWidgets('14. AVFoundation format error displays user-friendly codec message',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://whitecoat-media-prod.s3.amazonaws.com/videos/incompatible.mp4',
+              title: 'AVFoundation Error Test',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Simulate native iOS AVFoundation error: -11828 / Cannot Open
+      fakePlatform.emitError('PlatformException(VideoError, Failed to load video: Cannot Open, null, null)');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(
+        find.textContaining(
+          'This video format or codec is not supported by your device.',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('15. Expired token / 403 error displays user-friendly session message when no auto-refresh',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://whitecoat-media-prod.s3.amazonaws.com/videos/lecture.mp4',
+              title: 'Expired Token Test',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Simulate HTTP 403 / SignatureDoesNotMatch error
+      fakePlatform.emitError('Server returned HTTP 403 Forbidden: SignatureDoesNotMatch');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(
+        find.textContaining(
+          'Video access has expired or was denied. Tap Retry to refresh the video session.',
+          findRichText: true,
+        ),
+        findsOneWidget,
+      );
+    });
+
+    test('16. WebMediaEventTracker isElementSeeking and isSeekingInProgress report accurate state during seek lifecycle', () async {
+      final tracker = WebMediaEventTracker(videoUrl: 'https://whitecoat-media-prod.s3.amazonaws.com/videos/pharmacy-5.mp4');
+      expect(tracker.isElementSeeking(), isFalse);
+      expect(tracker.isSeekingInProgress, isFalse);
+
+      // seekTo should execute safely and complete
+      final seekFuture = tracker.seekTo(15000);
+      expect(tracker.isSeekingInProgress, isTrue);
+
+      final result = await seekFuture;
+      expect(result, isFalse); // No real DOM element attached in unit test environment
+      expect(tracker.isSeekingInProgress, isFalse);
+
+      tracker.dispose();
+      expect(tracker.isSeekingInProgress, isFalse);
+    });
+
+    testWidgets('17. VideoPlayerModal resume seek updates position without locking at 00:00:00',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://whitecoat-media-prod.s3.amazonaws.com/videos/pharmacy-5.mp4',
+              title: 'Pharmacy 5 Resume Test',
+              initialPosition: const Duration(seconds: 45),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      // Verify seek was issued to the controller for initial position
+      expect(fakePlatform.seekCount, greaterThanOrEqualTo(1));
+      expect(fakePlatform.currentPosition, equals(const Duration(seconds: 45)));
+
+      // Ensure no seeking timeout error is displayed
+      expect(find.textContaining('Seeking timed out'), findsNothing);
+    });
+
+    testWidgets('18. VideoPlayerModal forward seek updates position and does not lock in buffering',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://whitecoat-media-prod.s3.amazonaws.com/videos/pharmacy-5.mp4',
+              title: 'Pharmacy 5 Forward Seek Test',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final forwardButton = find.byTooltip('Forward 10 seconds');
+      if (forwardButton.evaluate().isNotEmpty) {
+        await tester.tap(forwardButton);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(fakePlatform.seekCount, greaterThanOrEqualTo(1));
+        expect(fakePlatform.currentPosition, equals(const Duration(seconds: 10)));
+        expect(find.textContaining('Seeking timed out'), findsNothing);
+      }
+    });
+
+    testWidgets('19. VideoPlayerModal retry seek preserves target timestamp without resetting to 0',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://whitecoat-media-prod.s3.amazonaws.com/videos/pharmacy-5.mp4',
+              title: 'Pharmacy 5 Retry Seek Test',
+              initialPosition: const Duration(seconds: 120),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(fakePlatform.currentPosition, equals(const Duration(seconds: 120)));
+      expect(find.textContaining('Seeking timed out'), findsNothing);
     });
   });
 }

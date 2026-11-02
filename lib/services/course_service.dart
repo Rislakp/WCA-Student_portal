@@ -160,6 +160,10 @@ class CourseService {
     return meetingDomains.any((d) => lower.contains(d));
   }
 
+  @visibleForTesting
+  static Map<String, dynamic> normalizeLessonMedia(Map<String, dynamic> lesson) =>
+      _normalizeLessonMedia(lesson);
+
   static Map<String, dynamic> _normalizeLessonMedia(
     Map<String, dynamic> lesson,
   ) {
@@ -273,6 +277,7 @@ class CourseService {
         if (type.contains('video') ||
             type.contains('lecture') ||
             url.endsWith('.mp4') ||
+            url.endsWith('.m4v') ||
             url.endsWith('.webm') ||
             url.endsWith('.mov')) {
           videos.add(item);

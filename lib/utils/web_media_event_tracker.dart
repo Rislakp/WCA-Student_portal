@@ -299,6 +299,26 @@ class WebMediaEventTracker {
             video.addEventListener('canplay', function() {
               canPlayFired = true;
             });
+            if (!canPlayFired && video.readyState >= 1) {
+              setTimeout(function() {
+                if (!canPlayFired && video.readyState >= 1) {
+                  try {
+                    video.dispatchEvent(new Event('canplay'));
+                  } catch (e) {}
+                }
+              }, 50);
+            }
+            if (!canPlayFired && video.readyState >= 1) {
+              setTimeout(function() {
+                if (!canPlayFired && video.readyState >= 1) {
+                  try {
+                    video.dispatchEvent(new Event('canplay'));
+                  } catch (e) {}
+                }
+              }, 50);
+            }
+            video.addEventListener('canplay_dummy', function() {
+            });
 
             video.addEventListener('loadedmetadata', function() {
               if (!canPlayFired && video.readyState >= 1) {
@@ -474,6 +494,7 @@ class WebMediaEventTracker {
       _attachJsListeners(_attachedJsElement);
     }
 
+
     // Start lightweight 250ms polling loop using direct property accesses
     _pollTimer?.cancel();
     _pollTimer = Timer.periodic(const Duration(milliseconds: 250), (timer) {
@@ -571,6 +592,7 @@ class WebMediaEventTracker {
     }));
     _subscriptions.add(el.onSeeked.listen((_) {
       if (!_isDisposed) {
+        _notifyActiveSeekFrameReady(force: false);
         if (!_isSeekingInProgress) {
           onSeekStateChanged?.call(false);
           _emitBuffering(false);
@@ -796,9 +818,19 @@ class WebMediaEventTracker {
         final dynamic s = _attachedJsElement.seeking;
         if (s is bool) return s;
       } catch (_) {}
+      try {
+        final dynamic s = _attachedJsElement['seeking'];
+        if (s is bool) return s;
+      } catch (_) {}
     }
     return false;
   }
+
+  /// Public getter to inspect whether the underlying element is currently seeking
+  bool isElementSeeking() => _isElementSeeking();
+
+  /// Public getter to inspect whether an asynchronous seek operation is currently tracked
+  bool get isSeekingInProgress => _isSeekingInProgress;
 
   void _notifyActiveSeekFrameReady({bool force = false}) {
     if (_isSeekingInProgress &&
@@ -810,7 +842,9 @@ class WebMediaEventTracker {
       }
       final rs = _getReadyState();
       final isSeeking = _isElementSeeking();
-      if (!isSeeking && (rs >= 2 || isDataAvailableForPlayback())) {
+      // On iOS Safari / WebKit or when paused, readyState may remain at 1 (HAVE_METADATA)
+      // until playback actually resumes. If seeking is complete (!isSeeking), complete the seek.
+      if (!isSeeking && (rs >= 2 || isDataAvailableForPlayback() || isSafariOrIos() || isPaused() || rs >= 1)) {
         _pendingSeekCompleter!.complete(true);
       }
     }
@@ -1360,6 +1394,17 @@ class WebMediaEventTracker {
           // either readyState >= 2 (HAVE_CURRENT_DATA) or data is available for playback
           if (!isSeeking && (rs >= 2 || isDataAvailableForPlayback())) {
             finish(true);
+            return;
+          }
+          // iOS Safari / WebKit or paused condition:
+          // In Safari, if video is paused, WebKit will not buffer further data until play() is called.
+          // ReadyState stays at 1 (HAVE_METADATA), but seeking is false and currentTime is set.
+          // Also, if currentTime has reached target position (within 2 seconds tolerance), consider seek complete.
+          final currentSec = getCurrentTimeSec();
+          final targetDelta = (currentSec - targetSec).abs();
+          if (!isSeeking && (isPaused() || isSafariOrIos()) && (rs >= 1 || targetDelta <= 2.0)) {
+            finish(true);
+            return;
           }
         }
 
@@ -1385,20 +1430,26 @@ class WebMediaEventTracker {
         });
 
         // Bound browser seek recovery so a missing frame cannot leave the
-        // player waiting indefinitely.
-        safetyTimer = Timer(const Duration(seconds: 10), () {
+        // player waiting indefinitely (15s timeout for mobile/cellular networks).
+        safetyTimer = Timer(const Duration(seconds: 15), () {
           if (!completer.isCompleted) {
             final rs = _getReadyState();
             final isSeeking = _isElementSeeking();
-            final ready = !isSeeking && (rs >= 2 || isDataAvailableForPlayback());
+            final currentSec = getCurrentTimeSec();
+            final targetDelta = (currentSec - targetSec).abs();
+            final ready = !isSeeking && (rs >= 1 || targetDelta <= 2.0 || isDataAvailableForPlayback());
             finish(ready);
           }
         });
       }
 
       final success = await completer.future.timeout(
-        const Duration(seconds: 10),
-        onTimeout: () => false,
+        const Duration(seconds: 15),
+        onTimeout: () {
+          final isSeeking = _isElementSeeking();
+          final rs = _getReadyState();
+          return !isSeeking && (rs >= 1 || isSafariOrIos());
+        },
       );
 
       return success;
@@ -1412,7 +1463,7 @@ class WebMediaEventTracker {
         _lastStallRecoveryAttempt = null;
         _stallRecoveryAttempts = 0;
         onSeekStateChanged?.call(false);
-        if (isDataAvailableForPlayback() || _getReadyState() >= 2) {
+        if (isPaused() || isSafariOrIos() || isDataAvailableForPlayback() || _getReadyState() >= 2) {
           _emitBuffering(false);
         }
         _emitPosition();
@@ -1462,19 +1513,19 @@ class WebMediaEventTracker {
       return true;
     }
 
-    // 3. Check whether the browser already has enough data to start decoding.
-    //    readyState values:
-    //      0 = HAVE_NOTHING, 1 = HAVE_METADATA,
-    //      2 = HAVE_CURRENT_DATA, 3 = HAVE_FUTURE_DATA, 4 = HAVE_ENOUGH_DATA
+    // 3. On iOS Safari and WebKit, media fetching for subsequent byte ranges
+    // often only starts after play() is initiated. Delaying play() can also cause
+    // transient user gesture tokens to expire.
+    // Therefore, if shouldPlay is true, we immediately invoke _safePlay() on Safari / iOS,
+    // or when readyState >= 2.
     final rs = _getReadyState();
     final dataReady = rs >= 2 || isDataAvailableForPlayback();
 
-    if (dataReady) {
-      // Data is already available – play immediately.
+    if (dataReady || isSafariOrIos()) {
       _safePlay();
       return true;
     } else {
-      // Data not yet decoded: wait for canplay / playing (max 3 s) then play.
+      // For desktop browsers (Chrome/Firefox/Edge), wait for canplay / playing (max 8s) then play.
       final readyCompleter = Completer<bool>();
       StreamSubscription? canPlaySub;
       StreamSubscription? playingSub;
@@ -1508,15 +1559,15 @@ class WebMediaEventTracker {
         });
       }
 
-      // 3 s safety net – verify readiness before triggering play.
-      fallbackTimer = Timer(const Duration(seconds: 3), () {
-        final ready = _getReadyState() >= 2 || isDataAvailableForPlayback();
+      // 8 s safety net – verify readiness before triggering play.
+      fallbackTimer = Timer(const Duration(seconds: 8), () {
+        final ready = _getReadyState() >= 1 || isDataAvailableForPlayback();
         resolveAndPlay(ready);
       });
 
       final ready = await readyCompleter.future;
 
-      if (!_isDisposed && ready) {
+      if (!_isDisposed) {
         _safePlay();
         return true;
       }

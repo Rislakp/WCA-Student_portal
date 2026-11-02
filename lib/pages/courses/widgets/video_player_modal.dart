@@ -290,6 +290,16 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     return clean.endsWith('.webm') || url.toLowerCase().contains('.webm');
   }
 
+  static bool _isMp4Url(String url) {
+    final clean = url.split('?').first.toLowerCase();
+    return clean.endsWith('.mp4') || url.toLowerCase().contains('.mp4');
+  }
+
+  static bool _isM4vUrl(String url) {
+    final clean = url.split('?').first.toLowerCase();
+    return clean.endsWith('.m4v') || url.toLowerCase().contains('.m4v');
+  }
+
   void _setupWebTracker(String resolved) {
     if (!kIsWeb) return;
     _webTracker?.dispose();
@@ -381,7 +391,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           return;
         }
         final isWebm = _isWebmUrl(resolved) || _isWebmUrl(widget.videoUrl);
-        final isSafariWebm = WebMediaEventTracker.isSafariOrIos() && isWebm;
+        final isSafari = kIsWeb && WebMediaEventTracker.isSafariOrIos();
+        final isIosPlatform = (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) || isSafari;
+        final isSafariWebm = isIosPlatform && isWebm;
         final isFormatError = isSafariWebm ||
             (isWebm && (err.contains('code 4') || err.contains('MEDIA_ERR_SRC_NOT_SUPPORTED'))) ||
             (!isWebm && (err.contains('code 4') || err.contains('MEDIA_ERR_SRC_NOT_SUPPORTED')) &&
@@ -392,8 +404,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
             _hasError = true;
             _isRetrying = false;
             _errorMessage = isSafariWebm
-                ? 'This video format (WebM) is not supported on iPhone Safari. Please view on Chrome/Desktop or use an MP4 version.'
-                : err;
+                ? 'WebM video format is not supported on iOS devices. Please view on Chrome/Desktop or use an MP4 version.'
+                : _formatFriendlyErrorMessage(err, isWebm: isWebm, isSafariOrIos: isIosPlatform);
           });
           return;
         }
@@ -413,7 +425,11 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         setState(() {
           _hasError = true;
           _isRetrying = false;
-          _errorMessage = err;
+          _errorMessage = _formatFriendlyErrorMessage(
+            err,
+            isWebm: isWebm,
+            isSafariOrIos: isIosPlatform,
+          );
         });
       },
       onBufferingChanged: (buffering) {
@@ -479,6 +495,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   }
 
   Future<void> _initPlayer({bool refresh = false}) async {
+    String resolved = '';
     try {
       if (refresh) {
         _controller?.removeListener(_playerListener);
@@ -489,7 +506,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         _downloadRestrictionsApplied = false;
       }
 
-      String resolved = '';
+      resolved = '';
       if (refresh && widget.refreshVideoUrl != null) {
         resolved = await widget.refreshVideoUrl!();
       } else if (widget.videoUrl.isNotEmpty) {
@@ -516,7 +533,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
             _isRetrying = false;
             _isInitialized = false;
             _errorMessage =
-                'WebM video format is not supported on iPhone Safari. Please view on Chrome/Desktop or use an MP4 version.';
+                'WebM video format is not supported on iOS devices. Please view on Chrome/Desktop or use an MP4 version.';
           });
           return;
         }
@@ -555,7 +572,12 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       });
 
       final uri = Uri.parse(resolved);
-      _controller = VideoPlayerController.networkUrl(uri);
+      final isMp4 = _isMp4Url(resolved) || _isMp4Url(widget.videoUrl);
+      final isM4v = _isM4vUrl(resolved) || _isM4vUrl(widget.videoUrl);
+      _controller = VideoPlayerController.networkUrl(
+        uri,
+        formatHint: (isM4v || isMp4) ? VideoFormat.other : null,
+      );
       if (kIsWeb) {
         _setupWebTracker(resolved);
       }
@@ -633,25 +655,29 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     } catch (e) {
       debugPrint("VideoPlayer error: $e");
       _initTimeoutTimer?.cancel();
-      await _controller?.dispose();
-      _controller = null;
-      _webTracker?.dispose();
-      _webTracker = null;
-      final isWebm = _isWebmUrl(widget.videoUrl);
-      final isSafari = WebMediaEventTracker.isSafariOrIos();
+      final isWebm = _isWebmUrl(widget.videoUrl) || _isWebmUrl(resolved);
+      final isSafari = kIsWeb && WebMediaEventTracker.isSafariOrIos();
+      final isIosDevice = (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) || isSafari;
       final errStr = e.toString();
       final isFormatError = errStr.contains('MEDIA_ERR_SRC_NOT_SUPPORTED') ||
           errStr.contains('code 4') ||
           errStr.contains('Failed to load') ||
-          (isSafari && isWebm);
+          errStr.contains('Cannot Open') ||
+          errStr.contains('-11828') ||
+          errStr.contains('-11821') ||
+          (isIosDevice && isWebm);
 
-      if (isSafari && isWebm) {
+      if (isIosDevice && isWebm) {
+        await _controller?.dispose();
+        _controller = null;
+        _webTracker?.dispose();
+        _webTracker = null;
         if (mounted) {
           setState(() {
             _hasError = true;
             _isRetrying = false;
             _errorMessage =
-                'This video format (WebM) is not supported on iPhone Safari. Please view on Chrome/Desktop or use an MP4 version.';
+                'WebM video format is not supported on iOS devices. Please view on Chrome/Desktop or use an MP4 version.';
           });
         }
         return;
@@ -671,6 +697,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
               _isPlaying = false;
               _isBuffering = false;
               _errorMessage = '';
+              if (knownDur != null && MediaDurationFormatter.isValidDuration(knownDur)) {
+                _duration = knownDur;
+              }
             });
             _controller?.addListener(_playerListener);
             _triggerCenterControls();
@@ -678,6 +707,11 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           }
         }
       }
+
+      await _controller?.dispose();
+      _controller = null;
+      _webTracker?.dispose();
+      _webTracker = null;
 
       if (!refresh && widget.refreshVideoUrl != null && mounted && !isFormatError) {
         setState(() {
@@ -688,16 +722,15 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         return;
       }
       if (mounted) {
-        String msg = e.toString().replaceAll('Exception: ', '').trim();
-        if (e is TimeoutException || msg.contains('TimeoutException')) {
-          msg = (isSafari && isWebm)
-              ? 'WebM video format is not supported on iPhone Safari. Please view on Chrome/Desktop or use an MP4 version.'
-              : 'Video initialization timed out. The network connection may be slow. Tap Retry to reconnect.';
-        }
+        final friendlyMsg = _formatFriendlyErrorMessage(
+          e.toString(),
+          isWebm: isWebm,
+          isSafariOrIos: isIosDevice,
+        );
         setState(() {
           _hasError = true;
           _isRetrying = false;
-          _errorMessage = msg;
+          _errorMessage = friendlyMsg;
         });
       }
     }
@@ -709,9 +742,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     final value = controller.value;
 
     if (value.hasError && !_hasError) {
-      if (_isAndroidNativePlayer) {
+      if (_isAndroidNativePlayer || _isIosNativePlayer) {
         debugPrint(
-          '[VideoPlayerModal][Android] player_error '
+          '[VideoPlayerModal][${_isIosNativePlayer ? "iOS" : "Android"}] player_error '
           'category=${_playerErrorCategory(value.errorDescription)} '
           'descriptionLength=${value.errorDescription?.length ?? 0} '
           'positionMs=${value.position.inMilliseconds} '
@@ -733,18 +766,20 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       }
       final errDesc = value.errorDescription ?? '';
       final isWebm = _isWebmUrl(widget.videoUrl);
-      final isSafariWebm = WebMediaEventTracker.isSafariOrIos() && isWebm;
+      final isSafari = kIsWeb && WebMediaEventTracker.isSafariOrIos();
+      final isIosPlatform = (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) || isSafari;
+      final isSafariWebm = isIosPlatform && isWebm;
       final isFormatError = isSafariWebm ||
           (isWebm && (errDesc.contains('code 4') || errDesc.contains('MEDIA_ERR_SRC_NOT_SUPPORTED'))) ||
-          (!isWebm && (errDesc.contains('code 4') || errDesc.contains('MEDIA_ERR_SRC_NOT_SUPPORTED')) &&
+          (!isWebm && (errDesc.contains('code 4') || errDesc.contains('MEDIA_ERR_SRC_NOT_SUPPORTED') || errDesc.contains('Cannot Open') || errDesc.contains('-11828')) &&
               widget.refreshVideoUrl == null);
       if (isFormatError) {
         setState(() {
           _hasError = true;
           _isRetrying = false;
           _errorMessage = isSafariWebm
-              ? 'This video format (WebM) is not supported on iPhone Safari. Please view on Chrome/Desktop or use an MP4 version.'
-              : (errDesc.isNotEmpty ? errDesc : 'Video format is not supported on this device.');
+              ? 'WebM video format is not supported on iOS devices. Please view on Chrome/Desktop or use an MP4 version.'
+              : _formatFriendlyErrorMessage(errDesc, isWebm: isWebm, isSafariOrIos: isIosPlatform);
         });
         return;
       }
@@ -763,8 +798,11 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       setState(() {
         _hasError = true;
         _isRetrying = false;
-        _errorMessage = value.errorDescription ??
-            'Video access expired or the stream is unavailable.';
+        _errorMessage = _formatFriendlyErrorMessage(
+          value.errorDescription,
+          isWebm: isWebm,
+          isSafariOrIos: isIosPlatform,
+        );
       });
       return;
     }
@@ -1207,14 +1245,17 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     // The tracker decides whether a browser seek succeeded; this timer only
     // releases the browser UI if its seek lifecycle does not settle.
     if (kIsWeb) {
-      _seekSafetyTimer = Timer(const Duration(seconds: 12), () {
+      _seekSafetyTimer = Timer(const Duration(seconds: 20), () {
         if (mounted && _activeSeekId == seekId) {
           safetyTimerFired = true;
-          setState(() {
-            _isSeeking = false;
-            _isBuffering = false;
-            _seekErrorMessage = 'Seeking timed out. Tap Retry to reconnect.';
-          });
+          final isSeeking = _webTracker?.isElementSeeking() ?? false;
+          if (isSeeking || _isSeeking) {
+            setState(() {
+              _isSeeking = false;
+              _isBuffering = false;
+              _seekErrorMessage = 'Seeking timed out. Tap Retry to reconnect.';
+            });
+          }
         }
       });
     }
@@ -1231,6 +1272,10 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     bool seekSuccess = false;
     try {
       if (kIsWeb && _webTracker != null) {
+        // Also update the Flutter controller's position so controller-level listeners stay aligned
+        try {
+          await _controller?.seekTo(targetDuration);
+        } catch (_) {}
         // Use seekAndPlay() which awaits the seek, verifies readyState, and defers play().
         seekSuccess = await _webTracker!.seekAndPlay(clampedMs, shouldPlay: shouldPlay);
       } else {
@@ -1262,6 +1307,17 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       }
       if (mounted && _activeSeekId == seekId) {
         _seekSafetyTimer?.cancel();
+
+        // Fallback check: if seekSuccess is false, check if the media element actually
+        // reached the target position (e.g. within 2 seconds tolerance)
+        if (!seekSuccess && kIsWeb && _webTracker != null) {
+          final trackerSec = _webTracker!.getCurrentTimeSec();
+          final diffSec = (trackerSec - (clampedMs / 1000.0)).abs();
+          if (diffSec <= 2.0 && (trackerSec > 0 || clampedMs == 0)) {
+            seekSuccess = true;
+          }
+        }
+
         if (seekSuccess) {
           setState(() {
             _isSeeking = false;
@@ -1305,6 +1361,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
                 _isPlaying = false;
                 _isBuffering = false;
               });
+              _triggerCenterControls();
             }
           }
         } else {
@@ -1331,18 +1388,12 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     });
 
     try {
-      if (kIsWeb && _webTracker != null) {
-        // Unwedge the HTML5 media element's demuxer and abort hung network sockets
-        _webTracker!.unwedgeAndReload();
-        await Future.delayed(const Duration(milliseconds: 300));
-      }
-
-      // If the controller encountered an error or network drop, reinitialize if needed
-      if (_controller != null && _controller!.value.hasError) {
+      // If the controller encountered an error or network drop, reinitialize if refreshVideoUrl is available
+      if (_controller != null && _controller!.value.hasError && widget.refreshVideoUrl != null) {
         await _initPlayer(refresh: true);
       }
 
-      await _handleSeek(retryMs);
+      await _handleSeek(retryMs, playAfterSeek: _isPlaying);
     } catch (e) {
       debugPrint('[VideoPlayerModal] _retrySeek error: $e');
       if (mounted) {
@@ -1863,6 +1914,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     } catch (_) {}
   }
 
+  bool get _isIosNativePlayer =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
   bool get _isAndroidNativePlayer =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
@@ -1873,6 +1927,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         ? 'webm'
         : path.endsWith('.mp4')
             ? 'mp4'
+            : path.endsWith('.m4v')
+                ? 'm4v'
             : 'unknown';
     final signedQuery = uri?.queryParameters.keys.any(
           (key) => key.toLowerCase().contains('signature') ||
@@ -1887,7 +1943,13 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
 
   String _playerErrorCategory(String? description) {
     final value = (description ?? '').toLowerCase();
-    if (value.contains('code 4') || value.contains('not_supported')) {
+    if (value.contains('code 4') ||
+        value.contains('not_supported') ||
+        value.contains('cannot open') ||
+        value.contains('-11828') ||
+        value.contains('-11821') ||
+        value.contains('media_err_src_not_supported') ||
+        value.contains('media_err_decode')) {
       return 'unsupported_format';
     }
     if (value.contains('timeout') || value.contains('timed out')) {
@@ -1898,6 +1960,81 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       return 'network';
     }
     return value.isEmpty ? 'empty' : 'platform_error';
+  }
+
+  static String _formatFriendlyErrorMessage(
+    String? rawError, {
+    bool isWebm = false,
+    bool isSafariOrIos = false,
+  }) {
+    if (isWebm && isSafariOrIos) {
+      return 'WebM video format is not supported on iOS devices. Please view on Chrome/Desktop or use an MP4 version.';
+    }
+    final raw = (rawError ?? '').replaceAll('Exception: ', '').trim();
+    final lower = raw.toLowerCase();
+
+    if (lower.isEmpty) {
+      return 'Unable to play video. Tap Retry to reconnect.';
+    }
+
+    if (isWebm &&
+        (lower.contains('code 4') ||
+            lower.contains('not_supported') ||
+            lower.contains('src_not_supported'))) {
+      return 'WebM video format is not supported on iOS devices. Please view on Chrome/Desktop or use an MP4 version.';
+    }
+
+    if (lower.contains('cannot open') ||
+        lower.contains('format unsupported') ||
+        lower.contains('media_err_decode') ||
+        lower.contains('media_err_src_not_supported') ||
+        lower.contains('not_supported') ||
+        lower.contains('-11828') ||
+        lower.contains('-11821') ||
+        lower.contains('-11850') ||
+        lower.contains('-12847') ||
+        lower.contains('unsupported codec') ||
+        lower.contains('unsupported format') ||
+        lower.contains('code 4') ||
+        lower.contains('code 3')) {
+      return 'This video format or codec is not supported by your device. Please contact support or try a compatible MP4 video.';
+    }
+
+    if (lower.contains('403') ||
+        lower.contains('forbidden') ||
+        lower.contains('signaturedoesnotmatch') ||
+        lower.contains('accessdenied') ||
+        lower.contains('expired')) {
+      return 'Video access has expired or was denied. Tap Retry to refresh the video session.';
+    }
+
+    if (lower.contains('timeoutexception') ||
+        lower.contains('timed out') ||
+        lower.contains('timeout')) {
+      return 'Video initialization timed out. The network connection may be slow. Tap Retry to reconnect.';
+    }
+
+    if (lower.contains('http') ||
+        lower.contains('network') ||
+        lower.contains('connection') ||
+        lower.contains('offline') ||
+        lower.contains('failed host lookup') ||
+        lower.contains('socketexception') ||
+        lower.contains('clientexception') ||
+        lower.contains('-1009') ||
+        lower.contains('-1001')) {
+      return 'Network connection is unavailable or unstable. Please check your internet connection and tap Retry.';
+    }
+
+    if (_isAutoplayNotAllowedError(lower)) {
+      return 'Autoplay was restricted by the browser. Tap Play to start video.';
+    }
+
+    if (lower.contains('416') || lower.contains('range not satisfiable')) {
+      return 'The video server does not support byte-range streaming for this device. Please report this to support.';
+    }
+
+    return raw;
   }
 
   static bool _isAutoplayNotAllowedError(String? errorDescription) {

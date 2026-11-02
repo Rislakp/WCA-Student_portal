@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:student_frontend/core/theme/app_colors.dart';
+import 'package:student_frontend/core/utils/document_type_helper.dart';
 import 'package:student_frontend/core/utils/download_helper.dart';
 import 'package:student_frontend/services/course_service.dart';
 import 'package:student_frontend/services/media_access_service.dart';
@@ -1003,6 +1004,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 type.contains('lecture') ||
                 key.startsWith('videos/') ||
                 url.toLowerCase().endsWith('.mp4') ||
+                url.toLowerCase().endsWith('.m4v') ||
                 url.toLowerCase().endsWith('.webm') ||
                 url.toLowerCase().endsWith('.mov');
           }).length;
@@ -1646,6 +1648,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       final lowerUrl = url.toLowerCase();
       return type.contains('video') ||
           lowerUrl.endsWith('.mp4') ||
+          lowerUrl.endsWith('.m4v') ||
           lowerUrl.endsWith('.webm') ||
           lowerUrl.endsWith('.mov');
     }
@@ -1960,7 +1963,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
   bool _isVideoUrl(String url) {
     if (url.isEmpty) return false;
     final lower = url.toLowerCase().split('?').first; // strip query params
-    const videoExtensions = ['.mp4', '.webm', '.mov', '.avi', '.mkv', '.m3u8'];
+    const videoExtensions = ['.mp4', '.m4v', '.webm', '.mov', '.avi', '.mkv', '.m3u8'];
     if (videoExtensions.any((ext) => lower.endsWith(ext))) return true;
     // Cloudinary video URLs (contain /video/upload/)
     if (lower.contains('/video/upload/')) return true;
@@ -2207,6 +2210,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             // Route video files to videoParts
             if (docType.contains('video') ||
                 docUrl.toLowerCase().endsWith('.mp4') ||
+                docUrl.toLowerCase().endsWith('.m4v') ||
                 docUrl.toLowerCase().endsWith('.webm') ||
                 docUrl.toLowerCase().endsWith('.mov')) {
               if (docUrl.isNotEmpty &&
@@ -2233,6 +2237,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               continue;
             }
             if (s.toLowerCase().endsWith('.mp4') ||
+                s.toLowerCase().endsWith('.m4v') ||
                 s.toLowerCase().endsWith('.webm') ||
                 s.toLowerCase().endsWith('.mov')) {
               if (!videoParts.any((v) => v['url'] == s)) {
@@ -2337,6 +2342,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             // Route videos to videoParts
             if (attType.contains('video') ||
                 attUrl.toLowerCase().endsWith('.mp4') ||
+                attUrl.toLowerCase().endsWith('.m4v') ||
                 attUrl.toLowerCase().endsWith('.webm') ||
                 attUrl.toLowerCase().endsWith('.mov')) {
               if (!videoParts.any((v) => v['url'] == attUrl)) {
@@ -2377,6 +2383,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               continue;
             }
             if (s.toLowerCase().endsWith('.mp4') ||
+                s.toLowerCase().endsWith('.m4v') ||
                 s.toLowerCase().endsWith('.webm') ||
                 s.toLowerCase().endsWith('.mov')) {
               if (!videoParts.any((v) => v['url'] == s)) {
@@ -2944,10 +2951,12 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               // WebM codecs are device-dependent on Android and are not
               // reliably supported by iPhone Safari. Use an explicitly
               // supplied MP4 rendition on either affected platform.
+              final isIos = (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) ||
+                  (kIsWeb && WebMediaEventTracker.isSafariOrIos());
               final usePlatformFallback = primaryIsWebm &&
                   fallbackReference.isNotEmpty &&
-                  (isAndroid ||
-                      (kIsWeb && WebMediaEventTracker.isSafariOrIos()));
+                  (isAndroid || isIos);
+
               final mediaReference =
                   usePlatformFallback ? fallbackReference : primaryReference;
               final selectedS3Key = usePlatformFallback
@@ -3144,7 +3153,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             child: Center(
               child: Icon(
                 isEnrolled
-                    ? Icons.picture_as_pdf_rounded
+                    ? (DocumentTypeHelper.isWordDocument(url: pdfUrl, s3Key: s3Key, title: title)
+                        ? Icons.description_rounded
+                        : Icons.picture_as_pdf_rounded)
                     : Icons.lock_outline_rounded,
                 size: 18,
                 color: isEnrolled ? AppColors.primary : AppColors.textMuted,
@@ -3296,7 +3307,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             child: Center(
               child: Icon(
                 isEnrolled
-                    ? Icons.assignment_rounded
+                    ? (DocumentTypeHelper.isWordDocument(url: fileUrl, s3Key: s3Key, title: title)
+                        ? Icons.description_rounded
+                        : Icons.assignment_rounded)
                     : Icons.lock_outline_rounded,
                 size: 18,
                 color: isEnrolled ? AppColors.primaryDark : AppColors.textMuted,
