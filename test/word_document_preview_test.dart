@@ -1,7 +1,7 @@
 import 'dart:convert';
-import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:student_frontend/core/utils/document_type_helper.dart';
 import 'package:student_frontend/core/utils/download_helper.dart';
@@ -504,9 +504,21 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      // Verify Header
+      // Verify Header and Badges
       expect(find.text('Respiratory System Notes.docx'), findsOneWidget);
       expect(find.text('DOCX'), findsOneWidget);
+
+      // Verify Toolbar Controls are present matching PDF preview
+      expect(find.byTooltip('Full Screen'), findsOneWidget);
+      expect(find.byTooltip('Close'), findsOneWidget);
+      expect(find.byTooltip('Previous Page'), findsOneWidget);
+      expect(find.byTooltip('Next Page'), findsOneWidget);
+      expect(find.text('Page '), findsOneWidget);
+      expect(find.text('1'), findsWidgets);
+      expect(find.text(' of 2'), findsOneWidget);
+      expect(find.byTooltip('Zoom In'), findsOneWidget);
+      expect(find.byTooltip('Zoom Out'), findsOneWidget);
+      expect(find.byTooltip('Fit Width'), findsOneWidget);
 
       // Verify Parsed Content
       expect(find.text('White Coat Academy Medical Study Guide'), findsOneWidget);
@@ -560,7 +572,97 @@ void main() {
       expect(find.text('100%'), findsOneWidget);
     });
 
-    testWidgets('legacy DOC file displays clear limitation notice and download button without crashing', (tester) async {
+    testWidgets('page navigation controls advance and return across rendered pages', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: WordViewerModal(
+              fileUrl: 'https://cdn.whitecoat.academy/test.docx',
+              title: 'Pagination Test.docx',
+              initialBytes: docxBytes,
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      // Initially on Page 1 of 2
+      expect(find.text(' of 2'), findsOneWidget);
+      expect(find.text('1'), findsWidgets);
+
+      // Tap Next Page
+      final nextBtn = find.byTooltip('Next Page');
+      expect(nextBtn, findsOneWidget);
+      await tester.tap(nextBtn);
+      await tester.pumpAndSettle();
+
+      // Now on Page 2
+      expect(find.text('2'), findsWidgets);
+
+      // Tap Previous Page
+      final prevBtn = find.byTooltip('Previous Page');
+      expect(prevBtn, findsOneWidget);
+      await tester.tap(prevBtn);
+      await tester.pumpAndSettle();
+
+      // Back on Page 1
+      expect(find.text('1'), findsWidgets);
+    });
+
+    testWidgets('download button is completely removed from toolbar and modal', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: WordViewerModal(
+              fileUrl: 'https://cdn.whitecoat.academy/test.docx',
+              title: 'No Download Test.docx',
+              initialBytes: docxBytes,
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      // Verify NO Download button is displayed anywhere
+      expect(find.byTooltip('Download File'), findsNothing);
+      expect(find.byIcon(Icons.download_rounded), findsNothing);
+      expect(find.text('Download File'), findsNothing);
+    });
+
+    testWidgets('enforces strict copy restrictions and text selection protections', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: WordViewerModal(
+              fileUrl: 'https://cdn.whitecoat.academy/test.docx',
+              title: 'Copy Restriction Test.docx',
+              initialBytes: docxBytes,
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      // Verify SelectionContainer.disabled is active in the widget hierarchy
+      expect(find.byType(SelectionContainer), findsWidgets);
+
+      // Verify SelectableText is not used
+      expect(find.byType(SelectableText), findsNothing);
+
+      // Simulate Ctrl+C key press
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+
+      // Verify copy restricted toast is displayed
+      expect(find.text('Copying text from this document is restricted.'), findsOneWidget);
+    });
+
+    testWidgets('legacy DOC file displays clear limitation notice without download button', (tester) async {
       // Legacy OLE2 header: 0xD0 0xCF 0x11 0xE0
       final legacyBytes = Uint8List.fromList([
         0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1,
@@ -583,33 +685,9 @@ void main() {
 
       expect(find.text('Legacy Word Document (.doc)'), findsOneWidget);
       expect(find.textContaining('legacy Microsoft Word 97-2003 binary format'), findsOneWidget);
-      expect(find.text('Download .doc Document'), findsOneWidget);
       expect(find.text('DOC'), findsOneWidget);
-    });
-
-    testWidgets('independent download button is present and does not pop the modal', (tester) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: WordViewerModal(
-              fileUrl: 'https://cdn.whitecoat.academy/test.docx',
-              title: 'Download Test.docx',
-              initialBytes: docxBytes,
-            ),
-          ),
-        ),
-      );
-
-      await tester.pumpAndSettle();
-
-      final downloadBtn = find.byTooltip('Download File');
-      expect(downloadBtn, findsOneWidget);
-
-      await tester.tap(downloadBtn);
-      await tester.pump();
-
-      // Modal is still mounted and visible!
-      expect(find.text('Download Test.docx'), findsOneWidget);
+      expect(find.byIcon(Icons.download_rounded), findsNothing);
+      expect(find.text('Download .doc Document'), findsNothing);
     });
   });
 

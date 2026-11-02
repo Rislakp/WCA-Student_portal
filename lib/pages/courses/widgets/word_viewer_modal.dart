@@ -1,10 +1,11 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:universal_html/html.dart' as html;
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/document_type_helper.dart';
-import '../../../core/utils/download_helper.dart';
 import '../../../models/docx_document_model.dart';
 import '../../../services/docx_parser_service.dart';
 import '../../../services/media_access_service.dart';
@@ -12,11 +13,18 @@ import '../../../services/s3_document_fetcher.dart';
 
 /// In-app Microsoft Word (.docx and .doc) preview viewer dialog.
 ///
-/// Renders structured Word documents inside the Student Portal with paragraphs,
-/// headings, tables, formatted text, embedded images, zoom controls, and scrolling.
+/// Provides a professional protected document viewer matching the design, layout,
+/// colors, toolbar controls, and copy restrictions of the existing PDF Preview.
 ///
-/// Keeps download as an independent action and never performs automatic browser
-/// redirects or passes Word bytes to PDF viewers.
+/// Features include:
+/// - Dark slate container and toolbar (#0F172A / #1E293B / #334155)
+/// - Document icon and original filename display
+/// - Page navigation with Previous/Next buttons, active page, and total page count
+/// - Zoom controls: Zoom In, Zoom Out, Zoom Percentage, and Fit Width
+/// - Paper-sheet card rendering with shadow and spacing on dark #0B1120 canvas
+/// - Strict frontend copy restrictions: SelectionContainer.disabled, non-selectable text,
+///   keyboard shortcut interception (Ctrl/Cmd + C, X, A, P, S), right-click and drag blocking
+/// - Removal of all Download buttons per view-only security policy
 class WordViewerModal extends StatefulWidget {
   final String fileUrl;
   final String title;
@@ -75,21 +83,231 @@ class _WordViewerModalState extends State<WordViewerModal> {
   bool _isLoading = true;
   String? _errorMessage;
   bool _isLegacyDoc = false;
-  Uint8List? _documentBytes;
   DocxDocument? _parsedDoc;
   double _zoomScale = 1.0;
   bool _isFullScreen = false;
   late String _currentUrl;
   bool _hasRefreshed = false;
 
+  // Page navigation state
+  int _currentPage = 1;
+  int _totalPages = 1;
+  List<List<DocxBlock>> _pages = [];
+  final List<GlobalKey> _pageKeys = [];
+  late final ScrollController _scrollController;
+  bool _isProgrammaticScroll = false;
+
+  // Single-close guard to prevent duplicate pops
+  bool _isClosing = false;
+
+  // Rate-limiting for copy restriction toast notifications
+  DateTime? _lastCopyToastTime;
+
+  // Subscriptions for web event interception
+  StreamSubscription<html.Event>? _fullscreenSubscription;
+  StreamSubscription<html.MouseEvent>? _contextMenuSubscription;
+  StreamSubscription<html.Event>? _copySubscription;
+  StreamSubscription<html.Event>? _cutSubscription;
+  StreamSubscription<html.Event>? _selectStartSubscription;
+  StreamSubscription<html.Event>? _dragStartSubscription;
+  StreamSubscription<html.KeyboardEvent>? _keyDownSubscription;
+
+  double _viewportWidth(double fallback) {
+    if (!kIsWeb) return fallback;
+    try {
+      final visualW = html.window.visualViewport?.width;
+      if (visualW != null && visualW > 0) return visualW.toDouble();
+      final innerW = html.window.innerWidth;
+      if (innerW != null && innerW > 0) return innerW.toDouble();
+    } catch (_) {}
+    return fallback;
+  }
+
+  double _viewportHeight(double fallback) {
+    if (!kIsWeb) return fallback;
+    try {
+      final visualH = html.window.visualViewport?.height;
+      if (visualH != null && visualH > 0) return visualH.toDouble();
+      final innerH = html.window.innerHeight;
+      if (innerH != null && innerH > 0) return innerH.toDouble();
+    } catch (_) {}
+    return fallback;
+  }
+
+  void _closeModal() {
+    if (_isClosing || !mounted) return;
+    _isClosing = true;
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      navigator.pop();
+    }
+  }
+
+  void _showCopyRestrictedToast() {
+    if (!mounted) return;
+    final now = DateTime.now();
+    if (_lastCopyToastTime != null &&
+        now.difference(_lastCopyToastTime!).inSeconds < 2) {
+      return;
+    }
+    _lastCopyToastTime = now;
+    ScaffoldMessenger.of(context).removeCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.lock_outline_rounded, color: Colors.white, size: 18),
+            SizedBox(width: 8),
+            Text('Copying text from this document is restricted.'),
+          ],
+        ),
+        backgroundColor: const Color(0xFF1E293B),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      ),
+    );
+  }
+
+  void _setupWebListeners() {
+    if (!kIsWeb) return;
+
+    _fullscreenSubscription = html.document.onFullscreenChange.listen((_) {
+      if (!mounted) return;
+      final isBrowserFullscreen = html.document.fullscreenElement != null;
+      if (_isFullScreen != isBrowserFullscreen) {
+        setState(() {
+          _isFullScreen = isBrowserFullscreen;
+        });
+      }
+    });
+
+    // Block browser context menu on protected document
+    _contextMenuSubscription = html.document.onContextMenu.listen((e) {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+
+    // Block clipboard copy
+    _copySubscription = html.document.onCopy.listen((e) {
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        (e as dynamic).clipboardData?.setData('text/plain', '');
+      } catch (_) {}
+      _showCopyRestrictedToast();
+    });
+
+    // Block clipboard cut
+    _cutSubscription = html.document.onCut.listen((e) {
+      e.preventDefault();
+      e.stopPropagation();
+      try {
+        (e as dynamic).clipboardData?.setData('text/plain', '');
+      } catch (_) {}
+      _showCopyRestrictedToast();
+    });
+
+    // Block text selection start
+    _selectStartSubscription = html.document.onSelectStart.listen((e) {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+
+    // Block drag selection
+    _dragStartSubscription = html.document.onDragStart.listen((e) {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+
+    // Block Ctrl+C, Ctrl+X, Ctrl+A, Ctrl+P, Ctrl+S on Web
+    _keyDownSubscription = html.document.onKeyDown.listen((e) {
+      final isCtrlOrCmd = e.ctrlKey || e.metaKey;
+      if (isCtrlOrCmd) {
+        final key = (e.key ?? '').toLowerCase();
+        final code = e.keyCode;
+        if (key == 'c' || code == 67 ||
+            key == 'x' || code == 88 ||
+            key == 'a' || code == 65 ||
+            key == 'p' || code == 80 ||
+            key == 's' || code == 83) {
+          e.preventDefault();
+          e.stopPropagation();
+          _showCopyRestrictedToast();
+        }
+      }
+    });
+  }
+
   @override
   void initState() {
     super.initState();
     _currentUrl = widget.fileUrl;
+    _scrollController = ScrollController();
+    _scrollController.addListener(_onScroll);
+    _setupWebListeners();
+
     if (widget.initialBytes != null && widget.initialBytes!.isNotEmpty) {
       _loadFromBytes(widget.initialBytes!);
     } else {
       _loadDocument();
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.removeListener(_onScroll);
+    _scrollController.dispose();
+    _fullscreenSubscription?.cancel();
+    _contextMenuSubscription?.cancel();
+    _copySubscription?.cancel();
+    _cutSubscription?.cancel();
+    _selectStartSubscription?.cancel();
+    _dragStartSubscription?.cancel();
+    _keyDownSubscription?.cancel();
+
+    if (kIsWeb && _isFullScreen) {
+      try {
+        if (html.document.fullscreenElement != null) {
+          html.document.exitFullscreen();
+        }
+      } catch (_) {}
+    }
+    super.dispose();
+  }
+
+  void _onScroll() {
+    if (_isProgrammaticScroll || _pageKeys.isEmpty || _totalPages <= 1) return;
+    if (!_scrollController.hasClients) return;
+
+    if (_scrollController.position.pixels >=
+        _scrollController.position.maxScrollExtent - 20) {
+      if (_currentPage != _totalPages && mounted) {
+        setState(() {
+          _currentPage = _totalPages;
+        });
+      }
+      return;
+    }
+
+    int visiblePage = 1;
+    for (int i = 0; i < _pageKeys.length; i++) {
+      final ctx = _pageKeys[i].currentContext;
+      if (ctx != null) {
+        final box = ctx.findRenderObject() as RenderBox?;
+        if (box != null && box.hasSize) {
+          final position = box.localToGlobal(Offset.zero);
+          if (position.dy <= 350) {
+            visiblePage = i + 1;
+          }
+        }
+      }
+    }
+    if (_currentPage != visiblePage && mounted) {
+      setState(() {
+        _currentPage = visiblePage;
+      });
     }
   }
 
@@ -123,7 +341,7 @@ class _WordViewerModalState extends State<WordViewerModal> {
       }
       _currentUrl = targetUrl.trim();
 
-      // 2. Fetch document binary bytes directly without custom header injection
+      // 2. Fetch document binary bytes directly
       S3DocumentFetchResult result = await S3DocumentFetcher.fetch(_currentUrl);
 
       // 3. If initial fetch failed due to expiration, 403, or CORS, attempt URL refresh once
@@ -168,7 +386,6 @@ class _WordViewerModalState extends State<WordViewerModal> {
         throw Exception('Empty document received from server.');
       }
 
-      _documentBytes = bytes;
       await _loadFromBytes(bytes);
     } catch (e) {
       if (!mounted) return;
@@ -180,8 +397,6 @@ class _WordViewerModalState extends State<WordViewerModal> {
   }
 
   Future<void> _loadFromBytes(Uint8List bytes) async {
-    _documentBytes = bytes;
-
     // Detect format from magic bytes and metadata
     final format = DocumentTypeHelper.detectFormat(
       url: _currentUrl,
@@ -216,9 +431,19 @@ class _WordViewerModalState extends State<WordViewerModal> {
       );
 
       if (!mounted) return;
+      final pages = _partitionBlocksIntoPages(doc.blocks);
+      final totalPages = pages.isNotEmpty ? pages.length : 1;
+      _pageKeys.clear();
+      for (int i = 0; i < totalPages; i++) {
+        _pageKeys.add(GlobalKey());
+      }
+
       setState(() {
         _isLoading = false;
         _parsedDoc = doc;
+        _pages = pages;
+        _totalPages = totalPages;
+        _currentPage = 1;
       });
     } catch (e) {
       if (!mounted) return;
@@ -229,39 +454,50 @@ class _WordViewerModalState extends State<WordViewerModal> {
     }
   }
 
-  /// Triggers an independent file download of the raw document bytes.
-  void _handleDownload() {
-    final fileName = DocumentTypeHelper.resolveFileName(
-      url: _currentUrl,
-      s3Key: widget.s3Key,
-      title: widget.title,
-      defaultName: _isLegacyDoc ? 'document.doc' : 'document.docx',
-    );
+  /// Partitions parsed document blocks by explicit or detected page breaks.
+  List<List<DocxBlock>> _partitionBlocksIntoPages(List<DocxBlock> blocks) {
+    final List<List<DocxBlock>> pages = [];
+    List<DocxBlock> currentPage = [];
 
-    if (_documentBytes != null && _documentBytes!.isNotEmpty) {
-      final mimeType = _isLegacyDoc
-          ? 'application/msword'
-          : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-      FileDownloadHelper.downloadBytes(
-        _documentBytes!,
-        fileName,
-        mimeType: mimeType,
-      );
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Downloading $fileName...'),
-          duration: const Duration(seconds: 2),
-        ),
-      );
+    for (final block in blocks) {
+      if (block is DocxPageBreak) {
+        pages.add(currentPage);
+        currentPage = [];
+      } else {
+        currentPage.add(block);
+      }
+    }
+    pages.add(currentPage);
+    return pages.isEmpty ? [[]] : pages;
+  }
+
+  void _goToPage(int pageNumber) {
+    if (pageNumber < 1 || pageNumber > _totalPages) return;
+    _isProgrammaticScroll = true;
+    setState(() {
+      _currentPage = pageNumber;
+    });
+
+    if (pageNumber - 1 < _pageKeys.length) {
+      final targetContext = _pageKeys[pageNumber - 1].currentContext;
+      if (targetContext != null) {
+        Scrollable.ensureVisible(
+          targetContext,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeInOut,
+          alignment: 0.0,
+        ).then((_) {
+          Future.delayed(const Duration(milliseconds: 150), () {
+            if (mounted) {
+              _isProgrammaticScroll = false;
+            }
+          });
+        });
+      } else {
+        _isProgrammaticScroll = false;
+      }
     } else {
-      FileDownloadHelper.downloadFromUrl(
-        context,
-        _currentUrl,
-        fileName: fileName,
-        s3Key: widget.s3Key,
-        storageProvider: widget.storageProvider,
-        courseId: widget.courseId,
-      );
+      _isProgrammaticScroll = false;
     }
   }
 
@@ -284,78 +520,142 @@ class _WordViewerModalState extends State<WordViewerModal> {
     }
   }
 
+  void _changeZoom(double delta) {
+    setState(() {
+      _zoomScale = (_zoomScale + delta).clamp(0.5, 2.0);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final screenSize = MediaQuery.of(context).size;
-    final isMobile = screenSize.width <= 768;
+    final mediaQuery = MediaQuery.of(context);
+    final screenSize = mediaQuery.size;
+    final isMobile = mediaQuery.size.shortestSide < 600 || screenSize.width < 600;
+    final isTablet = !isMobile && mediaQuery.size.shortestSide < 1024;
+    final isPhoneLandscape = isMobile && mediaQuery.orientation == Orientation.landscape;
 
-    final dialogWidth = _isFullScreen ? screenSize.width : screenSize.width * 0.92;
-    final dialogHeight = _isFullScreen ? screenSize.height : screenSize.height * 0.92;
+    final double horizPadding = (_isFullScreen || isPhoneLandscape)
+        ? 0.0
+        : (isMobile ? 12.0 : (isTablet ? 16.0 : 24.0));
+    final double vertPadding = (_isFullScreen || isPhoneLandscape)
+        ? 0.0
+        : (isMobile ? 16.0 : (isTablet ? 20.0 : 24.0));
 
-    return Dialog(
-      insetPadding: _isFullScreen
-          ? EdgeInsets.zero
-          : EdgeInsets.symmetric(
-              horizontal: isMobile ? 8 : 24,
-              vertical: isMobile ? 12 : 24,
-            ),
-      backgroundColor: Colors.transparent,
-      child: Container(
-        width: dialogWidth,
-        height: dialogHeight,
-        decoration: BoxDecoration(
-          color: const Color(0xFFF1F5F9), // Slate 100 backdrop
-          borderRadius: _isFullScreen ? BorderRadius.zero : BorderRadius.circular(12),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.25),
-              blurRadius: 24,
-              offset: const Offset(0, 10),
-            ),
-          ],
+    final double rawAvailableWidth = screenSize.width - (horizPadding * 2);
+    final double availableWidth = rawAvailableWidth > 0 ? rawAvailableWidth : screenSize.width;
+
+    final double rawAvailableHeight = screenSize.height - (vertPadding * 2);
+    final double availableHeight = rawAvailableHeight > 0 ? rawAvailableHeight : screenSize.height;
+
+    final double dialogWidth = (_isFullScreen || isPhoneLandscape)
+        ? _viewportWidth(screenSize.width)
+        : availableWidth.clamp(280.0, 960.0);
+
+    final double minDialogHeight = isPhoneLandscape ? 220.0 : 320.0;
+    final double dialogHeight = (_isFullScreen || isPhoneLandscape)
+        ? _viewportHeight(screenSize.height)
+        : (availableHeight < minDialogHeight
+            ? availableHeight
+            : availableHeight.clamp(minDialogHeight, 840.0));
+
+    return PopScope(
+      canPop: !_isFullScreen,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        if (_isFullScreen) {
+          _toggleFullScreen();
+        }
+      },
+      child: Dialog(
+        backgroundColor: const Color(0xFF0F172A),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular((_isFullScreen || isPhoneLandscape) ? 0 : 16),
         ),
-        child: Column(
-          children: [
-            // Header Toolbar
-            _buildHeader(context, isMobile),
+        clipBehavior: Clip.antiAlias,
+        insetPadding: (_isFullScreen || isPhoneLandscape)
+            ? EdgeInsets.zero
+            : EdgeInsets.symmetric(
+                horizontal: horizPadding,
+                vertical: vertPadding,
+              ),
+        child: SelectionContainer.disabled(
+          child: Focus(
+            autofocus: true,
+            onKeyEvent: (node, event) {
+              if (event is KeyDownEvent) {
+                final isCtrlOrCmd = HardwareKeyboard.instance.isControlPressed ||
+                    HardwareKeyboard.instance.isMetaPressed;
+                if (isCtrlOrCmd) {
+                  if (event.logicalKey == LogicalKeyboardKey.keyC ||
+                      event.logicalKey == LogicalKeyboardKey.keyX ||
+                      event.logicalKey == LogicalKeyboardKey.keyA ||
+                      event.logicalKey == LogicalKeyboardKey.keyP ||
+                      event.logicalKey == LogicalKeyboardKey.keyS) {
+                    _showCopyRestrictedToast();
+                    return KeyEventResult.handled;
+                  }
+                }
+              }
+              return KeyEventResult.ignored;
+            },
+            child: SizedBox(
+              width: dialogWidth,
+              height: dialogHeight,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Top Dialog Header Bar
+                  _buildHeader(context, isMobile, isPhoneLandscape),
 
-            // Content Area
-            Expanded(
-              child: _buildBody(context, isMobile),
+                  // Controls Toolbar Bar (Page Navigation & Zoom Controls)
+                  if (!_isLoading && _errorMessage == null && !_isLegacyDoc && _parsedDoc != null)
+                    _buildControlsToolbar(context, isMobile),
+
+                  // Content Body
+                  Expanded(
+                    child: _buildBody(context, isMobile),
+                  ),
+                ],
+              ),
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  /// Builds the top header toolbar with document metadata, zoom, and action buttons.
-  Widget _buildHeader(BuildContext context, bool isMobile) {
+  /// Builds the top header bar matching the PDF viewer's styling and metadata layout.
+  Widget _buildHeader(BuildContext context, bool isMobile, bool isPhoneLandscape) {
+    final fileName = DocumentTypeHelper.resolveFileName(
+      url: _currentUrl,
+      s3Key: widget.s3Key,
+      title: widget.title,
+      defaultName: _isLegacyDoc ? 'document.doc' : 'document.docx',
+    );
+
     return Container(
       padding: EdgeInsets.symmetric(
-        horizontal: isMobile ? 12 : 18,
-        vertical: 10,
+        horizontal: isPhoneLandscape ? 14 : 18,
+        vertical: isPhoneLandscape ? 8 : 12,
       ),
       decoration: const BoxDecoration(
-        color: Color(0xFF1E293B), // Dark Slate
-        borderRadius: BorderRadius.only(
-          topLeft: Radius.circular(12),
-          topRight: Radius.circular(12),
-        ),
+        color: Color(0xFF1E293B),
+        border: Border(bottom: BorderSide(color: Color(0xFF334155))),
       ),
       child: Row(
         children: [
-          // Word document icon
+          // Word document icon container
           Container(
-            padding: const EdgeInsets.all(6),
+            padding: const EdgeInsets.all(5),
             decoration: BoxDecoration(
-              color: const Color(0xFF2B579A), // Word Blue
+              color: const Color(0xFF2B579A),
               borderRadius: BorderRadius.circular(6),
             ),
             child: const Icon(
               Icons.description_rounded,
               color: Colors.white,
-              size: 16,
+              size: 18,
             ),
           ),
           const SizedBox(width: 10),
@@ -366,11 +666,11 @@ class _WordViewerModalState extends State<WordViewerModal> {
               children: [
                 Flexible(
                   child: Text(
-                    widget.title.isNotEmpty ? widget.title : 'Word Document',
+                    fileName,
                     style: GoogleFonts.inter(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
                       color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -400,94 +700,229 @@ class _WordViewerModalState extends State<WordViewerModal> {
             ),
           ),
 
-          // Zoom Controls (if not legacy and has parsed doc)
-          if (!_isLegacyDoc && _parsedDoc != null && !isMobile) ...[
-            IconButton(
-              icon: const Icon(Icons.remove_rounded, color: Colors.white70, size: 18),
-              tooltip: 'Zoom Out',
-              onPressed: _zoomScale > 0.6
-                  ? () => setState(() => _zoomScale = (_zoomScale - 0.1).clamp(0.5, 2.0))
-                  : null,
-            ),
-            InkWell(
-              onTap: () => setState(() => _zoomScale = 1.0),
-              borderRadius: BorderRadius.circular(4),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                child: Text(
-                  '${(_zoomScale * 100).round()}%',
-                  style: GoogleFonts.inter(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-            ),
-            IconButton(
-              icon: const Icon(Icons.add_rounded, color: Colors.white70, size: 18),
-              tooltip: 'Zoom In',
-              onPressed: _zoomScale < 1.9
-                  ? () => setState(() => _zoomScale = (_zoomScale + 0.1).clamp(0.5, 2.0))
-                  : null,
-            ),
-            IconButton(
-              icon: const Icon(Icons.fit_screen_rounded, color: Colors.white70, size: 18),
-              tooltip: 'Fit Width',
-              onPressed: () => setState(() => _zoomScale = 1.0),
-            ),
-            const SizedBox(width: 8),
-            Container(width: 1, height: 20, color: Colors.white24),
-            const SizedBox(width: 8),
-          ],
-
-          // Independent Download Button
-          IconButton(
-            icon: const Icon(Icons.download_rounded, color: Colors.white, size: 19),
-            tooltip: 'Download File',
-            onPressed: _handleDownload,
-          ),
-
           // Fullscreen Toggle
-          if (!isMobile)
-            IconButton(
-              icon: Icon(
-                _isFullScreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
-                color: Colors.white70,
-                size: 20,
-              ),
-              tooltip: _isFullScreen ? 'Exit Fullscreen' : 'Fullscreen',
-              onPressed: _toggleFullScreen,
+          IconButton(
+            icon: Icon(
+              _isFullScreen ? Icons.fullscreen_exit_rounded : Icons.fullscreen_rounded,
+              color: Colors.white70,
+              size: 22,
             ),
+            tooltip: _isFullScreen ? 'Exit Full Screen' : 'Full Screen',
+            onPressed: _toggleFullScreen,
+          ),
 
           // Close Button
           IconButton(
-            icon: const Icon(Icons.close_rounded, color: Colors.white, size: 20),
+            icon: const Icon(Icons.close_rounded, color: Colors.white70, size: 22),
             tooltip: 'Close',
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: _closeModal,
           ),
         ],
       ),
     );
   }
 
-  /// Builds the main document container.
+  /// Builds the document controls toolbar matching the PDF viewer's toolbar (#toolbar).
+  Widget _buildControlsToolbar(BuildContext context, bool isMobile) {
+    return Container(
+      height: 44,
+      padding: EdgeInsets.symmetric(horizontal: isMobile ? 8 : 12),
+      decoration: const BoxDecoration(
+        color: Color(0xFF1E293B),
+        border: Border(bottom: BorderSide(color: Color(0xFF334155))),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            // --- Page Navigation Group ---
+            _buildToolbarButton(
+              icon: Icons.chevron_left_rounded,
+              tooltip: 'Previous Page',
+              onPressed: _currentPage > 1 ? () => _goToPage(_currentPage - 1) : null,
+            ),
+            const SizedBox(width: 6),
+
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Page ',
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    color: const Color(0xFFCBD5E1),
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                Container(
+                  width: 38,
+                  height: 26,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0F172A),
+                    border: Border.all(color: const Color(0xFF475569)),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(
+                    '$_currentPage',
+                    style: GoogleFonts.inter(
+                      fontSize: 13,
+                      color: const Color(0xFFF8FAFC),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                Text(
+                  ' of $_totalPages',
+                  style: GoogleFonts.inter(
+                    fontSize: 13,
+                    color: const Color(0xFFCBD5E1),
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(width: 6),
+
+            _buildToolbarButton(
+              icon: Icons.chevron_right_rounded,
+              tooltip: 'Next Page',
+              onPressed: _currentPage < _totalPages ? () => _goToPage(_currentPage + 1) : null,
+            ),
+
+            const SizedBox(width: 14),
+            Container(width: 1, height: 20, color: const Color(0xFF334155)),
+            const SizedBox(width: 14),
+
+            // --- Zoom Controls Group ---
+            _buildToolbarButton(
+              icon: Icons.remove_rounded,
+              tooltip: 'Zoom Out',
+              onPressed: _zoomScale > 0.5 ? () => _changeZoom(-0.1) : null,
+            ),
+            const SizedBox(width: 4),
+
+            InkWell(
+              onTap: () => setState(() => _zoomScale = 1.0),
+              borderRadius: BorderRadius.circular(4),
+              child: Container(
+                constraints: const BoxConstraints(minWidth: 46),
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                alignment: Alignment.center,
+                child: Text(
+                  '${(_zoomScale * 100).round()}%',
+                  style: GoogleFonts.inter(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF94A3B8),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+
+            _buildToolbarButton(
+              icon: Icons.add_rounded,
+              tooltip: 'Zoom In',
+              onPressed: _zoomScale < 1.95 ? () => _changeZoom(0.1) : null,
+            ),
+            const SizedBox(width: 8),
+
+            _buildTextToolbarButton(
+              label: 'Fit Width',
+              tooltip: 'Fit Width',
+              onPressed: () => setState(() => _zoomScale = 1.0),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildToolbarButton({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback? onPressed,
+  }) {
+    final isEnabled = onPressed != null;
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          height: 28,
+          width: 32,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: const Color(0xFF334155),
+            border: Border.all(color: const Color(0xFF475569)),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Icon(
+            icon,
+            size: 16,
+            color: isEnabled ? const Color(0xFFF8FAFC) : const Color(0xFF64748B),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTextToolbarButton({
+    required String label,
+    required String tooltip,
+    required VoidCallback? onPressed,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          height: 28,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: const Color(0xFF334155),
+            border: Border.all(color: const Color(0xFF475569)),
+            borderRadius: BorderRadius.circular(6),
+          ),
+          child: Text(
+            label,
+            style: GoogleFonts.inter(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: const Color(0xFFF8FAFC),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Builds the main document container with dark #0B1120 background and paper sheets.
   Widget _buildBody(BuildContext context, bool isMobile) {
     if (_isLoading) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const CircularProgressIndicator(
-              valueColor: AlwaysStoppedAnimation<Color>(Color(0xFF2B579A)),
+            const SizedBox(
+              width: 44,
+              height: 44,
+              child: CircularProgressIndicator(
+                color: AppColors.primary,
+                strokeWidth: 3.5,
+              ),
             ),
             const SizedBox(height: 16),
             Text(
-              'Loading Word document...',
+              'Loading protected document...',
               style: GoogleFonts.inter(
-                fontSize: 14,
+                color: Colors.white70,
+                fontSize: 13,
                 fontWeight: FontWeight.w500,
-                color: AppColors.textSecondary,
               ),
             ),
           ],
@@ -497,60 +932,54 @@ class _WordViewerModalState extends State<WordViewerModal> {
 
     if (_errorMessage != null) {
       return Center(
-        child: Container(
+        child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 480),
-          padding: const EdgeInsets.all(24),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
-          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
-                Icons.error_outline_rounded,
-                color: Colors.redAccent,
-                size: 40,
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Unable to display Word document',
-                style: GoogleFonts.inter(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: Colors.redAccent.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
                 ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                _errorMessage!,
-                textAlign: TextAlign.center,
-                style: GoogleFonts.inter(
-                  fontSize: 13,
-                  color: AppColors.textSecondary,
+                child: const Icon(
+                  Icons.error_outline_rounded,
+                  color: Colors.redAccent,
+                  size: 40,
                 ),
               ),
               const SizedBox(height: 18),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  OutlinedButton.icon(
-                    onPressed: _loadDocument,
-                    icon: const Icon(Icons.refresh_rounded, size: 16),
-                    label: const Text('Retry'),
-                  ),
-                  const SizedBox(width: 12),
-                  ElevatedButton.icon(
-                    onPressed: _handleDownload,
-                    icon: const Icon(Icons.download_rounded, size: 16),
-                    label: const Text('Download File'),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFF2B579A),
-                      foregroundColor: Colors.white,
-                    ),
-                  ),
-                ],
+              Text(
+                'Unable to display document',
+                style: GoogleFonts.inter(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 10),
+              Text(
+                _errorMessage!,
+                style: GoogleFonts.inter(
+                  color: Colors.white70,
+                  fontSize: 13,
+                  height: 1.4,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 24),
+              ElevatedButton.icon(
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: const Text('Retry'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.primary,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+                onPressed: _loadDocument,
               ),
             ],
           ),
@@ -568,45 +997,63 @@ class _WordViewerModalState extends State<WordViewerModal> {
           'Document is empty.',
           style: GoogleFonts.inter(
             fontSize: 14,
-            color: AppColors.textMuted,
+            color: Colors.white60,
           ),
         ),
       );
     }
 
-    // Scrollable Word Page View
-    return Scrollbar(
-      thumbVisibility: true,
-      child: SingleChildScrollView(
-        padding: EdgeInsets.symmetric(
-          horizontal: isMobile ? 8 : 24,
-          vertical: 20,
-        ),
-        child: Center(
-          child: Container(
-            constraints: BoxConstraints(
-              maxWidth: 820 * _zoomScale,
-            ),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(4),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.08),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            padding: EdgeInsets.all(isMobile ? 20 : 48 * _zoomScale),
+    // Canvas Container (#0B1120) with Paper Sheets
+    return Container(
+      color: const Color(0xFF0B1120),
+      child: Scrollbar(
+        controller: _scrollController,
+        thumbVisibility: true,
+        child: SingleChildScrollView(
+          controller: _scrollController,
+          padding: EdgeInsets.symmetric(
+            horizontal: isMobile ? 8 : 16,
+            vertical: 16,
+          ),
+          child: Center(
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: _parsedDoc!.blocks.map((block) {
-                return _renderBlock(block);
-              }).toList(),
+              children: List.generate(_pages.length, (pageIndex) {
+                return _buildPageCard(pageIndex, isMobile);
+              }),
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  /// Builds an individual paper-sheet card for a document page.
+  Widget _buildPageCard(int pageIndex, bool isMobile) {
+    final pageBlocks = _pages[pageIndex];
+
+    return Container(
+      key: _pageKeys[pageIndex],
+      margin: EdgeInsets.only(
+        bottom: pageIndex < _pages.length - 1 ? 16.0 : 0.0,
+      ),
+      constraints: BoxConstraints(
+        maxWidth: 820 * _zoomScale,
+      ),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(4),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.5),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      padding: EdgeInsets.all(isMobile ? 20 * _zoomScale : 48 * _zoomScale),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: pageBlocks.map((block) => _renderBlock(block)).toList(),
       ),
     );
   }
@@ -615,17 +1062,17 @@ class _WordViewerModalState extends State<WordViewerModal> {
   Widget _buildLegacyDocView() {
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(24),
         child: Container(
-          constraints: const BoxConstraints(maxWidth: 520),
-          padding: const EdgeInsets.all(24),
+          constraints: const BoxConstraints(maxWidth: 500),
+          padding: const EdgeInsets.all(28),
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: const Color(0xFF1E293B),
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFE2E8F0)),
+            border: Border.all(color: const Color(0xFF334155)),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.06),
+                color: Colors.black.withValues(alpha: 0.3),
                 blurRadius: 16,
                 offset: const Offset(0, 4),
               ),
@@ -637,49 +1084,34 @@ class _WordViewerModalState extends State<WordViewerModal> {
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFEFF6FF),
+                  color: const Color(0xFF2B579A).withValues(alpha: 0.25),
                   shape: BoxShape.circle,
                 ),
                 child: const Icon(
                   Icons.article_outlined,
-                  color: Color(0xFF2B579A),
+                  color: Color(0xFF60A5FA),
                   size: 40,
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 18),
               Text(
                 'Legacy Word Document (.doc)',
                 style: GoogleFonts.inter(
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.textPrimary,
+                  color: Colors.white,
                 ),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 12),
               Text(
                 'This document is stored in the legacy Microsoft Word 97-2003 binary format (.doc).\n\n'
-                'In-app interactive document preview is supported for modern Word (.docx) files and PDF notes. '
-                'You can download this file to view it directly in Microsoft Word or compatible software.',
+                'In-app protected document preview is supported for modern Word (.docx) files and PDF notes. '
+                'Please contact your instructor or administrator for an updated modern format (.docx).',
                 textAlign: TextAlign.center,
                 style: GoogleFonts.inter(
                   fontSize: 13.5,
-                  color: AppColors.textSecondary,
+                  color: Colors.white70,
                   height: 1.5,
-                ),
-              ),
-              const SizedBox(height: 24),
-              ElevatedButton.icon(
-                onPressed: _handleDownload,
-                icon: const Icon(Icons.download_rounded, size: 18),
-                label: const Text('Download .doc Document'),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF2B579A),
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  elevation: 0,
                 ),
               ),
             ],
@@ -689,14 +1121,12 @@ class _WordViewerModalState extends State<WordViewerModal> {
     );
   }
 
-  /// Renders a single [DocxBlock] (paragraph, table, or page break).
+  /// Renders a single [DocxBlock] (paragraph or table).
   Widget _renderBlock(DocxBlock block) {
     if (block is DocxParagraph) {
       return _renderParagraph(block);
     } else if (block is DocxTable) {
       return _renderTable(block);
-    } else if (block is DocxPageBreak) {
-      return _renderPageBreak(block);
     }
     return const SizedBox.shrink();
   }
@@ -724,7 +1154,7 @@ class _WordViewerModalState extends State<WordViewerModal> {
       );
     }
 
-    // If it's a list item, add bullet/number prefix
+    // If it's a list item, add bullet prefix
     if (p.isListItem) {
       final indent = (p.listLevel * 18.0 + 8.0) * _zoomScale;
       return Padding(
@@ -764,7 +1194,7 @@ class _WordViewerModalState extends State<WordViewerModal> {
     );
   }
 
-  /// Builds a [RichText] widget from a list of runs and heading level.
+  /// Builds non-selectable rich text from runs and heading level.
   Widget _buildRichText(
     List<DocxRun> runs,
     TextAlign alignment,
@@ -805,7 +1235,7 @@ class _WordViewerModalState extends State<WordViewerModal> {
       );
     }).toList();
 
-    return SelectableText.rich(
+    return Text.rich(
       TextSpan(children: textSpans),
       textAlign: alignment,
     );
@@ -832,7 +1262,7 @@ class _WordViewerModalState extends State<WordViewerModal> {
         return GoogleFonts.inter(
           fontSize: 20 * _zoomScale,
           fontWeight: FontWeight.w700,
-          color: const Color(0xFF1E3A8A), // Navy Heading
+          color: const Color(0xFF1E3A8A),
           height: 1.35,
         );
       case DocxHeadingLevel.h2:
@@ -957,39 +1387,4 @@ class _WordViewerModalState extends State<WordViewerModal> {
       ),
     );
   }
-
-  /// Renders a visible page break indicator.
-  Widget _renderPageBreak(DocxPageBreak pageBreak) {
-    return Padding(
-      padding: EdgeInsets.symmetric(vertical: 20 * _zoomScale),
-      child: Row(
-        children: [
-          const Expanded(child: Divider(color: Color(0xFFCBD5E1), thickness: 1)),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(4),
-                border: Border.all(color: const Color(0xFFCBD5E1)),
-              ),
-              child: Text(
-                pageBreak.pageIndex != null
-                    ? 'Page Break • Page ${pageBreak.pageIndex}'
-                    : 'Page Break',
-                style: GoogleFonts.inter(
-                  fontSize: 11 * _zoomScale,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textMuted,
-                ),
-              ),
-            ),
-          ),
-          const Expanded(child: Divider(color: Color(0xFFCBD5E1), thickness: 1)),
-        ],
-      ),
-    );
-  }
 }
-
