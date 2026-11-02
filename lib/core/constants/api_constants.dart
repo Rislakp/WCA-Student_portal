@@ -56,8 +56,6 @@ class ApiConstants {
   static String studentResultsByTestType(String testType) =>
       '$baseUrl/student/results?testType=${Uri.encodeComponent(testType)}';
   static String get studentExams => '$baseUrl/student/exams';
-  static String studentExamEligibility(String examId) =>
-      '$studentExams/$examId/eligibility';
   static String get unaniStudentExams => '$baseUrl/unani-exams/student';
   static String get studentCourses => '$baseUrl/student/courses';
   static String studentCourseLearn(String courseId) =>
@@ -88,47 +86,8 @@ class ApiConstants {
   static String get recordings => '$baseUrl/recordings';
   static String get liveRecords => '$baseUrl/live-records';
     static String get mediaAccessUrl => '$baseUrl/s3-upload/media/access-url';
-  static String studentAnswerKeyDownload(String examId, [String? resultId]) {
-    if (resultId != null && resultId.trim().isNotEmpty) {
-      return '$studentExams/$examId/results/${resultId.trim()}/answer-key/download';
-    }
-    return '$studentExams/$examId/answer-key/download';
-  }
-
-  static String studentResultAnswerKeyDownload(String examId, String resultId) =>
-      '$studentExams/$examId/results/$resultId/answer-key/download';
-
-  static String studentAnswerKey(String examId, [String? resultId]) {
-    if (resultId != null && resultId.trim().isNotEmpty) {
-      return '$studentExams/$examId/results/${resultId.trim()}/answer-key';
-    }
-    return '$studentExams/$examId/answer-key';
-  }
-
-  static String studentResultAnswerKey(String examId, String resultId) =>
-      '$studentExams/$examId/results/$resultId/answer-key';
-
-  /// Dedicated Unani Exam endpoints
-  static String unaniExamResults(String examId) =>
-      '$baseUrl/unani-exams/$examId/results';
-  static String unaniExamResultById(String examId, String resultId) =>
-      '$baseUrl/unani-exams/$examId/results/$resultId';
-  static String unaniExamStudentResult(String examId) =>
-      '$baseUrl/unani-exams/student/$examId/result';
-  static String unaniExamAnswerKey(String examId, [String? resultId]) {
-    if (resultId != null && resultId.trim().isNotEmpty) {
-      return '$baseUrl/unani-exams/student/$examId/results/${resultId.trim()}/answer-key';
-    }
-    return '$baseUrl/unani-exams/student/$examId/answer-key';
-  }
-  static String unaniExamAnswerKeyDownload(String examId, [String? resultId]) {
-    if (resultId != null && resultId.trim().isNotEmpty) {
-      return '$baseUrl/unani-exams/student/$examId/results/${resultId.trim()}/answer-key/download';
-    }
-    return '$baseUrl/unani-exams/student/$examId/answer-key/download';
-  }
-
-
+  static String studentAnswerKeyDownload(String examId) =>
+      '$studentExams/$examId/answer-key/download';
 
   /// Student Endpoints
   static String get adminStudents => '$baseUrl/v1/admin/students';

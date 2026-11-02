@@ -267,11 +267,6 @@ void main() {
       await tester.pumpWidget(buildTestWidget(course: course));
       await tester.pumpAndSettle();
 
-      if (find.text('Study Materials').evaluate().isEmpty) {
-        await tester.tap(find.text('Module 1'));
-        await tester.pumpAndSettle();
-      }
-
       expect(find.text('PDF NOTES & STUDY DOCUMENTS'), findsOneWidget);
       expect(find.text('ATTACHMENTS & TASK WORKSHEETS'), findsOneWidget);
       expect(find.text('Study Notes.pdf'), findsOneWidget);
@@ -332,11 +327,6 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(1280, 1000));
       await tester.pumpWidget(buildTestWidget(course: course));
       await tester.pumpAndSettle();
-
-      if (find.text('Comprehensive Lecture').evaluate().isEmpty) {
-        await tester.tap(find.text('Module 1'));
-        await tester.pumpAndSettle();
-      }
 
       // Video play button must exist and be visible
       expect(find.text('RECORDED VIDEO PARTS'), findsOneWidget);

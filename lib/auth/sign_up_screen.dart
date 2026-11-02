@@ -89,6 +89,8 @@ class _SignInModalCardState extends State<SignInModalCard> {
   final TextEditingController _passwordController = TextEditingController();
   final TextEditingController _qualificationController =
       TextEditingController();
+  final TextEditingController _collegeNameController =
+      TextEditingController();
 
   String? _selectedPreferredCourseId;
   List<Map<String, dynamic>> _courseOptions = [];
@@ -171,6 +173,7 @@ class _SignInModalCardState extends State<SignInModalCard> {
     _dobController.dispose();
     _passwordController.dispose();
     _qualificationController.dispose();
+    _collegeNameController.dispose();
     super.dispose();
   }
 
@@ -224,6 +227,7 @@ class _SignInModalCardState extends State<SignInModalCard> {
     final String dateOfBirth = _dobController.text.trim();
     final String password = _passwordController.text.trim();
     final String qualification = _qualificationController.text.trim();
+    final String collegeName = _collegeNameController.text.trim();
     final String preferredCourse = _selectedPreferredCourseId ?? '';
 
     FocusScope.of(context).unfocus();
@@ -240,6 +244,7 @@ class _SignInModalCardState extends State<SignInModalCard> {
         dateOfBirth: dateOfBirth,
         contactNumber: contactNumber,
         qualification: qualification,
+        collegeName: collegeName,
         preferredCourse: preferredCourse,
       );
 
@@ -682,7 +687,20 @@ class _SignInModalCardState extends State<SignInModalCard> {
                 const SizedBox(height: 14),
 
                 // ==================================================
-                // 7. PREFERRED COURSE SELECTION FIELD
+                // 7. COLLEGE NAME
+                // ==================================================
+                CustomTextFormField(
+                  label: 'College Name',
+                  controller: _collegeNameController,
+                  hintText: 'Enter your college name',
+                  prefixIcon: Icons.account_balance_outlined,
+                  isSmallScreen: isSmallScreen,
+                ),
+
+                const SizedBox(height: 14),
+
+                // ==================================================
+                // 8. PREFERRED COURSE SELECTION FIELD
                 // ==================================================
                 _buildDropdownField(
                   label: 'Which course do you prefer?',

@@ -1,6 +1,3 @@
-import 'package:student_frontend/models/exam_eligibility_model.dart';
-import 'package:student_frontend/provider/student_result_provider.dart';
-import 'package:student_frontend/widgets/mock_test/reattempt_confirmation_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:student_frontend/models/active_exam_model.dart';
@@ -43,13 +40,6 @@ class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
     super.initState();
     _selectedTestType = widget.initialTestType;
     _examsFuture = _examService.getAvailableExams(testType: _selectedTestType);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        try {
-          context.read<StudentResultProvider>().fetchStudentResults(testType: _selectedTestType);
-        } catch (_) {}
-      }
-    });
   }
 
   /// Initiates or refreshes the API call to fetch available tests for [testType].
@@ -62,106 +52,28 @@ class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
       _selectedTestType = type;
       _examsFuture = nextFuture;
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        try {
-          context.read<StudentResultProvider>().fetchStudentResults(testType: type);
-        } catch (_) {}
-      }
-    });
   }
 
-  /// Handles starting an active exam session.
-  /// If the exam is already completed, delegates to reattempt check.
-  Future<void> _handleStartExam(StudentExamModel exam) async {
-    if (exam.isCompleted) {
-      await _handleReattempt(exam);
-      return;
-    }
-    await _executeStartExam(exam);
-  }
-
-  /// Reattempt eligibility check and initiation flow.
-  Future<void> _handleReattempt(StudentExamModel exam) async {
-    // Show a loading indicator while checking backend eligibility
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => const Center(
-        child: CircularProgressIndicator(),
-      ),
-    );
-
-    ExamEligibilityModel? eligibility;
-    try {
-      eligibility = await _examService.checkReattemptEligibility(exam.id);
-    } catch (e) {
-      if (mounted) Navigator.of(context).pop();
-      final String errorMessage =
-          e.toString().replaceAll('Exception: ', '').trim();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(errorMessage),
-            backgroundColor: Theme.of(context).colorScheme.error,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
-      return;
-    }
-
-    if (!mounted) return;
-    Navigator.of(context).pop(); // dismiss loading dialog
-
-    // If an attempt is already in progress, resume session directly
-    if (eligibility.hasInProgressAttempt) {
+  /// Handles starting an active exam session by fetching questions and navigating.
+  Future<void> _handleStartExam(StudentExamModel exam, {bool isReattempt = false}) async {
+    // Guard: Prevent accidental start of an already completed exam if NOT explicitly reattempting
+    if (exam.isAttempted && !isReattempt) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('You have an exam session already in progress. Resuming exam...'),
+        SnackBar(
+          content: const Text(
+            'This exam has already been completed. Click Reattempt to take it again.',
+          ),
+          backgroundColor: Theme.of(context).colorScheme.primary,
           behavior: SnackBarBehavior.floating,
         ),
       );
-      await _executeStartExam(exam);
       return;
     }
 
-    // If not eligible, show alert dialog explaining reason
-    if (!eligibility.eligible) {
-      final reasonMsg = eligibility.displayReason.isNotEmpty
-          ? eligibility.displayReason
-          : 'You are not eligible to reattempt this exam.';
-      showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Reattempt Not Allowed'),
-          content: Text(reasonMsg),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('OK'),
-            ),
-          ],
-        ),
-      );
-      return;
-    }
 
-    // Student is eligible: show confirmation dialog
-    final confirmed = await ReattemptConfirmationDialog.show(
-      context: context,
-      exam: exam,
-      eligibility: eligibility,
-    );
-
-    if (confirmed == true && mounted) {
-      await _executeStartExam(exam);
-    }
-  }
-
-  /// Executes starting or resuming an exam session after all pre-conditions are met.
-  Future<void> _executeStartExam(StudentExamModel exam) async {
     // Security check: verify exam.courseId matches student's registeredCourseId
+    // before hitting the backend -- prevents cross-course access for course tests.
+    // Grand mock tests are global and accessible without course enrollment.
     if (exam.isCourseTest) {
       try {
         final user = await _authService.getCurrentUser();
@@ -200,9 +112,9 @@ class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
         }
       } catch (e) {
         debugPrint('[SECURITY] Could not verify course access: $e');
+        // Non-fatal -- proceed and let backend enforce access control
       }
     }
-
     // Show a modal loading indicator while fetching questions
     if (!mounted) return;
     showDialog(
@@ -245,6 +157,7 @@ class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
       final String errorMessage =
           e.toString().replaceAll('Exception: ', '').trim();
 
+      // Display SnackBar with Theme error background
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(errorMessage),
@@ -253,23 +166,6 @@ class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
         ),
       );
     }
-  }
-
-  /// Opens ResultSummaryScreen for viewing a specific attempt or the latest result.
-  void _handleViewResult(StudentExamModel exam, [String? resultId]) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (context) => ResultSummaryScreen(
-          examId: exam.id,
-          resultId: resultId ?? exam.latestResultId ?? exam.resultId,
-          testType: exam.testType ?? _selectedTestType,
-        ),
-      ),
-    ).then((_) {
-      if (mounted) {
-        _fetchExams();
-      }
-    });
   }
 
   /// Navigates to ResultSummaryScreen for viewing past result history.
@@ -721,36 +617,50 @@ class _StudentMockTestScreenState extends State<StudentMockTestScreen> {
             ? calculatedWidth
             : maxWidth;
 
-        StudentResultProvider? resultProvider;
-        try {
-          resultProvider = context.watch<StudentResultProvider>();
-        } catch (_) {
-          resultProvider = null;
-        }
-
         return Wrap(
           spacing: spacing,
           runSpacing: spacing,
           children: exams.map((exam) {
-            final availableResults =
-                resultProvider?.getResultsForExam(exam.id) ?? const [];
-
             return SizedBox(
               width: itemWidth,
               child: StudentExamCard(
                 exam: exam,
-                availableResults: availableResults,
                 courseLabel: exam.isCourseTest
                     ? resolveStudentExamCourseLabel(exam, enrolledCourses)
                     : null,
                 onStartTest: () => _handleStartExam(exam),
                 onContinueTest: () => _handleStartExam(exam),
-                onReattempt: () => _handleReattempt(exam),
-                onViewResult: () => _handleViewResult(exam),
-                onViewResultWithId: (resultId) => _handleViewResult(exam, resultId),
+                onReattempt: () => _handleStartExam(exam, isReattempt: true),
+                onViewResult: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (context) => ResultSummaryScreen(
+                        examId: exam.id,
+                        resultId: exam.resultId,
+                        testType: exam.testType ?? _selectedTestType,
+                      ),
+                    ),
+                  ).then((_) {
+                    if (mounted) {
+                      _fetchExams();
+                    }
+                  });
+                },
                 onActionPressed: () {
                   if (exam.isCompleted) {
-                    _handleViewResult(exam);
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (context) => ResultSummaryScreen(
+                          examId: exam.id,
+                          resultId: exam.resultId,
+                          testType: exam.testType ?? _selectedTestType,
+                        ),
+                      ),
+                    ).then((_) {
+                      if (mounted) {
+                        _fetchExams();
+                      }
+                    });
                   } else {
                     _handleStartExam(exam);
                   }

@@ -6,7 +6,6 @@ import 'package:student_frontend/models/test_result_model.dart';
 import 'package:student_frontend/models/student_result_model.dart';
 import 'package:student_frontend/provider/student_result_provider.dart';
 import 'package:student_frontend/services/answer_key_pdf_service.dart';
-import 'package:student_frontend/services/auth_service.dart';
 import 'package:student_frontend/services/student_exam_service.dart';
 import 'package:student_frontend/widgets/mock_test/answer_key_dialog.dart';
 
@@ -39,8 +38,6 @@ class ResultSummaryScreen extends StatefulWidget {
 
 class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
   bool _isDownloadingPdf = false;
-  Map<String, dynamic>? _unaniResult;
-  bool _isLoadingUnani = false;
 
   @override
   void initState() {
@@ -49,33 +46,8 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         context.read<StudentResultProvider>().fetchStudentResults();
-        _checkAndFetchUnaniResult();
       }
     });
-  }
-
-  Future<void> _checkAndFetchUnaniResult() async {
-    final bool isUnani = (widget.testType ?? '').toLowerCase().contains('unani');
-    final String? examId = widget.examId ?? widget.result?.examId;
-    if ((isUnani || widget.resultId != null) && examId != null && examId.trim().isNotEmpty) {
-      setState(() => _isLoadingUnani = true);
-      try {
-        final unaniData = await StudentExamService().getUnaniStudentResult(
-          examId.trim(),
-          resultId: widget.resultId,
-        );
-        if (mounted && unaniData != null) {
-          setState(() {
-            _unaniResult = unaniData;
-            _isLoadingUnani = false;
-          });
-        }
-      } catch (e) {
-        debugPrint('Could not fetch Unani student result: $e');
-      } finally {
-        if (mounted) setState(() => _isLoadingUnani = false);
-      }
-    }
   }
 
   Future<void> _handleDownloadPdf(
@@ -96,22 +68,11 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
         selectedAnswers: widget.selectedAnswers,
       );
 
-      String? studentName;
-      try {
-        final currentUser = await AuthService().getCurrentUser();
-        studentName = currentUser?.name;
-      } catch (_) {}
-
-      final resolvedResultId = activeResult?.id ?? widget.resultId;
-      final bool isUnani = (widget.testType ?? activeResult?.testType ?? '').toLowerCase().contains('unani') ||
-          (activeResult?.exam.courseId ?? '').toLowerCase().contains('unani');
-
       List<int> bytes;
       if (items.isNotEmpty) {
         bytes = await AnswerKeyPdfService.generateAnswerKeyPdf(
           examTitle: examTitle,
           items: items,
-          studentName: studentName,
           totalCorrect: activeResult?.totalCorrect,
           totalQuestions: items.length,
           score: activeResult?.score,
@@ -119,11 +80,7 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
           percentage: activeResult?.percentage,
         );
       } else if (examId.isNotEmpty) {
-        bytes = await StudentExamService().downloadAnswerKeyPdf(
-          examId,
-          resultId: resolvedResultId,
-          isUnani: isUnani,
-        );
+        bytes = await StudentExamService().downloadAnswerKeyPdf(examId);
       } else {
         throw Exception('Exam data not available for download.');
       }
@@ -181,66 +138,6 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
     }
   }
 
-
-  Future<void> _handleOpenAnswerKey({
-    required String examTitle,
-    StudentResult? activeResult,
-  }) async {
-    final targetId = activeResult?.exam.id ??
-        widget.examId ??
-        widget.resultId ??
-        widget.result?.examId ??
-        '';
-    final targetResultId = activeResult?.id ?? widget.resultId;
-    final bool isUnani = (widget.testType ?? activeResult?.testType ?? '').toLowerCase().contains('unani') ||
-        (activeResult?.exam.courseId ?? '').toLowerCase().contains('unani');
-
-    List<AnswerKeyItem> items = buildAnswerKeyItems(
-      result: activeResult,
-      questions: widget.questions,
-      selectedAnswers: widget.selectedAnswers,
-    );
-
-    final bool hasValidItems = items.isNotEmpty &&
-        items.any((i) => i.options.isNotEmpty || i.questionText.isNotEmpty);
-
-    if (!hasValidItems && targetId.isNotEmpty) {
-      try {
-        final fetchedItems = await StudentExamService().fetchAnswerKeyItems(
-          targetId,
-          resultId: targetResultId,
-          isUnani: isUnani,
-        );
-        if (fetchedItems.isNotEmpty) {
-          items = fetchedItems;
-        }
-      } catch (e) {
-        debugPrint('Error fetching answer key items before opening modal: $e');
-      }
-    }
-
-    if (!mounted) return;
-
-    String? studentName;
-    try {
-      final user = await AuthService().getCurrentUser();
-      studentName = user?.name;
-    } catch (_) {}
-
-    if (!mounted) return;
-
-    showAnswerKeyModal(
-      context: context,
-      examTitle: examTitle,
-      items: items,
-      totalCorrect: activeResult?.totalCorrect,
-      totalWrong: activeResult?.totalWrong,
-      examId: targetId,
-      resultId: targetResultId,
-      isUnani: isUnani,
-      studentName: studentName,
-    );
-  }
 
   String _formatDate(DateTime? dt) {
     if (dt == null) return '';
@@ -302,7 +199,7 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
           // ------------------------------------------------------------------
           // 1. LOADING STATE
           // ------------------------------------------------------------------
-          if ((provider.isLoading || _isLoadingUnani) && provider.results.isEmpty && widget.result == null && _unaniResult == null) {
+          if (provider.isLoading && provider.results.isEmpty && widget.result == null) {
             return const Center(
               child: CircularProgressIndicator(),
             );
@@ -360,74 +257,8 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
           // ------------------------------------------------------------------
           StudentResult? activeResult;
           if (provider.results.isNotEmpty) {
-            if (widget.resultId != null && widget.resultId!.trim().isNotEmpty) {
-              activeResult = provider.getResultById(widget.resultId);
-            }
-            if (activeResult == null && widget.examId != null && widget.examId!.trim().isNotEmpty) {
-              activeResult = provider.getResultByExamId(widget.examId);
-            }
-            if (activeResult == null && widget.result?.examId != null) {
-              activeResult = provider.getResultByExamId(widget.result!.examId);
-            }
-          }
-
-                    // Fallback to Unani result if academic provider has no match
-          if (activeResult == null && _unaniResult != null) {
-            final u = _unaniResult!;
-            final rawAnswers = (u['answers'] ?? u['questions']) as List? ?? [];
-            final List<StudentAnswer> answersList = [];
-            for (int i = 0; i < rawAnswers.length; i++) {
-              final a = rawAnswers[i];
-              if (a is Map) {
-                final aMap = Map<String, dynamic>.from(a);
-                final opts = aMap['options'];
-                Map<String, String> optsMap = {};
-                if (opts is Map) {
-                  optsMap = opts.map((k, v) => MapEntry(k.toString(), v.toString()));
-                }
-                answersList.add(StudentAnswer(
-                  questionId: (aMap['questionId'] ?? aMap['_id'] ?? aMap['id'] ?? '$i').toString(),
-                  questionText: (aMap['questionText'] ?? aMap['question'] ?? '').toString(),
-                  options: optsMap,
-                  selectedOption: (aMap['selectedOption'] ?? aMap['studentAnswer'] ?? aMap['selectedAnswer'] ?? '').toString(),
-                  correctAnswer: (aMap['correctOption'] ?? aMap['correctAnswer'] ?? '').toString(),
-                  isCorrect: aMap['isCorrect'] == true,
-                  explanation: aMap['explanation']?.toString(),
-                  imageUrl: aMap['imageUrl']?.toString(),
-                ));
-              }
-            }
-
-            final totalQ = int.tryParse(u['totalQuestions']?.toString() ?? '0') ??
-                (answersList.isNotEmpty ? answersList.length : 0);
-            final double marksPerQ = num.tryParse(u['marksPerQuestion']?.toString() ?? '1')?.toDouble() ?? 1.0;
-            final int totalM = int.tryParse(u['totalMarks']?.toString() ?? '0') ?? (totalQ * marksPerQ).toInt();
-
-            activeResult = StudentResult(
-              id: (u['_id'] ?? u['resultId'] ?? widget.resultId ?? '').toString(),
-              studentId: (u['studentId'] ?? '').toString(),
-              exam: ExamResultInfo(
-                id: (u['examId'] ?? widget.examId ?? '').toString(),
-                title: (u['examTitle'] ?? 'Unani Grand Mock Test Result').toString(),
-                testType: 'grand_mock',
-                courseId: 'unani',
-                marksPerQuestion: marksPerQ,
-                negativeMark: num.tryParse(u['negativeMark']?.toString() ?? '0')?.toDouble() ?? 0.0,
-                durationMinutes: int.tryParse(u['durationMinutes']?.toString() ?? u['duration']?.toString() ?? '0') ?? 0,
-                totalQuestions: totalQ,
-              ),
-              testType: 'grand_mock',
-              score: num.tryParse(u['score']?.toString() ?? '0')?.toDouble() ?? 0.0,
-              totalMarks: totalM,
-              totalAttempted: int.tryParse((u['attemptedQuestions'] ?? (answersList.where((a) => a.selectedOption.isNotEmpty).length)).toString()) ?? 0,
-              totalCorrect: int.tryParse((u['correctAnswers'] ?? u['correct'])?.toString() ?? '0') ?? 0,
-              totalWrong: int.tryParse((u['wrongAnswers'] ?? u['wrong'])?.toString() ?? '0') ?? 0,
-              unansweredQuestions: int.tryParse((u['unansweredQuestions'] ?? u['unanswered'])?.toString() ?? '0'),
-              status: (u['status'] ?? 'Completed').toString(),
-              answers: answersList,
-              rawPercentage: num.tryParse(u['percentage']?.toString() ?? '0')?.toDouble(),
-              createdAt: DateTime.tryParse(u['submittedAt']?.toString() ?? u['createdAt']?.toString() ?? ''),
-            );
+            final targetId = widget.examId ?? widget.resultId ?? widget.result?.examId;
+            activeResult = provider.getResultByExamId(targetId);
           }
 
           // Fallback to widget.result if API results list is empty or answers are unpopulated
@@ -859,9 +690,23 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                             final ans = activeResult!.answers[idx];
                             return InkWell(
                               onTap: () {
-                                _handleOpenAnswerKey(
+                                final items = buildAnswerKeyItems(
+                                  result: activeResult,
+                                  questions: widget.questions,
+                                  selectedAnswers: widget.selectedAnswers,
+                                );
+                                final targetId = activeResult?.exam.id ??
+                                    widget.examId ??
+                                    widget.resultId ??
+                                    widget.result?.examId ??
+                                    '';
+                                showAnswerKeyModal(
+                                  context: context,
                                   examTitle: examTitle,
-                                  activeResult: activeResult,
+                                  items: items,
+                                  totalCorrect: activeResult?.totalCorrect,
+                                  totalWrong: activeResult?.totalWrong,
+                                  examId: targetId,
                                 );
                               },
                               borderRadius: idx == 0
@@ -996,9 +841,23 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                       height: 48,
                       child: OutlinedButton.icon(
                         onPressed: () {
-                          _handleOpenAnswerKey(
+                          final targetId = activeResult?.exam.id ??
+                              widget.examId ??
+                              widget.resultId ??
+                              widget.result?.examId ??
+                              '';
+                          final items = buildAnswerKeyItems(
+                            result: activeResult,
+                            questions: widget.questions,
+                            selectedAnswers: widget.selectedAnswers,
+                          );
+                          showAnswerKeyModal(
+                            context: context,
                             examTitle: examTitle,
-                            activeResult: activeResult,
+                            items: items,
+                            totalCorrect: activeResult?.totalCorrect,
+                            totalWrong: activeResult?.totalWrong,
+                            examId: targetId,
                           );
                         },
                         icon: const Icon(Icons.fact_check_outlined, size: 20),

@@ -8,6 +8,7 @@ class UserModel {
   final String? phone;
   final String? contactNumber;
   final String? qualification;
+  final String? collegeName;
   final String? dateOfBirth;
   final String? course;
   final String? courseId;
@@ -27,6 +28,7 @@ class UserModel {
     this.phone,
     this.contactNumber,
     this.qualification,
+    this.collegeName,
     this.dateOfBirth,
     this.course,
     this.courseId,
@@ -276,6 +278,7 @@ class UserModel {
       phone: (targetJson['phone'] ?? targetJson['contactNumber'])?.toString(),
       contactNumber: (targetJson['contactNumber'] ?? targetJson['phone'])?.toString(),
       qualification: targetJson['qualification']?.toString(),
+      collegeName: (targetJson['collegeName'] ?? targetJson['college_name'] ?? targetJson['college'])?.toString(),
       dateOfBirth: (targetJson['dateOfBirth'] ?? targetJson['dob'])?.toString(),
       course: parsedCourseName,
       courseId: nestedCourseId?.toString(),
@@ -337,6 +340,8 @@ class UserModel {
       if (phone != null) 'phone': phone,
       if (contactNumber != null) 'contactNumber': contactNumber,
       if (qualification != null) 'qualification': qualification,
+      if (collegeName != null) 'collegeName': collegeName,
+      if (collegeName != null) 'college_name': collegeName,
       if (dateOfBirth != null) 'dateOfBirth': dateOfBirth,
       if (course != null) 'course': course,
       if (courseId != null) 'courseId': courseId,
