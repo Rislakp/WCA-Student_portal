@@ -54,8 +54,7 @@ class CourseModel {
   bool get isFree => price <= 0;
   bool get isPublished =>
       status.trim().toLowerCase() == 'published' ||
-      status.trim().toLowerCase() == 'active' ||
-      status.trim().isEmpty;
+      status.trim().toLowerCase() == 'active';
 
   /// Parses duration input from backend (numeric minutes, string formats like '10 mins',
   /// '1.5 hrs', 'HH:MM:SS', etc.) into total minutes.
