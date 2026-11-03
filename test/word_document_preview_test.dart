@@ -243,13 +243,32 @@ Uint8List createSampleDocxBytes({
 
 void main() {
   group('DocumentTypeHelper Detection Tests', () {
-    test('detects .docx files by URL, key, title, and MIME type', () {
+    // 1. Genuine .pdf file
+    test('1. Genuine .pdf file detected accurately by extension, MIME, and %PDF magic bytes', () {
       expect(
-        DocumentTypeHelper.detectFormat(url: 'https://cdn.whitecoat.academy/notes.docx'),
-        DocumentFormat.docx,
+        DocumentTypeHelper.detectFormat(url: 'https://cdn.whitecoat.academy/anatomy.pdf'),
+        DocumentFormat.pdf,
       );
       expect(
-        DocumentTypeHelper.detectFormat(s3Key: 'documents/respiratory.docx'),
+        DocumentTypeHelper.detectFormat(mimeType: 'application/pdf'),
+        DocumentFormat.pdf,
+      );
+      expect(
+        DocumentTypeHelper.detectFormat(
+          headerBytes: [0x25, 0x50, 0x44, 0x46], // %PDF
+        ),
+        DocumentFormat.pdf,
+      );
+      expect(
+        DocumentTypeHelper.isWordDocument(url: 'https://cdn.whitecoat.academy/anatomy.pdf'),
+        isFalse,
+      );
+    });
+
+    // 2. Genuine .docx file
+    test('2. Genuine .docx file detected accurately by extension, MIME, and PK zip magic bytes', () {
+      expect(
+        DocumentTypeHelper.detectFormat(url: 'https://cdn.whitecoat.academy/notes.docx'),
         DocumentFormat.docx,
       );
       expect(
@@ -263,16 +282,23 @@ void main() {
         DocumentFormat.docx,
       );
       expect(
-        DocumentTypeHelper.isWordDocument(url: 'https://s3.amazonaws.com/test.docx?X-Amz-Expires=300'),
+        DocumentTypeHelper.detectFormat(
+          headerBytes: [0x50, 0x4B, 0x03, 0x04], // PK\x03\x04
+        ),
+        DocumentFormat.docx,
+      );
+      expect(
+        DocumentTypeHelper.isWordDocument(title: 'Chapter 1 Worksheet.docx'),
         isTrue,
       );
       expect(
-        DocumentTypeHelper.isDocx(title: 'Clinical Task.docx'),
+        DocumentTypeHelper.isDocx(title: 'Chapter 1 Worksheet.docx'),
         isTrue,
       );
     });
 
-    test('detects legacy .doc files by URL, key, and magic bytes', () {
+    // 3. Genuine .doc file
+    test('3. Genuine .doc file detected accurately by extension, MIME, and OLE2 magic bytes', () {
       expect(
         DocumentTypeHelper.detectFormat(url: 'https://cdn.whitecoat.academy/legacy_file.doc'),
         DocumentFormat.doc,
@@ -288,33 +314,208 @@ void main() {
         DocumentFormat.doc,
       );
       expect(
-        DocumentTypeHelper.isLegacyDoc(url: 'legacy_notes.doc'),
+        DocumentTypeHelper.isWordDocument(url: 'legacy_notes.doc'),
         isTrue,
       );
       expect(
-        DocumentTypeHelper.isWordDocument(url: 'legacy_notes.doc'),
+        DocumentTypeHelper.isLegacyDoc(url: 'legacy_notes.doc'),
         isTrue,
       );
     });
 
-    test('detects PDF files and handles compound names like docx (1).pdf as PDF', () {
-      expect(
-        DocumentTypeHelper.detectFormat(url: 'https://s3.amazonaws.com/notes.pdf'),
-        DocumentFormat.pdf,
-      );
+    // 4. PHARMACY NOTES 5.docx (1).pdf with actual DOCX bytes
+    test('4. PHARMACY NOTES 5.docx (1).pdf with actual DOCX bytes detects as DOCX', () {
+      // Magic bytes Priority 1: Even with .pdf extension and application/pdf MIME,
+      // actual DOCX bytes PK\x03\x04 MUST return DocumentFormat.docx
       expect(
         DocumentTypeHelper.detectFormat(
+          title: 'PHARMACY NOTES 5.docx (1).pdf',
+          fileName: 'PHARMACY NOTES 5.docx (1).pdf',
+          originalFileName: 'PHARMACY-NOTES-5.docx-1-.pdf',
+          s3Key: 'pdfs/1793073134147-f4ce023f-d55f-43b5-bf50-c76a4e2916e8-PHARMACY-NOTES-5.docx-1-.pdf',
+          mimeType: 'application/pdf',
+          headerBytes: [0x50, 0x4B, 0x03, 0x04],
+        ),
+        DocumentFormat.docx,
+      );
+      expect(
+        DocumentTypeHelper.isWordDocument(
+          title: 'PHARMACY NOTES 5.docx (1).pdf',
+          headerBytes: [0x50, 0x4B, 0x03, 0x04],
+        ),
+        isTrue,
+      );
+
+      // Even without header bytes, compound Word extension pattern returns DOCX
+      expect(
+        DocumentTypeHelper.detectFormat(
+          title: 'PHARMACY NOTES 5.docx (1).pdf',
+          fileName: 'PHARMACY NOTES 5.docx (1).pdf',
+          originalFileName: 'PHARMACY-NOTES-5.docx-1-.pdf',
+          s3Key: 'pdfs/1793073134147-f4ce023f-d55f-43b5-bf50-c76a4e2916e8-PHARMACY-NOTES-5.docx-1-.pdf',
+          mimeType: 'application/pdf',
+        ),
+        DocumentFormat.docx,
+      );
+      expect(
+        DocumentTypeHelper.isWordDocument(
+          title: 'PHARMACY NOTES 5.docx (1).pdf',
+          s3Key: 'pdfs/1793073134147-f4ce023f-d55f-43b5-bf50-c76a4e2916e8-PHARMACY-NOTES-5.docx-1-.pdf',
+        ),
+        isTrue,
+      );
+    });
+
+    // 5. A genuine PDF with a filename containing old Word-related text
+    test('5. A genuine PDF with filename containing old Word-related text detects as PDF', () {
+      // Magic bytes Priority 1: When %PDF is present, it is ALWAYS a PDF
+      expect(
+        DocumentTypeHelper.detectFormat(
+          title: 'PHARMACY NOTES 5.docx (1).pdf',
           headerBytes: [0x25, 0x50, 0x44, 0x46], // %PDF
         ),
         DocumentFormat.pdf,
       );
-      // Key regression case: instructor named a PDF file "pharmacy note.docx (1).pdf"
       expect(
-        DocumentTypeHelper.detectFormat(url: 'pdfs/pharmacy note pt 1.docx (1).pdf'),
+        DocumentTypeHelper.isWordDocument(
+          title: 'PHARMACY NOTES 5.docx (1).pdf',
+          headerBytes: [0x25, 0x50, 0x44, 0x46],
+        ),
+        isFalse,
+      );
+
+      // Name containing word/docx in text but not as compound Word extension
+      expect(
+        DocumentTypeHelper.detectFormat(
+          title: 'notes_about_docx_lecture.pdf',
+          mimeType: 'application/pdf',
+        ),
         DocumentFormat.pdf,
       );
       expect(
-        DocumentTypeHelper.isWordDocument(url: 'pdfs/pharmacy note pt 1.docx (1).pdf'),
+        DocumentTypeHelper.isWordDocument(
+          title: 'notes_about_docx_lecture.pdf',
+        ),
+        isFalse,
+      );
+    });
+
+    // 6. MIME type and filename disagreement
+    test('6. MIME type and filename disagreement respects priority hierarchy', () {
+      // Reliable Word MIME type overrides non-matching extension when no bytes provided
+      expect(
+        DocumentTypeHelper.detectFormat(
+          title: 'uploaded_document.pdf',
+          mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        ),
+        DocumentFormat.docx,
+      );
+
+      // Reliable Legacy Word MIME type overrides non-matching extension
+      expect(
+        DocumentTypeHelper.detectFormat(
+          title: 'uploaded_document.pdf',
+          mimeType: 'application/msword',
+        ),
+        DocumentFormat.doc,
+      );
+
+      // Reliable PDF MIME type overrides non-matching plain .docx extension when no bytes
+      expect(
+        DocumentTypeHelper.detectFormat(
+          title: 'converted_lecture.docx',
+          mimeType: 'application/pdf',
+        ),
+        DocumentFormat.pdf,
+      );
+
+      // BUT magic bytes (Priority 1) ALWAYS overrides conflicting MIME type
+      expect(
+        DocumentTypeHelper.detectFormat(
+          title: 'document.pdf',
+          mimeType: 'application/pdf',
+          headerBytes: [0x50, 0x4B, 0x03, 0x04], // actual DOCX bytes
+        ),
+        DocumentFormat.docx,
+      );
+      expect(
+        DocumentTypeHelper.detectFormat(
+          title: 'document.docx',
+          mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          headerBytes: [0x25, 0x50, 0x44, 0x46], // actual PDF bytes
+        ),
+        DocumentFormat.pdf,
+      );
+    });
+
+    // 7. DOCX attachment with missing MIME type
+    test('7. DOCX attachment with missing MIME type detects as DOCX via extension and compound', () {
+      expect(
+        DocumentTypeHelper.detectFormat(
+          title: 'Clinical Case Discussion.docx',
+          mimeType: null,
+        ),
+        DocumentFormat.docx,
+      );
+      expect(
+        DocumentTypeHelper.detectFormat(
+          title: 'Clinical Case Discussion.docx',
+          mimeType: '',
+        ),
+        DocumentFormat.docx,
+      );
+      expect(
+        DocumentTypeHelper.detectFormat(
+          title: 'Clinical Case Discussion.docx',
+          mimeType: 'application/octet-stream', // Generic fallback
+        ),
+        DocumentFormat.docx,
+      );
+
+      // Compound Word with missing/empty MIME type
+      expect(
+        DocumentTypeHelper.detectFormat(
+          title: 'PHARMACY NOTES 5.docx (1).pdf',
+          mimeType: null,
+        ),
+        DocumentFormat.docx,
+      );
+    });
+
+    // 8. S3 attachment with duplicate filename
+    test('8. S3 attachment with duplicate filename handles hyphenated/bracketed duplicates', () {
+      // Slugified S3 key duplicate: -1-.pdf or -2-.pdf
+      expect(
+        DocumentTypeHelper.detectFormat(
+          s3Key: 'pdfs/1793073134147-f4ce023f-d55f-43b5-bf50-c76a4e2916e8-PHARMACY-NOTES-5.docx-1-.pdf',
+          originalFileName: 'PHARMACY-NOTES-5.docx-1-.pdf',
+          fileName: 'PHARMACY NOTES 5.docx (1).pdf',
+        ),
+        DocumentFormat.docx,
+      );
+
+      // Standard duplicate Word file (1).docx
+      expect(
+        DocumentTypeHelper.detectFormat(
+          title: 'Pharmacology Notes (1).docx',
+          s3Key: 'documents/12345-pharmacology-notes-1-.docx',
+        ),
+        DocumentFormat.docx,
+      );
+
+      // Standard duplicate PDF file (1).pdf
+      expect(
+        DocumentTypeHelper.detectFormat(
+          title: 'Lecture Slides (1).pdf',
+          s3Key: 'pdfs/12345-lecture-slides-1-.pdf',
+        ),
+        DocumentFormat.pdf,
+      );
+      expect(
+        DocumentTypeHelper.isWordDocument(
+          title: 'Lecture Slides (1).pdf',
+          s3Key: 'pdfs/12345-lecture-slides-1-.pdf',
+        ),
         isFalse,
       );
     });
@@ -346,10 +547,18 @@ void main() {
           title: 'Pharmacology Guide',
           url: 'https://s3.amazonaws.com/docs/file.docx',
         ),
-        'Pharmacology Guide.docx',
+        'Pharmacology Guide',
+      );
+      expect(
+        DocumentTypeHelper.resolveFileName(
+          title: 'PHARMACY NOTES 5.docx (1).pdf',
+          fileName: 'PHARMACY NOTES 5.docx (1).pdf',
+        ),
+        'PHARMACY NOTES 5.docx (1).pdf',
       );
     });
   });
+
 
   group('DocxParserService Real DOCX Parsing Tests', () {
     late Uint8List docxBytes;
@@ -692,7 +901,8 @@ void main() {
   });
 
   group('Routing Integration Tests', () {
-    testWidgets('FileDownloadHelper.previewDocument routes .docx to WordViewerModal', (tester) async {
+    // 9. All preview entry points route DOCX to WordViewerModal
+    testWidgets('9a. FileDownloadHelper.previewDocument routes standard .docx to WordViewerModal', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -715,12 +925,71 @@ void main() {
       await tester.tap(find.text('Preview Docx'));
       await tester.pump();
 
-      // Verify WordViewerModal opened
       expect(find.byType(WordViewerModal), findsOneWidget);
       expect(find.byType(PdfViewerModal), findsNothing);
     });
 
-    testWidgets('FileDownloadHelper.previewDocument routes .pdf to PdfViewerModal unchanged', (tester) async {
+    testWidgets('9b. PHARMACY NOTES 5.docx (1).pdf routes directly to WordViewerModal without opening PdfViewerModal', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () {
+                  FileDownloadHelper.previewDocument(
+                    context,
+                    'https://cdn.whitecoat.academy/pharmacy_notes_5.docx',
+                    title: 'PHARMACY NOTES 5.docx (1).pdf',
+                    fileName: 'PHARMACY NOTES 5.docx (1).pdf',
+                    originalFileName: 'PHARMACY-NOTES-5.docx-1-.pdf',
+                    mimeType: 'application/pdf',
+                  );
+                },
+                child: const Text('Preview Pharmacy Notes'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Preview Pharmacy Notes'));
+      await tester.pump();
+
+      // Confirms WordViewerModal opened directly and PdfViewerModal was NEVER opened
+      expect(find.byType(WordViewerModal), findsOneWidget);
+      expect(find.byType(PdfViewerModal), findsNothing);
+    });
+
+    testWidgets('9c. previewDocument with actual DOCX bytes routes to WordViewerModal', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () {
+                  FileDownloadHelper.previewDocument(
+                    context,
+                    'https://cdn.whitecoat.academy/notes.pdf',
+                    title: 'notes.pdf',
+                    headerBytes: [0x50, 0x4B, 0x03, 0x04], // DOCX magic bytes
+                  );
+                },
+                child: const Text('Preview With Docx Bytes'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Preview With Docx Bytes'));
+      await tester.pump();
+
+      expect(find.byType(WordViewerModal), findsOneWidget);
+      expect(find.byType(PdfViewerModal), findsNothing);
+    });
+
+    // 10. All genuine PDF files still route to PdfViewerModal
+    testWidgets('10a. Standard genuine PDF routes to PdfViewerModal unchanged', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -743,12 +1012,67 @@ void main() {
       await tester.tap(find.text('Preview PDF'));
       await tester.pump();
 
-      // Verify PdfViewerModal opened
       expect(find.byType(PdfViewerModal), findsOneWidget);
       expect(find.byType(WordViewerModal), findsNothing);
     });
 
-    testWidgets('PdfViewerModal safety guard redirects Word documents to WordViewerModal', (tester) async {
+    testWidgets('10b. Duplicate PDF file (Lecture Notes (1).pdf) routes to PdfViewerModal', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () {
+                  FileDownloadHelper.previewDocument(
+                    context,
+                    'https://cdn.whitecoat.academy/lecture_1.pdf',
+                    title: 'Lecture Notes (1).pdf',
+                    fileName: 'Lecture Notes (1).pdf',
+                  );
+                },
+                child: const Text('Preview Duplicate PDF'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Preview Duplicate PDF'));
+      await tester.pump();
+
+      expect(find.byType(PdfViewerModal), findsOneWidget);
+      expect(find.byType(WordViewerModal), findsNothing);
+    });
+
+    testWidgets('10c. previewDocument with actual PDF bytes routes to PdfViewerModal even with .docx filename', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () {
+                  FileDownloadHelper.previewDocument(
+                    context,
+                    'https://cdn.whitecoat.academy/notes.docx',
+                    title: 'notes.docx',
+                    headerBytes: [0x25, 0x50, 0x44, 0x46], // %PDF magic bytes
+                  );
+                },
+                child: const Text('Preview With Pdf Bytes'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Preview With Pdf Bytes'));
+      await tester.pump();
+
+      expect(find.byType(PdfViewerModal), findsOneWidget);
+      expect(find.byType(WordViewerModal), findsNothing);
+    });
+
+    testWidgets('10d. PdfViewerModal safety guard redirects Word documents to WordViewerModal', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -773,7 +1097,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
 
-      // Verify it safely routed to WordViewerModal
+      // Verify it safely redirected to WordViewerModal
       expect(find.byType(WordViewerModal), findsOneWidget);
     });
   });

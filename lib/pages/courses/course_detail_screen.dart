@@ -2625,6 +2625,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   pdfUrl: pdfUrl,
                   s3Key: (pdf['s3Key'] ?? '').toString(),
                   storageProvider: pdf['storageProvider']?.toString(),
+                  fileName: pdf['fileName']?.toString(),
+                  originalFileName: pdf['originalFileName']?.toString(),
+                  mimeType: (pdf['mimetype'] ?? pdf['contentType'])?.toString(),
                   isEnrolled: isEnrolled,
                   moduleId: moduleId,
                   lessonId: lessonId,
@@ -2679,6 +2682,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   fileUrl: attUrl,
                   s3Key: (att['s3Key'] ?? '').toString(),
                   storageProvider: att['storageProvider']?.toString(),
+                  fileName: att['fileName']?.toString(),
+                  originalFileName: att['originalFileName']?.toString(),
+                  mimeType: (att['mimetype'] ?? att['contentType'])?.toString(),
                   isEnrolled: isEnrolled,
                   moduleId: moduleId,
                   lessonId: lessonId,
@@ -2755,6 +2761,11 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                       : 'PDF Document',
                   pdfUrl:
                       mediaUrlOrPath.isNotEmpty ? mediaUrlOrPath : fileOrLink,
+                  s3Key: (lesson['s3Key'] ?? '').toString(),
+                  storageProvider: lesson['storageProvider']?.toString(),
+                  fileName: lesson['fileName']?.toString(),
+                  originalFileName: lesson['originalFileName']?.toString(),
+                  mimeType: (lesson['mimetype'] ?? lesson['contentType'])?.toString(),
                   isEnrolled: isEnrolled,
                   moduleId: moduleId,
                   lessonId: lessonId,
@@ -3125,6 +3136,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     required String pdfUrl,
     String? s3Key,
     String? storageProvider,
+    String? fileName,
+    String? originalFileName,
+    String? mimeType,
     required bool isEnrolled,
     required String moduleId,
     required String lessonId,
@@ -3151,7 +3165,14 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             child: Center(
               child: Icon(
                 isEnrolled
-                    ? (DocumentTypeHelper.isWordDocument(url: pdfUrl, s3Key: s3Key, title: title)
+                    ? (DocumentTypeHelper.isWordDocument(
+                        url: pdfUrl,
+                        s3Key: s3Key,
+                        title: title,
+                        fileName: fileName,
+                        originalFileName: originalFileName,
+                        mimeType: mimeType,
+                      )
                         ? Icons.description_rounded
                         : Icons.picture_as_pdf_rounded)
                     : Icons.lock_outline_rounded,
@@ -3225,6 +3246,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   storageProvider: storageProvider,
                   title: title,
                   courseId: effectiveCourseId,
+                  fileName: fileName,
+                  originalFileName: originalFileName,
+                  mimeType: mimeType,
                 );
               } finally {
                 _isOpeningModal = false;
@@ -3278,6 +3302,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     required String fileUrl,
     String? s3Key,
     String? storageProvider,
+    String? fileName,
+    String? originalFileName,
+    String? mimeType,
     required bool isEnrolled,
     required String moduleId,
     required String lessonId,
@@ -3305,7 +3332,14 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             child: Center(
               child: Icon(
                 isEnrolled
-                    ? (DocumentTypeHelper.isWordDocument(url: fileUrl, s3Key: s3Key, title: title)
+                    ? (DocumentTypeHelper.isWordDocument(
+                        url: fileUrl,
+                        s3Key: s3Key,
+                        title: title,
+                        fileName: fileName,
+                        originalFileName: originalFileName,
+                        mimeType: mimeType,
+                      )
                         ? Icons.description_rounded
                         : Icons.assignment_rounded)
                     : Icons.lock_outline_rounded,
@@ -3381,6 +3415,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   storageProvider: storageProvider,
                   title: title,
                   courseId: effectiveCourseId,
+                  fileName: fileName,
+                  originalFileName: originalFileName,
+                  mimeType: mimeType,
                 );
               } finally {
                 _isOpeningModal = false;

@@ -10,6 +10,7 @@ import '../../../models/docx_document_model.dart';
 import '../../../services/docx_parser_service.dart';
 import '../../../services/media_access_service.dart';
 import '../../../services/s3_document_fetcher.dart';
+import 'pdf_viewer_modal.dart';
 
 /// In-app Microsoft Word (.docx and .doc) preview viewer dialog.
 ///
@@ -404,6 +405,23 @@ class _WordViewerModalState extends State<WordViewerModal> {
       title: widget.title,
       headerBytes: bytes.take(16).toList(),
     );
+
+    // If actual content is genuine PDF, redirect to PdfViewerModal
+    if (format == DocumentFormat.pdf) {
+      if (!mounted) return;
+      _closeModal();
+      PdfViewerModal.show(
+        context,
+        pdfUrl: _currentUrl,
+        title: widget.title,
+        s3Key: widget.s3Key,
+        storageProvider: widget.storageProvider,
+        courseId: widget.courseId,
+        urlResolver: widget.urlResolver,
+        refreshPdfUrl: widget.refreshUrl,
+      );
+      return;
+    }
 
     // If it's legacy OLE2 DOC
     if (format == DocumentFormat.doc) {

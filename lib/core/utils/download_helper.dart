@@ -145,14 +145,9 @@ class FileDownloadHelper {
     }
   }
 
-  /// Opens a PDF document in an in-app viewer dialog so the student sees the
-  /// PDF inside the Student Portal rather than in Chrome's native PDF tab
-  /// (which would expose a browser-level Download button).
-  ///
-  /// The viewer uses [PdfViewerModal] which embeds the document via an iframe
-  /// pointing at Google Docs Viewer (`embedded=true`). Page navigation, zoom,
-  /// and scrolling all work normally. The Download toolbar action is not
-  /// present in this embedded viewer.
+  /// Opens a document in an in-app viewer dialog using the 4-level classification priority:
+  /// - Microsoft Word documents (.docx and .doc) route directly to [WordViewerModal].
+  /// - PDF documents route to [PdfViewerModal].
   static Future<void> previewDocument(
     BuildContext context,
     String rawUrl, {
@@ -160,6 +155,10 @@ class FileDownloadHelper {
     String? s3Key,
     String? storageProvider,
     String? courseId,
+    String? fileName,
+    String? originalFileName,
+    String? mimeType,
+    List<int>? headerBytes,
   }) async {
     final bool isAlreadyActive = MediaAccessService.isSignedUrlActive(rawUrl);
 
@@ -168,11 +167,22 @@ class FileDownloadHelper {
       url: rawUrl,
       s3Key: s3Key,
       title: title,
+      fileName: fileName,
+      originalFileName: originalFileName,
+      mimeType: mimeType,
+      headerBytes: headerBytes,
     )) {
       await WordViewerModal.show(
         context,
         fileUrl: isAlreadyActive ? rawUrl : '',
-        title: title ?? DocumentTypeHelper.resolveFileName(url: rawUrl, s3Key: s3Key, title: title),
+        title: title ??
+            DocumentTypeHelper.resolveFileName(
+              url: rawUrl,
+              s3Key: s3Key,
+              title: title,
+              fileName: fileName,
+              originalFileName: originalFileName,
+            ),
         s3Key: s3Key,
         storageProvider: storageProvider,
         courseId: courseId,
@@ -197,6 +207,9 @@ class FileDownloadHelper {
       context,
       pdfUrl: isAlreadyActive ? rawUrl : '',
       title: title ?? 'Document',
+      s3Key: s3Key,
+      storageProvider: storageProvider,
+      courseId: courseId,
       urlResolver: () => MediaAccessService().resolveMediaUrl(
         rawUrl,
         s3Key: s3Key,

@@ -18,6 +18,9 @@ import 'pdf_view_factory_stub.dart'
 class PdfViewerModal extends StatefulWidget {
   final String pdfUrl;
   final String title;
+  final String? s3Key;
+  final String? storageProvider;
+  final String? courseId;
   final Future<String> Function()? refreshPdfUrl;
   final Future<String> Function()? urlResolver;
 
@@ -25,6 +28,9 @@ class PdfViewerModal extends StatefulWidget {
     super.key,
     this.pdfUrl = '',
     required this.title,
+    this.s3Key,
+    this.storageProvider,
+    this.courseId,
     this.refreshPdfUrl,
     this.urlResolver,
   });
@@ -34,6 +40,9 @@ class PdfViewerModal extends StatefulWidget {
     BuildContext context, {
     String pdfUrl = '',
     required String title,
+    String? s3Key,
+    String? storageProvider,
+    String? courseId,
     Future<String> Function()? refreshPdfUrl,
     Future<String> Function()? urlResolver,
   }) {
@@ -43,6 +52,9 @@ class PdfViewerModal extends StatefulWidget {
       builder: (_) => PdfViewerModal(
         pdfUrl: pdfUrl,
         title: title,
+        s3Key: s3Key,
+        storageProvider: storageProvider,
+        courseId: courseId,
         refreshPdfUrl: refreshPdfUrl,
         urlResolver: urlResolver,
       ),
@@ -304,7 +316,11 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
     _isViewerReady = false;
     _viewerError = null;
 
-    if (DocumentTypeHelper.isWordDocument(url: _currentPdfUrl, title: widget.title)) {
+    if (DocumentTypeHelper.isWordDocument(
+      url: _currentPdfUrl,
+      title: widget.title,
+      s3Key: widget.s3Key,
+    )) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         Navigator.of(context).pop();
@@ -312,6 +328,9 @@ class _PdfViewerModalState extends State<PdfViewerModal> {
           context,
           fileUrl: _currentPdfUrl,
           title: widget.title,
+          s3Key: widget.s3Key,
+          storageProvider: widget.storageProvider,
+          courseId: widget.courseId,
           urlResolver: widget.urlResolver,
           refreshUrl: widget.refreshPdfUrl,
         );
