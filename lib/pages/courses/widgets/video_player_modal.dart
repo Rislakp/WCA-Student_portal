@@ -313,6 +313,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       // ignore: invalid_use_of_visible_for_testing_member
       playerId: _controller?.playerId,
       knownDuration: _duration,
+      isPlaybackExpected: () => _isPlaying,
       onDimensionsDiscovered: (w, h) {
         if (!mounted) return;
         if (w > 0 && h > 0) {

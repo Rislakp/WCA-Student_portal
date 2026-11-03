@@ -257,8 +257,10 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
           // ------------------------------------------------------------------
           StudentResult? activeResult;
           if (provider.results.isNotEmpty) {
-            final targetId = widget.examId ?? widget.resultId ?? widget.result?.examId;
-            activeResult = provider.getResultByExamId(targetId);
+            activeResult = provider.getResultByIds(
+              examId: widget.examId ?? widget.result?.examId,
+              resultId: widget.resultId ?? widget.result?.resultId,
+            );
           }
 
           // Fallback to widget.result if API results list is empty or answers are unpopulated

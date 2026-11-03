@@ -20,15 +20,35 @@ class StudentResultProvider extends ChangeNotifier {
   /// Retrieves a specific result matching [examId] or [resultId].
   StudentResult? getResultByExamId(String? examId) {
     if (examId == null || examId.trim().isEmpty) {
-      return latestResult;
+      return null;
     }
-
+    final cleanId = examId.trim();
     try {
       return _results.firstWhere(
-        (res) => res.exam.id == examId || res.id == examId,
+        (res) => res.exam.id == cleanId || res.id == cleanId,
       );
     } catch (_) {
-      return latestResult;
+      return null;
+    }
+  }
+
+  /// Retrieves a specific result matching [examId] or [resultId] strictly.
+  /// Never returns an arbitrary latest result from another exam.
+  StudentResult? getResultByIds({String? examId, String? resultId}) {
+    final cleanExamId = examId?.trim();
+    final cleanResultId = resultId?.trim();
+    try {
+      return _results.firstWhere((res) {
+        if (cleanResultId != null && cleanResultId.isNotEmpty && res.id == cleanResultId) {
+          return true;
+        }
+        if (cleanExamId != null && cleanExamId.isNotEmpty && res.exam.id == cleanExamId) {
+          return true;
+        }
+        return false;
+      });
+    } catch (_) {
+      return null;
     }
   }
 

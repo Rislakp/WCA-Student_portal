@@ -74,7 +74,6 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     super.initState();
     _courseService = widget.courseService ?? CourseService();
     _course = widget.course;
-    _expandedModules[0] = true;
     _fetchCourseDetails();
   }
 
@@ -129,9 +128,6 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             modules: resolvedModules,
           );
           _courseLoadError = null;
-          if (_course.modules.isNotEmpty) {
-            _expandedModules[0] = true;
-          }
         });
         _hydrateActivityLogs();
         _logContentItemBreakdown(detailedCourse);

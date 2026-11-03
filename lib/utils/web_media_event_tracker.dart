@@ -40,6 +40,7 @@ class WebMediaEventTracker {
   final VoidCallback? onStallTimeout;
   final VoidCallback? onWebkitFullscreenBegin;
   final VoidCallback? onWebkitFullscreenEnd;
+  final bool Function()? isPlaybackExpected;
 
   html.VideoElement? _attachedElement;
   dynamic _attachedJsElement;
@@ -47,6 +48,7 @@ class WebMediaEventTracker {
   Timer? _searchTimer;
   Timer? _pollTimer;
   bool _isDisposed = false;
+  bool _userPaused = false;
   Duration? _knownDuration;
   bool _isResolvingDuration = false;
   bool _isSeekingInProgress = false;
@@ -111,6 +113,7 @@ class WebMediaEventTracker {
     this.onStallTimeout,
     this.onWebkitFullscreenBegin,
     this.onWebkitFullscreenEnd,
+    this.isPlaybackExpected,
   }) : _knownDuration = (knownDuration != null && knownDuration > Duration.zero)
             ? knownDuration
             : null;
@@ -1176,12 +1179,20 @@ class WebMediaEventTracker {
       return;
     }
 
+    // Intentionally paused check:
+    // If playback is not expected (e.g. user pressed Pause), reset the advancing timestamp and exit immediately.
+    final bool playbackExpected = isPlaybackExpected?.call() ?? !_userPaused;
+    if (paused && !playbackExpected) {
+      _lastAdvancingTimestamp = now;
+      return;
+    }
+
     // 3. Fast-recovery watchdog (1.0 s):
     //    If the element is paused, has decodable data (readyState >= 2), but
     //    playback was expected (the modal thinks we're playing), nudge play().
     //    This catches the case where a seek completed and the browser paused
     //    the element while play() was swallowed by a DOMException.
-    if (paused && dataAvailable && readyState >= 2 && stallMs >= 1000) {
+    if (paused && playbackExpected && dataAvailable && readyState >= 2 && stallMs >= 1000) {
       debugPrint('[WebMediaEventTracker] Fast-recovery: element paused with data ready – nudging play()');
       _safePlay();
       _emitBuffering(false);
@@ -1799,6 +1810,7 @@ class WebMediaEventTracker {
   }
 
   void pause() {
+    _userPaused = true;
     if (_attachedElement != null) {
       try {
         _attachedElement!.pause();
