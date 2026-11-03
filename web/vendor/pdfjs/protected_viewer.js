@@ -170,11 +170,13 @@
 
     try {
       const cleanUrl = stripHash(url);
-      const lower = cleanUrl.toLowerCase();
-      if ((lower.includes('.docx') || lower.includes('.doc')) &&
-          !lower.includes('.docx.pdf') &&
-          !lower.includes('.docx (1).pdf') &&
-          !lower.includes('.docx%20(1).pdf')) {
+      let urlPath = cleanUrl.split('?')[0].split('#')[0].toLowerCase();
+      try {
+        urlPath = decodeURIComponent(urlPath);
+      } catch (_) {}
+      const isWordExt = urlPath.endsWith('.docx') || urlPath.endsWith('.doc');
+      const isPdfExt = urlPath.endsWith('.pdf');
+      if (isWordExt && !isPdfExt) {
         showError('This is a Microsoft Word document (.docx/.doc) and cannot be parsed by the PDF engine.');
         sendParentMessage({ type: 'WCA_VIEWER_ERROR', error: 'Word document passed to PDF viewer.' });
         return;

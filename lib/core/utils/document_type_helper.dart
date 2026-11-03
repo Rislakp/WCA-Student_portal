@@ -10,22 +10,10 @@ enum DocumentFormat {
 /// Utility for detecting and classifying document types by URL, S3 key, title,
 /// filename, MIME type, and binary magic bytes.
 class DocumentTypeHelper {
-  // Regex patterns matching compound Word extensions with duplicate download counters
-  // or trailing .pdf artifact suffixes (e.g. "PHARMACY NOTES 5.docx (1).pdf",
-  // "PHARMACY-NOTES-5.docx-1-.pdf", "notes.docx.pdf", "document.doc (1).pdf").
-  static final RegExp _compoundDocxRegex = RegExp(
-    r'\.docx([ _-]*(?:\(\d+\)|\d+))?\.pdf',
-    caseSensitive: false,
-  );
-  static final RegExp _compoundDocRegex = RegExp(
-    r'\.doc([ _-]*(?:\(\d+\)|\d+))?\.pdf',
-    caseSensitive: false,
-  );
-
   /// Detects the document format using the strict 4-level classification priority:
   /// 1. Actual file magic bytes when available (highest precedence).
   /// 2. Reliable MIME type from attachment metadata.
-  /// 3. Original filename, stored filename, and compound extension checks.
+  /// 3. Original filename, stored filename, S3 key, title, and URL extension.
   /// 4. Extension as the final fallback.
   static DocumentFormat detectFormat({
     String? url,
@@ -88,26 +76,6 @@ class DocumentTypeHelper {
     }
 
     // -------------------------------------------------------------------------
-    // PRIORITY 3 (Special Compound Word Guard before generic/default MIME):
-    // Check if filename has an explicit compound Word extension (e.g.
-    // "PHARMACY NOTES 5.docx (1).pdf" or "PHARMACY-NOTES-5.docx-1-.pdf").
-    // In S3 / White Coat Academy, attachments uploaded under pdfNotes get
-    // auto-assigned "application/pdf" purely due to the trailing ".pdf".
-    // When no PDF magic bytes were found, an explicit compound Word name indicates
-    // the document's true format is DOCX/DOC.
-    // -------------------------------------------------------------------------
-    final compoundFormat = _detectCompoundWordFormat(
-      url: url,
-      s3Key: s3Key,
-      title: title,
-      fileName: fileName,
-      originalFileName: originalFileName,
-    );
-    if (compoundFormat != null) {
-      return compoundFormat;
-    }
-
-    // -------------------------------------------------------------------------
     // PRIORITY 2: Reliable MIME Type from Attachment Metadata
     // -------------------------------------------------------------------------
     final mime = (mimeType ?? '').toLowerCase().trim();
@@ -157,6 +125,17 @@ class DocumentTypeHelper {
     // -------------------------------------------------------------------------
     // PRIORITY 4: Extension & Substring Fallback
     // -------------------------------------------------------------------------
+    for (final candidate in candidates) {
+      if (candidate == null || candidate.trim().isEmpty) continue;
+      final clean = candidate.trim().split('?').first.split('#').first.toLowerCase();
+      if (clean.endsWith('.pdf')) return DocumentFormat.pdf;
+      if (clean.endsWith('.docx')) return DocumentFormat.docx;
+      if (clean.endsWith('.doc')) return DocumentFormat.doc;
+      if (clean.endsWith('.xlsx') || clean.endsWith('.xls') || clean.endsWith('.csv')) {
+        return DocumentFormat.excel;
+      }
+    }
+
     final combined = candidates
         .where((c) => c != null && c.trim().isNotEmpty)
         .join(' ')
@@ -244,33 +223,6 @@ class DocumentTypeHelper {
       headerBytes: headerBytes,
     );
     return fmt == DocumentFormat.doc;
-  }
-
-  /// Detects compound Word duplicate filenames such as "PHARMACY NOTES 5.docx (1).pdf"
-  /// or "PHARMACY-NOTES-5.docx-1-.pdf" across all candidate names.
-  static DocumentFormat? _detectCompoundWordFormat({
-    String? url,
-    String? s3Key,
-    String? title,
-    String? fileName,
-    String? originalFileName,
-  }) {
-    for (final candidate in [fileName, originalFileName, title, s3Key, url]) {
-      if (candidate == null || candidate.trim().isEmpty) continue;
-      final clean = candidate.trim().split('?').first.split('#').first;
-      String decoded = clean;
-      try {
-        decoded = Uri.decodeComponent(clean);
-      } catch (_) {}
-
-      if (_compoundDocxRegex.hasMatch(clean) || _compoundDocxRegex.hasMatch(decoded)) {
-        return DocumentFormat.docx;
-      }
-      if (_compoundDocRegex.hasMatch(clean) || _compoundDocRegex.hasMatch(decoded)) {
-        return DocumentFormat.doc;
-      }
-    }
-    return null;
   }
 
   /// Checks whether metadata indicates an Excel spreadsheet.

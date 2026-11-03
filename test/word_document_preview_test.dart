@@ -346,7 +346,7 @@ void main() {
         isTrue,
       );
 
-      // Even without header bytes, compound Word extension pattern returns DOCX
+      // Without header bytes, .pdf extension and application/pdf MIME return DocumentFormat.pdf
       expect(
         DocumentTypeHelper.detectFormat(
           title: 'PHARMACY NOTES 5.docx (1).pdf',
@@ -355,14 +355,14 @@ void main() {
           s3Key: 'pdfs/1793073134147-f4ce023f-d55f-43b5-bf50-c76a4e2916e8-PHARMACY-NOTES-5.docx-1-.pdf',
           mimeType: 'application/pdf',
         ),
-        DocumentFormat.docx,
+        DocumentFormat.pdf,
       );
       expect(
         DocumentTypeHelper.isWordDocument(
           title: 'PHARMACY NOTES 5.docx (1).pdf',
           s3Key: 'pdfs/1793073134147-f4ce023f-d55f-43b5-bf50-c76a4e2916e8-PHARMACY-NOTES-5.docx-1-.pdf',
         ),
-        isTrue,
+        isFalse,
       );
     });
 
@@ -472,26 +472,26 @@ void main() {
         DocumentFormat.docx,
       );
 
-      // Compound Word with missing/empty MIME type
+      // Document ending in .pdf with missing/empty MIME type detects as PDF
       expect(
         DocumentTypeHelper.detectFormat(
           title: 'PHARMACY NOTES 5.docx (1).pdf',
           mimeType: null,
         ),
-        DocumentFormat.docx,
+        DocumentFormat.pdf,
       );
     });
 
     // 8. S3 attachment with duplicate filename
     test('8. S3 attachment with duplicate filename handles hyphenated/bracketed duplicates', () {
-      // Slugified S3 key duplicate: -1-.pdf or -2-.pdf
+      // Slugified S3 key for PDF file: -1-.pdf or -2-.pdf detects as PDF
       expect(
         DocumentTypeHelper.detectFormat(
           s3Key: 'pdfs/1793073134147-f4ce023f-d55f-43b5-bf50-c76a4e2916e8-PHARMACY-NOTES-5.docx-1-.pdf',
           originalFileName: 'PHARMACY-NOTES-5.docx-1-.pdf',
           fileName: 'PHARMACY NOTES 5.docx (1).pdf',
         ),
-        DocumentFormat.docx,
+        DocumentFormat.pdf,
       );
 
       // Standard duplicate Word file (1).docx
@@ -929,7 +929,7 @@ void main() {
       expect(find.byType(PdfViewerModal), findsNothing);
     });
 
-    testWidgets('9b. PHARMACY NOTES 5.docx (1).pdf routes directly to WordViewerModal without opening PdfViewerModal', (tester) async {
+    testWidgets('9b. PHARMACY NOTES 5.docx (1).pdf routes directly to PdfViewerModal without opening WordViewerModal', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -938,7 +938,7 @@ void main() {
                 onPressed: () {
                   FileDownloadHelper.previewDocument(
                     context,
-                    'https://cdn.whitecoat.academy/pharmacy_notes_5.docx',
+                    'https://cdn.whitecoat.academy/PHARMACY-NOTES-5.docx-1-.pdf',
                     title: 'PHARMACY NOTES 5.docx (1).pdf',
                     fileName: 'PHARMACY NOTES 5.docx (1).pdf',
                     originalFileName: 'PHARMACY-NOTES-5.docx-1-.pdf',
@@ -955,9 +955,39 @@ void main() {
       await tester.tap(find.text('Preview Pharmacy Notes'));
       await tester.pump();
 
-      // Confirms WordViewerModal opened directly and PdfViewerModal was NEVER opened
-      expect(find.byType(WordViewerModal), findsOneWidget);
-      expect(find.byType(PdfViewerModal), findsNothing);
+      // Confirms PdfViewerModal opened directly and WordViewerModal was NEVER opened
+      expect(find.byType(PdfViewerModal), findsOneWidget);
+      expect(find.byType(WordViewerModal), findsNothing);
+    });
+
+    testWidgets('9b2. PHARMACY NOTES 6.docx.pdf routes directly to PdfViewerModal without opening WordViewerModal', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => ElevatedButton(
+                onPressed: () {
+                  FileDownloadHelper.previewDocument(
+                    context,
+                    'https://cdn.whitecoat.academy/PHARMACY-NOTES-6.docx.pdf',
+                    title: 'PHARMACY NOTES 6.docx.pdf',
+                    fileName: 'PHARMACY NOTES 6.docx.pdf',
+                    originalFileName: 'PHARMACY-NOTES-6.docx.pdf',
+                    mimeType: 'application/pdf',
+                  );
+                },
+                child: const Text('Preview Pharmacy Notes 6'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Preview Pharmacy Notes 6'));
+      await tester.pump();
+
+      expect(find.byType(PdfViewerModal), findsOneWidget);
+      expect(find.byType(WordViewerModal), findsNothing);
     });
 
     testWidgets('9c. previewDocument with actual DOCX bytes routes to WordViewerModal', (tester) async {
