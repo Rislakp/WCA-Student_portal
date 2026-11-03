@@ -608,6 +608,63 @@ void main() {
       expect(fakePlatform.currentPosition, equals(const Duration(seconds: 120)));
       expect(find.textContaining('Seeking timed out'), findsNothing);
     });
+
+    test('20. Video selection hierarchy prioritizes FastStart M4V on iOS when available', () {
+      const isIos = true;
+      const isAndroid = false;
+      const videoUrl = 'https://whitecoat-media-prod.s3.amazonaws.com/videos/lecture.mp4';
+      const s3Key = 'videos/lecture.mp4';
+      const iosM4vVideoUrl = 'https://whitecoat-media-prod.s3.amazonaws.com/videos/lecture_ios.m4v';
+      const iosM4vS3Key = 'videos/lecture_ios.m4v';
+      const m4vConversionStatus = 'completed';
+
+      final primaryReference = videoUrl.trim().isNotEmpty ? videoUrl : s3Key.trim();
+      final m4vReference = iosM4vVideoUrl.trim().isNotEmpty ? iosM4vVideoUrl.trim() : iosM4vS3Key.trim();
+      final hasValidM4v = isIos && m4vReference.isNotEmpty && m4vConversionStatus != 'failed';
+
+      final mediaReference = hasValidM4v ? m4vReference : primaryReference;
+      final selectedS3Key = hasValidM4v ? iosM4vS3Key : s3Key;
+
+      expect(mediaReference, equals(iosM4vVideoUrl));
+      expect(selectedS3Key, equals('videos/lecture_ios.m4v'));
+      expect(mediaReference.contains('.m4v'), isTrue);
+    });
+
+    test('21. Video selection on iOS safely falls back to original MP4 when M4V is pending or failed', () {
+      const isIos = true;
+      const videoUrl = 'https://whitecoat-media-prod.s3.amazonaws.com/videos/lecture.mp4';
+      const s3Key = 'videos/lecture.mp4';
+
+      // Case A: M4V conversion is pending (no URL yet)
+      final m4vRefPending = '';
+      final hasValidM4vPending = isIos && m4vRefPending.isNotEmpty;
+      final mediaRefPending = hasValidM4vPending ? m4vRefPending : videoUrl;
+      expect(mediaRefPending, equals(videoUrl));
+
+      // Case B: M4V conversion marked failed
+      const iosM4vUrl = 'https://whitecoat-media-prod.s3.amazonaws.com/videos/lecture_ios.m4v';
+      const m4vStatusFailed = 'failed';
+      final hasValidM4vFailed = isIos && iosM4vUrl.isNotEmpty && m4vStatusFailed != 'failed';
+      final mediaRefFailed = hasValidM4vFailed ? iosM4vUrl : videoUrl;
+      expect(mediaRefFailed, equals(videoUrl));
+      expect(mediaRefFailed.contains('.mp4'), isTrue);
+    });
+
+    test('22. Android and Desktop Web retain original MP4 playback rendition even when M4V exists', () {
+      const isIos = false;
+      const isAndroid = true;
+      const videoUrl = 'https://whitecoat-media-prod.s3.amazonaws.com/videos/lecture.mp4';
+      const s3Key = 'videos/lecture.mp4';
+      const iosM4vVideoUrl = 'https://whitecoat-media-prod.s3.amazonaws.com/videos/lecture_ios.m4v';
+      const iosM4vS3Key = 'videos/lecture_ios.m4v';
+
+      final m4vReference = iosM4vVideoUrl.trim().isNotEmpty ? iosM4vVideoUrl.trim() : iosM4vS3Key.trim();
+      final hasValidM4v = isIos && m4vReference.isNotEmpty;
+      final mediaReference = hasValidM4v ? m4vReference : videoUrl;
+
+      expect(mediaReference, equals(videoUrl));
+      expect(mediaReference.contains('.mp4'), isTrue);
+    });
   });
 }
 

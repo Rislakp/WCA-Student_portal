@@ -2555,6 +2555,22 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                         vp['iosS3Key'] ??
                         '')
                     .toString();
+                final vpM4vUrl = (vp['m4vUrl'] ??
+                        vp['m4v_url'] ??
+                        vp['iosM4vUrl'] ??
+                        vp['ios_m4v_url'] ??
+                        '')
+                    .toString();
+                final vpM4vS3Key = (vp['m4vS3Key'] ??
+                        vp['m4v_s3_key'] ??
+                        vp['iosM4vS3Key'] ??
+                        vp['ios_m4v_s3_key'] ??
+                        '')
+                    .toString();
+                final vpM4vStatus = (vp['m4vConversionStatus'] ??
+                        vp['m4v_conversion_status'] ??
+                        '')
+                    .toString();
                 final vpItemId = (vp['_id'] ??
                         vp['id'] ??
                         vp['videoPartId'] ??
@@ -2577,6 +2593,10 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   androidFallbackStorageProvider:
                       vp['mp4StorageProvider']?.toString() ??
                           vp['fallbackStorageProvider']?.toString(),
+                  iosM4vVideoUrl: vpM4vUrl,
+                  iosM4vS3Key: vpM4vS3Key,
+                  iosM4vStorageProvider: vp['m4vStorageProvider']?.toString(),
+                  m4vConversionStatus: vpM4vStatus,
                   isEnrolled: isEnrolled,
                   moduleId: moduleId,
                   lessonId: lessonId,
@@ -2732,6 +2752,23 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 androidFallbackStorageProvider:
                     lesson['mp4StorageProvider']?.toString() ??
                         lesson['fallbackStorageProvider']?.toString(),
+                iosM4vVideoUrl: (lesson['m4vUrl'] ??
+                        lesson['m4v_url'] ??
+                        lesson['iosM4vUrl'] ??
+                        lesson['ios_m4v_url'] ??
+                        '')
+                    .toString(),
+                iosM4vS3Key: (lesson['m4vS3Key'] ??
+                        lesson['m4v_s3_key'] ??
+                        lesson['iosM4vS3Key'] ??
+                        lesson['ios_m4v_s3_key'] ??
+                        '')
+                    .toString(),
+                iosM4vStorageProvider: lesson['m4vStorageProvider']?.toString(),
+                m4vConversionStatus: (lesson['m4vConversionStatus'] ??
+                        lesson['m4v_conversion_status'] ??
+                        '')
+                    .toString(),
                 isEnrolled: isEnrolled,
                 moduleId: moduleId,
                 lessonId: lessonId,
@@ -2817,6 +2854,10 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     String? androidFallbackVideoUrl,
     String? androidFallbackS3Key,
     String? androidFallbackStorageProvider,
+    String? iosM4vVideoUrl,
+    String? iosM4vS3Key,
+    String? iosM4vStorageProvider,
+    String? m4vConversionStatus,
     required bool isEnrolled,
     required String moduleId,
     required String lessonId,
@@ -2950,6 +2991,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               }
               final isAndroid = !kIsWeb &&
                   defaultTargetPlatform == TargetPlatform.android;
+              final isIos = (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) ||
+                  (kIsWeb && WebMediaEventTracker.isSafariOrIos());
+
               final primaryReference =
                   videoUrl.trim().isNotEmpty ? videoUrl : (s3Key ?? '').trim();
               final primaryIsWebm =
@@ -2957,23 +3001,34 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               final fallbackReference = (androidFallbackVideoUrl ?? '').trim().isNotEmpty
                   ? androidFallbackVideoUrl!.trim()
                   : (androidFallbackS3Key ?? '').trim();
-              // WebM codecs are device-dependent on Android and are not
-              // reliably supported by iPhone Safari. Use an explicitly
-              // supplied MP4 rendition on either affected platform.
-              final isIos = (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) ||
-                  (kIsWeb && WebMediaEventTracker.isSafariOrIos());
-              final usePlatformFallback = primaryIsWebm &&
+
+              final m4vReference = (iosM4vVideoUrl ?? '').trim().isNotEmpty
+                  ? iosM4vVideoUrl!.trim()
+                  : (iosM4vS3Key ?? '').trim();
+              final hasValidM4v = isIos &&
+                  m4vReference.isNotEmpty &&
+                  (m4vConversionStatus ?? '').toLowerCase() != 'failed';
+
+              // Selection hierarchy:
+              // 1. On iOS: Prioritize converted FastStart M4V rendition when ready.
+              // 2. If M4V is pending/failed or on Android/Web:
+              //    - If primary is WebM: use verified MP4 fallback.
+              //    - Otherwise: use primary MP4.
+              final bool useM4v = hasValidM4v;
+              final bool usePlatformFallback = !useM4v &&
+                  primaryIsWebm &&
                   fallbackReference.isNotEmpty &&
                   (isAndroid || isIos);
 
-              final mediaReference =
-                  usePlatformFallback ? fallbackReference : primaryReference;
-              final selectedS3Key = usePlatformFallback
-                  ? androidFallbackS3Key
-                  : s3Key;
-              final selectedStorageProvider = usePlatformFallback
-                  ? androidFallbackStorageProvider
-                  : storageProvider;
+              final mediaReference = useM4v
+                  ? m4vReference
+                  : (usePlatformFallback ? fallbackReference : primaryReference);
+              final selectedS3Key = useM4v
+                  ? ((iosM4vS3Key ?? '').trim().isNotEmpty ? iosM4vS3Key : s3Key)
+                  : (usePlatformFallback ? androidFallbackS3Key : s3Key);
+              final selectedStorageProvider = useM4v
+                  ? (iosM4vStorageProvider ?? storageProvider)
+                  : (usePlatformFallback ? androidFallbackStorageProvider : storageProvider);
               final effectiveCourseId =
                   _course.courseId.isNotEmpty ? _course.courseId : _course.id;
 

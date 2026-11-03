@@ -308,15 +308,6 @@ class WebMediaEventTracker {
                 }
               }, 50);
             }
-            if (!canPlayFired && video.readyState >= 1) {
-              setTimeout(function() {
-                if (!canPlayFired && video.readyState >= 1) {
-                  try {
-                    video.dispatchEvent(new Event('canplay'));
-                  } catch (e) {}
-                }
-              }, 50);
-            }
             video.addEventListener('canplay_dummy', function() {
             });
 
@@ -1168,11 +1159,9 @@ class WebMediaEventTracker {
     //    This catches the case where a seek completed and the browser paused
     //    the element while play() was swallowed by a DOMException.
     if (paused && dataAvailable && readyState >= 2 && stallMs >= 1000) {
-      if (!isSafariOrIos()) {
-        debugPrint('[WebMediaEventTracker] Fast-recovery: element paused with data ready – nudging play()');
-        _safePlay();
-        _emitBuffering(false);
-      }
+      debugPrint('[WebMediaEventTracker] Fast-recovery: element paused with data ready – nudging play()');
+      _safePlay();
+      _emitBuffering(false);
       return;
     }
 
@@ -1430,8 +1419,8 @@ class WebMediaEventTracker {
         });
 
         // Bound browser seek recovery so a missing frame cannot leave the
-        // player waiting indefinitely (15s timeout for mobile/cellular networks).
-        safetyTimer = Timer(const Duration(seconds: 15), () {
+        // player waiting indefinitely (25s timeout for mobile/cellular networks).
+        safetyTimer = Timer(const Duration(seconds: 25), () {
           if (!completer.isCompleted) {
             final rs = _getReadyState();
             final isSeeking = _isElementSeeking();
@@ -1444,7 +1433,7 @@ class WebMediaEventTracker {
       }
 
       final success = await completer.future.timeout(
-        const Duration(seconds: 15),
+        const Duration(seconds: 25),
         onTimeout: () {
           final isSeeking = _isElementSeeking();
           final rs = _getReadyState();

@@ -65,7 +65,7 @@ class VideoPlayerModal extends StatefulWidget {
 }
 
 class _VideoPlayerModalState extends State<VideoPlayerModal>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   VideoPlayerController? _controller;
   WebMediaEventTracker? _webTracker;
   Timer? _initTimeoutTimer;
@@ -84,6 +84,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   Timer? _fullscreenDebounceTimer;
   Timer? _playbackVerificationTimer;
   StreamSubscription<html.Event>? _fullscreenSubscription;
+  StreamSubscription<html.Event>? _visibilitySubscription;
   // iOS Safari only: subscription for webkitendfullscreen on the <video> element
   StreamSubscription<html.Event>? _iosWebkitFullscreenSubscription;
   bool _showRotationHintBanner = false;
@@ -138,8 +139,12 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (kIsWeb) {
       WebMediaEventTracker.installIosWebVideoHook();
+      _visibilitySubscription = html.document.onVisibilityChange.listen((_) {
+        _handleVisibilityChanged();
+      });
     }
     if (widget.initialDurationSeconds != null &&
         widget.initialDurationSeconds! > 0) {
@@ -971,13 +976,14 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         await _webTracker?.seekTo(targetPos.inMilliseconds.toDouble());
       }
       _webTracker?.play();
-      // CRITICAL: Only call controller.play() if controller.value.duration is valid and > 0,
-      // because if controller.value.duration is Duration.zero, controller.play() sees
-      // value.position == value.duration and executes seekTo(Duration.zero), resetting playback to 0:00!
-      if (MediaDurationFormatter.isValidDuration(controller.value.duration) &&
-          controller.value.duration > Duration.zero &&
-          controller.value.position != controller.value.duration) {
-        await controller.play();
+      // On web, _webTracker.play() already triggered playback on the underlying HTML5 video element.
+      // Avoid firing duplicate concurrent controller.play() on Safari/iOS to prevent AbortError / NotAllowedError.
+      if (!WebMediaEventTracker.isSafariOrIos()) {
+        if (MediaDurationFormatter.isValidDuration(controller.value.duration) &&
+            controller.value.duration > Duration.zero &&
+            controller.value.position != controller.value.duration) {
+          await controller.play();
+        }
       }
     } else {
       if (targetPos > Duration.zero) {
@@ -1245,7 +1251,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     // The tracker decides whether a browser seek succeeded; this timer only
     // releases the browser UI if its seek lifecycle does not settle.
     if (kIsWeb) {
-      _seekSafetyTimer = Timer(const Duration(seconds: 20), () {
+      _seekSafetyTimer = Timer(const Duration(seconds: 30), () {
         if (mounted && _activeSeekId == seekId) {
           safetyTimerFired = true;
           final isSeeking = _webTracker?.isElementSeeking() ?? false;
@@ -1260,10 +1266,10 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       });
     }
 
-    // Failsafe buffering watchdog: auto-clear _isBuffering after 15s max
+    // Failsafe buffering watchdog: auto-clear _isBuffering after 20s max
     // to ensure spinner never traps user if network request completely drops.
     _bufferingWatchdogTimer?.cancel();
-    _bufferingWatchdogTimer = Timer(const Duration(seconds: 15), () {
+    _bufferingWatchdogTimer = Timer(const Duration(seconds: 20), () {
       if (mounted && _isBuffering) {
         setState(() => _isBuffering = false);
       }
@@ -1340,9 +1346,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
                 await _controller?.play();
               }
               // For Web: tracker play() was already issued inside seekAndPlay().
-              // Guard: if the controller duration is known and valid, keep the
-              // controller state in sync (it is a lightweight no-op on web).
+              // Avoid redundant duplicate controller.play() on Safari / iOS to prevent AbortError.
               if (kIsWeb &&
+                  !WebMediaEventTracker.isSafariOrIos() &&
                   MediaDurationFormatter.isValidDuration(_controller!.value.duration) &&
                   _controller!.value.duration > Duration.zero &&
                   _controller!.value.position != _controller!.value.duration) {
@@ -1411,7 +1417,62 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    if (state == AppLifecycleState.resumed) {
+      _handleAppResumed();
+    }
+  }
+
+  void _handleVisibilityChanged() {
+    if (!mounted || !kIsWeb) return;
+    if (html.document.visibilityState == 'visible') {
+      _handleAppResumed();
+    }
+  }
+
+  void _handleAppResumed() {
+    if (!mounted || !_isInitialized) return;
+    // Dismiss any stuck buffering spinner from backgrounding
+    if (_isBuffering) {
+      setState(() => _isBuffering = false);
+    }
+    // Reconcile playback position and state
+    if (kIsWeb && _webTracker != null) {
+      final curSec = _webTracker!.getCurrentTimeSec();
+      if (curSec.isFinite && curSec > 0) {
+        final pos = Duration(milliseconds: (curSec * 1000).round());
+        if (pos != _position) {
+          setState(() {
+            _position = pos;
+            _savedPlaybackPosition = pos;
+          });
+        }
+      }
+      final paused = _webTracker!.isPaused();
+      if (paused && _isPlaying) {
+        setState(() => _isPlaying = false);
+        _triggerCenterControls();
+      }
+    } else if (_controller != null) {
+      final cur = _controller!.value.position;
+      if (cur > Duration.zero && cur != _position) {
+        setState(() {
+          _position = cur;
+          _savedPlaybackPosition = cur;
+        });
+      }
+      if (!_controller!.value.isPlaying && _isPlaying) {
+        setState(() => _isPlaying = false);
+        _triggerCenterControls();
+      }
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _visibilitySubscription?.cancel();
     _activeSeekId++;
     _initTimeoutTimer?.cancel();
     _seekSafetyTimer?.cancel();

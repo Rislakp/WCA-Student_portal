@@ -353,6 +353,16 @@ class CourseService {
       if (item['storageProvider'] != null) {
         normalized['storageProvider'] = item['storageProvider'];
       }
+      for (final key in [
+        'm4vUrl',
+        'iosM4vUrl',
+        'iosVideoUrl',
+        'm4vS3Key',
+        'm4vConversionStatus',
+        'm4vStorageProvider',
+      ]) {
+        if (item[key] != null) normalized[key] = item[key];
+      }
       final mediaType = (normalized['mediaType'] ?? normalized['type'] ?? '')
           .toString()
           .toLowerCase();
