@@ -562,6 +562,21 @@ class WebMediaEventTracker {
     return true;
   }
 
+  DateTime _lastNetworkProgressTime = DateTime.now();
+
+  void _recordNetworkProgress() {
+    _lastNetworkProgressTime = DateTime.now();
+  }
+
+  double _calculateTotalBufferedSec() {
+    final ranges = getBufferedRangesSec();
+    double total = 0.0;
+    for (final r in ranges) {
+      total += (r[1] - r[0]);
+    }
+    return total;
+  }
+
   void _attachDartListeners(html.VideoElement el) {
     _subscriptions.add(el.onLoadedMetadata.listen((_) {
       _handleMetadataLoaded();
@@ -583,13 +598,17 @@ class WebMediaEventTracker {
     }));
     _subscriptions.add(el.onSeeked.listen((_) {
       if (!_isDisposed) {
-        _notifyActiveSeekFrameReady(force: false);
+        _recordNetworkProgress();
+        _notifyActiveSeekFrameReady(force: true);
         if (!_isSeekingInProgress) {
           onSeekStateChanged?.call(false);
           _emitBuffering(false);
         }
         _handleDurationChanged();
       }
+    }));
+    _subscriptions.add(el.on['progress'].listen((_) {
+      if (!_isDisposed) _recordNetworkProgress();
     }));
     _subscriptions.add(el.onError.listen((_) {
       if (!_isDisposed) {
@@ -655,6 +674,9 @@ class WebMediaEventTracker {
           case 'durationchange':
             _handleDurationChanged();
             break;
+          case 'progress':
+            _recordNetworkProgress();
+            break;
           case 'canplay':
             _notifyActiveSeekFrameReady(force: true);
             onCanPlay?.call();
@@ -664,7 +686,8 @@ class WebMediaEventTracker {
             onSeekStateChanged?.call(true);
             break;
           case 'seeked':
-            _notifyActiveSeekFrameReady(force: false);
+            _recordNetworkProgress();
+            _notifyActiveSeekFrameReady(force: true);
             if (!_isSeekingInProgress) {
               onSeekStateChanged?.call(false);
               _emitBuffering(false);
@@ -709,7 +732,7 @@ class WebMediaEventTracker {
         '''
         (function(video, key) {
           if (!video || !video.addEventListener) return;
-          var events = ['loadedmetadata', 'resize', 'durationchange', 'timeupdate', 'canplay', 'seeking', 'seeked', 'waiting', 'stalled', 'playing', 'pause', 'ended', 'error', 'webkitbeginfullscreen', 'webkitendfullscreen'];
+          var events = ['loadedmetadata', 'resize', 'durationchange', 'timeupdate', 'canplay', 'seeking', 'seeked', 'waiting', 'stalled', 'playing', 'pause', 'ended', 'error', 'webkitbeginfullscreen', 'webkitendfullscreen', 'progress'];
           for (var i = 0; i < events.length; i++) {
             (function(evt) {
               video.addEventListener(evt, function(e) {
@@ -1348,12 +1371,16 @@ class WebMediaEventTracker {
 
     final completer = Completer<bool>();
     _pendingSeekCompleter = completer;
+    final seekStartTime = DateTime.now();
+    _lastNetworkProgressTime = seekStartTime;
+    double lastBufferedSec = _calculateTotalBufferedSec();
 
     try {
       final targetSec = clampToSeekable(targetMs / 1000.0);
       StreamSubscription? seekSub;
       StreamSubscription? canPlaySub;
       StreamSubscription? playingSub;
+      StreamSubscription? progressSub;
       Timer? pollTimer;
       Timer? safetyTimer;
 
@@ -1362,6 +1389,7 @@ class WebMediaEventTracker {
           seekSub?.cancel();
           canPlaySub?.cancel();
           playingSub?.cancel();
+          progressSub?.cancel();
           pollTimer?.cancel();
           safetyTimer?.cancel();
           completer.complete(success);
@@ -1379,6 +1407,9 @@ class WebMediaEventTracker {
           }
           final rs = _getReadyState();
           final isSeeking = _isElementSeeking();
+          final currentSec = getCurrentTimeSec();
+          final targetDelta = (currentSec - targetSec).abs();
+
           // Frame is ready when the element is no longer seeking and
           // either readyState >= 2 (HAVE_CURRENT_DATA) or data is available for playback
           if (!isSeeking && (rs >= 2 || isDataAvailableForPlayback())) {
@@ -1389,18 +1420,26 @@ class WebMediaEventTracker {
           // In Safari, if video is paused, WebKit will not buffer further data until play() is called.
           // ReadyState stays at 1 (HAVE_METADATA), but seeking is false and currentTime is set.
           // Also, if currentTime has reached target position (within 2 seconds tolerance), consider seek complete.
-          final currentSec = getCurrentTimeSec();
-          final targetDelta = (currentSec - targetSec).abs();
           if (!isSeeking && (isPaused() || isSafariOrIos()) && (rs >= 1 || targetDelta <= 2.0)) {
+            finish(true);
+            return;
+          }
+          // Safari WebKit quirk: paused element might maintain seeking == true while currentTime
+          // is accurately placed at targetSec and metadata is present.
+          if (isSafariOrIos() && targetDelta <= 1.0 && rs >= 1) {
             finish(true);
             return;
           }
         }
 
         if (_attachedElement != null) {
-          seekSub = _attachedElement!.onSeeked.listen((_) => checkFrameReady());
+          seekSub = _attachedElement!.onSeeked.listen((_) {
+            _recordNetworkProgress();
+            checkFrameReady();
+          });
           canPlaySub = _attachedElement!.onCanPlay.listen((_) => finish(true));
           playingSub = _attachedElement!.onPlaying.listen((_) => finish(true));
+          progressSub = _attachedElement!.on['progress'].listen((_) => _recordNetworkProgress());
         }
 
         // Apply currentTime to active element safely across direct DOM & JS wrappers
@@ -1409,35 +1448,59 @@ class WebMediaEventTracker {
         // Immediate check in case the target position is already in the buffered range
         checkFrameReady();
 
-        // Poll every 50ms to detect frame availability and completion
-        pollTimer = Timer.periodic(const Duration(milliseconds: 50), (t) {
+        // Poll every 80ms to detect frame availability, buffer progress, and dynamic timeout
+        pollTimer = Timer.periodic(const Duration(milliseconds: 80), (t) {
           if (seekGen != _activeSeekGeneration || completer.isCompleted) {
             t.cancel();
             return;
           }
+          final currentBuf = _calculateTotalBufferedSec();
+          if (currentBuf > lastBufferedSec + 0.05) {
+            lastBufferedSec = currentBuf;
+            _recordNetworkProgress();
+          }
           checkFrameReady();
+
+          // Dynamic seek watchdog:
+          // Monitor actively progressing Range downloads for large videos (e.g. 488MB PHARMACY-4.mp4).
+          // Allow up to 60s total as long as network progress is active.
+          // Only time out if stalled with no network progress for >= 20s, or 60s hard ceiling.
+          final elapsed = DateTime.now().difference(seekStartTime);
+          final idleTime = DateTime.now().difference(_lastNetworkProgressTime);
+          if (idleTime.inSeconds >= 20 || elapsed.inSeconds >= 60) {
+            final rs = _getReadyState();
+            final isSeeking = _isElementSeeking();
+            final currentSec = getCurrentTimeSec();
+            final targetDelta = (currentSec - targetSec).abs();
+            final ready = (!isSeeking && (rs >= 1 || targetDelta <= 2.0 || isDataAvailableForPlayback())) ||
+                (isSafariOrIos() && targetDelta <= 2.0 && rs >= 1);
+            finish(ready);
+          }
         });
 
-        // Bound browser seek recovery so a missing frame cannot leave the
-        // player waiting indefinitely (25s timeout for mobile/cellular networks).
-        safetyTimer = Timer(const Duration(seconds: 25), () {
+        // Fail-safe outer timer (65s) ensuring UI is always released even on dead connections
+        safetyTimer = Timer(const Duration(seconds: 65), () {
           if (!completer.isCompleted) {
             final rs = _getReadyState();
             final isSeeking = _isElementSeeking();
             final currentSec = getCurrentTimeSec();
             final targetDelta = (currentSec - targetSec).abs();
-            final ready = !isSeeking && (rs >= 1 || targetDelta <= 2.0 || isDataAvailableForPlayback());
+            final ready = (!isSeeking && (rs >= 1 || targetDelta <= 2.0 || isDataAvailableForPlayback())) ||
+                (isSafariOrIos() && targetDelta <= 2.0 && rs >= 1);
             finish(ready);
           }
         });
       }
 
       final success = await completer.future.timeout(
-        const Duration(seconds: 25),
+        const Duration(seconds: 65),
         onTimeout: () {
           final isSeeking = _isElementSeeking();
           final rs = _getReadyState();
-          return !isSeeking && (rs >= 1 || isSafariOrIos());
+          final currentSec = getCurrentTimeSec();
+          final targetDelta = (currentSec - targetSec).abs();
+          return (!isSeeking && (rs >= 1 || isSafariOrIos())) ||
+              (isSafariOrIos() && targetDelta <= 2.0 && rs >= 1);
         },
       );
 

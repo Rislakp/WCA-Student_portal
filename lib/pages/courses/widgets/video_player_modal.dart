@@ -629,8 +629,14 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
               debugPrint('[VideoPlayerModal] web play error: $e');
               if (_isAutoplayNotAllowedError(e.toString())) {
                 if (mounted) {
+                  final restoredDur = _duration ?? (_controller!.value.duration > Duration.zero ? _controller!.value.duration : null);
                   try {
-                    _controller?.value = _controller!.value.copyWith(errorDescription: null);
+                    _controller?.value = _controller!.value.copyWith(
+                      errorDescription: null,
+                      isPlaying: false,
+                      isInitialized: true,
+                      duration: restoredDur,
+                    );
                   } catch (_) {}
                   setState(() {
                     _isPlaying = false;
@@ -759,8 +765,14 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       }
       if (_isAutoplayNotAllowedError(value.errorDescription)) {
         debugPrint('[VideoPlayerModal] Browser autoplay blocked (NotAllowedError). Awaiting user gesture.');
+        final restoredDur = _duration ?? (value.duration > Duration.zero ? value.duration : null);
         try {
-          controller.value = controller.value.copyWith(errorDescription: null);
+          controller.value = controller.value.copyWith(
+            errorDescription: null,
+            isPlaying: false,
+            isInitialized: true,
+            duration: restoredDur,
+          );
         } catch (_) {}
         setState(() {
           _isPlaying = false;
@@ -817,8 +829,17 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     final pos = value.position;
     final dur = value.duration;
 
-    if (isPlaying != _isPlaying) {
-      _isPlaying = isPlaying;
+    if (kIsWeb && _webTracker != null) {
+      final webPlaying = !_webTracker!.isPaused() && !_webTracker!.isEnded();
+      if (webPlaying && !_isPlaying) {
+        _isPlaying = true;
+      } else if (!webPlaying && isPlaying != _isPlaying) {
+        _isPlaying = isPlaying;
+      }
+    } else {
+      if (isPlaying != _isPlaying) {
+        _isPlaying = isPlaying;
+      }
     }
 
     if (isPlaying && pos.inSeconds > 10 && _runtimeRetryCount > 0) {
@@ -931,7 +952,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
 
   Future<void> _resumeVideo({bool isReplay = false}) async {
     final controller = _controller;
-    if (controller == null || !controller.value.isInitialized) return;
+    if (controller == null) return;
+    if (!_isInitialized && !controller.value.isInitialized) return;
 
     final effectiveDur = _duration ?? controller.value.duration;
     final hasValidDur = MediaDurationFormatter.isValidDuration(effectiveDur);
@@ -972,17 +994,30 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     if (kIsWeb) {
       final curSec = _webTracker?.getCurrentTimeSec();
       final targetSec = targetPos.inMilliseconds / 1000.0;
-      if (curSec != null && (curSec - targetSec).abs() > 2.0 && targetSec > 0) {
-        await _webTracker?.seekTo(targetPos.inMilliseconds.toDouble());
-      }
-      _webTracker?.play();
-      // On web, _webTracker.play() already triggered playback on the underlying HTML5 video element.
-      // Avoid firing duplicate concurrent controller.play() on Safari/iOS to prevent AbortError / NotAllowedError.
-      if (!WebMediaEventTracker.isSafariOrIos()) {
+      final bool needsSeek = curSec != null && (curSec - targetSec).abs() > 2.0 && targetSec > 0;
+
+      if (WebMediaEventTracker.isSafariOrIos()) {
+        // On iOS Safari / WebKit: User gesture activation tokens expire rapidly across async gaps.
+        // Synchronously initiate play() within the user tap event turn to unlock the media pipeline,
+        // then seek to target timestamp without losing gesture permission.
+        _webTracker?.play();
+        controller.play().catchError((e) {
+          debugPrint('[VideoPlayerModal] Safari controller play error (handled): $e');
+        });
+        if (needsSeek) {
+          _webTracker?.seekTo(targetPos.inMilliseconds.toDouble());
+        }
+      } else {
+        if (needsSeek) {
+          await _webTracker?.seekTo(targetPos.inMilliseconds.toDouble());
+        }
+        _webTracker?.play();
         if (MediaDurationFormatter.isValidDuration(controller.value.duration) &&
             controller.value.duration > Duration.zero &&
             controller.value.position != controller.value.duration) {
-          await controller.play();
+          await controller.play().catchError((e) {
+            debugPrint('[VideoPlayerModal] web play error (handled): $e');
+          });
         }
       }
     } else {
@@ -999,7 +1034,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   Future<void> _togglePlayPause() async {
     if (_isTogglingPlayPause) return;
     final controller = _controller;
-    if (controller == null || !controller.value.isInitialized) return;
+    if (controller == null) return;
+    if (!_isInitialized && !controller.value.isInitialized) return;
 
     _triggerCenterControls();
 
@@ -1176,10 +1212,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     final wasPlaying = _isPlaying || (_controller != null && _controller!.value.isPlaying);
     _triggerCenterControls();
     _showSkipFeedback(_SkipFeedback.backward);
-    if (wasPlaying && kIsWeb) {
-      _webTracker?.play();
-    }
-    await _seekTo(target);
+    await _handleSeek(target.inMilliseconds.toDouble(), playAfterSeek: wasPlaying);
   }
 
   Future<void> _seekForward10() async {
@@ -1193,10 +1226,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       final target = newPos > maxDur ? maxDur : newPos;
       _triggerCenterControls();
       _showSkipFeedback(_SkipFeedback.forward);
-      if (wasPlaying && kIsWeb) {
-        _webTracker?.play();
-      }
-      await _seekTo(target);
+      await _handleSeek(target.inMilliseconds.toDouble(), playAfterSeek: wasPlaying);
     } else {
       // Unknown duration and no seekable/buffered range:
       // Avoid seeking beyond a valid known position or using negative/invalid duration values.
@@ -1251,7 +1281,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     // The tracker decides whether a browser seek succeeded; this timer only
     // releases the browser UI if its seek lifecycle does not settle.
     if (kIsWeb) {
-      _seekSafetyTimer = Timer(const Duration(seconds: 30), () {
+      _seekSafetyTimer = Timer(const Duration(seconds: 70), () {
         if (mounted && _activeSeekId == seekId) {
           safetyTimerFired = true;
           final isSeeking = _webTracker?.isElementSeeking() ?? false;
@@ -1278,11 +1308,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     bool seekSuccess = false;
     try {
       if (kIsWeb && _webTracker != null) {
-        // Also update the Flutter controller's position so controller-level listeners stay aligned
-        try {
-          await _controller?.seekTo(targetDuration);
-        } catch (_) {}
-        // Use seekAndPlay() which awaits the seek, verifies readyState, and defers play().
+        // Avoid double-seek on Web: only perform seek via tracker to prevent duplicate currentTime
+        // mutations which cause WebKit/Safari to abort in-flight HTTP 206 Range requests.
         seekSuccess = await _webTracker!.seekAndPlay(clampedMs, shouldPlay: shouldPlay);
       } else {
         await _controller!.seekTo(targetDuration);
@@ -1344,15 +1371,12 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
             if (!isAtEnd) {
               if (!kIsWeb) {
                 await _controller?.play();
-              }
-              // For Web: tracker play() was already issued inside seekAndPlay().
-              // Avoid redundant duplicate controller.play() on Safari / iOS to prevent AbortError.
-              if (kIsWeb &&
-                  !WebMediaEventTracker.isSafariOrIos() &&
-                  MediaDurationFormatter.isValidDuration(_controller!.value.duration) &&
-                  _controller!.value.duration > Duration.zero &&
-                  _controller!.value.position != _controller!.value.duration) {
-                _controller?.play().catchError((_) {});
+              } else {
+                // On Web: sync Flutter controller play state safely across all browsers
+                // including Safari/iOS, catching any browser AbortError/NotAllowedError
+                _controller?.play().catchError((e) {
+                  debugPrint('[VideoPlayerModal] controller play after seek error (handled): $e');
+                });
               }
             }
             if (mounted) setState(() => _isPlaying = !isAtEnd);
@@ -1361,6 +1385,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
             // Mirror state to native controller for consistency.
             if (!kIsWeb) {
               await _controller?.pause();
+            } else {
+              _controller?.pause().catchError((_) {});
             }
             if (mounted) {
               setState(() {

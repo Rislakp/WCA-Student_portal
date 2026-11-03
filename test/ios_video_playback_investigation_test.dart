@@ -110,8 +110,15 @@ class FakeVideoPlayerPlatformIos extends VideoPlayerPlatform {
   }
 
   void emitError(String description) {
+    isPlaying = false;
     for (final controller in _eventControllers.values) {
       if (!controller.isClosed) {
+        controller.add(
+          VideoEvent(
+            eventType: VideoEventType.isPlayingStateUpdate,
+            isPlaying: false,
+          ),
+        );
         controller.addError(
           PlatformException(
             code: 'VideoError',
@@ -610,8 +617,7 @@ void main() {
     });
 
     test('20. Video selection hierarchy prioritizes FastStart M4V on iOS when available', () {
-      const isIos = true;
-      const isAndroid = false;
+      bool isIos = true;
       const videoUrl = 'https://whitecoat-media-prod.s3.amazonaws.com/videos/lecture.mp4';
       const s3Key = 'videos/lecture.mp4';
       const iosM4vVideoUrl = 'https://whitecoat-media-prod.s3.amazonaws.com/videos/lecture_ios.m4v';
@@ -631,9 +637,8 @@ void main() {
     });
 
     test('21. Video selection on iOS safely falls back to original MP4 when M4V is pending or failed', () {
-      const isIos = true;
+      bool isIos = true;
       const videoUrl = 'https://whitecoat-media-prod.s3.amazonaws.com/videos/lecture.mp4';
-      const s3Key = 'videos/lecture.mp4';
 
       // Case A: M4V conversion is pending (no URL yet)
       final m4vRefPending = '';
@@ -651,19 +656,86 @@ void main() {
     });
 
     test('22. Android and Desktop Web retain original MP4 playback rendition even when M4V exists', () {
-      const isIos = false;
-      const isAndroid = true;
-      const videoUrl = 'https://whitecoat-media-prod.s3.amazonaws.com/videos/lecture.mp4';
-      const s3Key = 'videos/lecture.mp4';
-      const iosM4vVideoUrl = 'https://whitecoat-media-prod.s3.amazonaws.com/videos/lecture_ios.m4v';
-      const iosM4vS3Key = 'videos/lecture_ios.m4v';
+      String resolveRendition({required bool isIos, required String mp4Url, required String m4vUrl}) {
+        final hasValidM4v = isIos && m4vUrl.isNotEmpty;
+        return hasValidM4v ? m4vUrl : mp4Url;
+      }
 
-      final m4vReference = iosM4vVideoUrl.trim().isNotEmpty ? iosM4vVideoUrl.trim() : iosM4vS3Key.trim();
-      final hasValidM4v = isIos && m4vReference.isNotEmpty;
-      final mediaReference = hasValidM4v ? m4vReference : videoUrl;
+      const videoUrl = 'https://whitecoat-media-prod.s3.amazonaws.com/videos/lecture.mp4';
+      const iosM4vVideoUrl = 'https://whitecoat-media-prod.s3.amazonaws.com/videos/lecture_ios.m4v';
+
+      final mediaReference = resolveRendition(isIos: false, mp4Url: videoUrl, m4vUrl: iosM4vVideoUrl);
 
       expect(mediaReference, equals(videoUrl));
       expect(mediaReference.contains('.mp4'), isTrue);
+    });
+
+    testWidgets('23. Tapping center play button initiates controller.play() without premature timeout',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://whitecoat-media-prod.s3.amazonaws.com/videos/pharmacy-4.mp4',
+              title: 'PHARMACY-4 Play Test',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      // Simulate browser autoplay block (NotAllowedError: user gesture required on iOS Safari)
+      fakePlatform.emitError('NotAllowedError: The play method is not allowed by the user agent.');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      final playButton = find.byKey(const Key('video_player_play_pause_button'));
+      expect(playButton, findsOneWidget);
+
+      final initialPlays = fakePlatform.playCount;
+      await tester.tap(playButton);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      // Playback was triggered on controller
+      expect(fakePlatform.playCount, greaterThan(initialPlays));
+      expect(fakePlatform.isPlaying, isTrue);
+      expect(find.textContaining('Seeking timed out'), findsNothing);
+    });
+
+    testWidgets('24. Seeking in long 488MB video preserves chosen timestamp without resetting to 00:00:00',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://whitecoat-media-prod.s3.amazonaws.com/videos/pharmacy-4.mp4',
+              title: 'PHARMACY-4 Long Video Seek Test',
+              initialPosition: const Duration(minutes: 45),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(fakePlatform.currentPosition, equals(const Duration(minutes: 45)));
+      expect(find.textContaining('Seeking timed out'), findsNothing);
+    });
+
+    test('25. WebMediaEventTracker clampToSeekable safely clamps targets for large videos', () {
+      final tracker = WebMediaEventTracker(
+        videoUrl: 'https://whitecoat-media-prod.s3.amazonaws.com/videos/pharmacy-4.mp4',
+      );
+      tracker.setKnownDuration(const Duration(seconds: 5858)); // 01:37:38
+
+      expect(tracker.clampToSeekable(0.0), equals(0.0));
+      expect(tracker.clampToSeekable(2700.0), equals(2700.0));
+      expect(tracker.clampToSeekable(6000.0), equals(5858.0));
+      expect(tracker.clampToSeekable(-10.0), equals(0.0));
+
+      tracker.dispose();
     });
   });
 }
