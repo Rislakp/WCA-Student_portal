@@ -2985,8 +2985,6 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 );
                 return;
               }
-              final isAndroid = !kIsWeb &&
-                  defaultTargetPlatform == TargetPlatform.android;
               final isIos = (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) ||
                   (kIsWeb && WebMediaEventTracker.isSafariOrIos());
 
@@ -3013,8 +3011,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               final bool useM4v = hasValidM4v;
               final bool usePlatformFallback = !useM4v &&
                   primaryIsWebm &&
-                  fallbackReference.isNotEmpty &&
-                  (isAndroid || isIos);
+                  fallbackReference.isNotEmpty;
 
               final mediaReference = useM4v
                   ? m4vReference
@@ -3030,6 +3027,10 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
 
               debugPrint(
                   '[VIDEO START] Playing "$title" (itemId: $itemId, lessonId: $lessonId)');
+              if (isIos && primaryIsWebm && !hasValidM4v && fallbackReference.isEmpty) {
+                debugPrint(
+                    '[VIDEO FORMAT WARNING] Lesson "$title" (lessonId: $lessonId, itemId: $itemId, s3Key: $s3Key) is only available in WebM container. Backend MP4 conversion required for iOS.');
+              }
 
               double sessionWatchedSeconds = 0.0;
               double lastReportedPos = 0.0;

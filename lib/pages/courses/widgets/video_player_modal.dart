@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:universal_html/html.dart' as html;
 import 'package:universal_html/js.dart' as js;
 import 'package:student_frontend/core/theme/app_colors.dart';
+import 'package:student_frontend/services/media_access_service.dart';
 import 'package:student_frontend/services/video_metadata_resolver.dart';
 import 'package:student_frontend/utils/document_viewer_utils.dart';
 import 'package:student_frontend/utils/media_duration_formatter.dart';
@@ -120,6 +121,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   bool _downloadRestrictionsApplied = false;
   DateTime? _lastProgressSent;
   int _activeSeekId = 0;
+  int _activeInitId = 0;
   double? _discoveredAspectRatio;
   String? _seekErrorMessage;
   double? _lastAttemptedSeekMs;
@@ -501,16 +503,19 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   }
 
   Future<void> _initPlayer({bool refresh = false}) async {
+    final int initId = ++_activeInitId;
     String resolved = '';
     try {
-      if (refresh) {
+      if (_controller != null) {
         _controller?.removeListener(_playerListener);
         await _controller?.dispose();
         _controller = null;
+      }
+      if (_webTracker != null) {
         _webTracker?.dispose();
         _webTracker = null;
-        _downloadRestrictionsApplied = false;
       }
+      _downloadRestrictionsApplied = false;
 
       resolved = '';
       if (refresh && widget.refreshVideoUrl != null) {
@@ -520,6 +525,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       } else if (widget.urlResolver != null) {
         resolved = await widget.urlResolver!();
       }
+      if (!mounted || initId != _activeInitId) return;
       if (resolved.isEmpty) {
         throw Exception('Video link is missing or empty.');
       }
@@ -532,17 +538,17 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       final isIosPlatform = (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) ||
           (kIsWeb && WebMediaEventTracker.isSafariOrIos());
       if (isIosPlatform && isWebm) {
-        if (!kIsWeb || !WebMediaEventTracker.canPlayWebm()) {
-          _initTimeoutTimer?.cancel();
-          setState(() {
-            _hasError = true;
-            _isRetrying = false;
-            _isInitialized = false;
-            _errorMessage =
-                'WebM video format is not supported on iOS devices. Please view on Chrome/Desktop or use an MP4 version.';
-          });
-          return;
-        }
+        _initTimeoutTimer?.cancel();
+        setState(() {
+          _hasError = true;
+          _isRetrying = false;
+          _isInitialized = false;
+          _errorMessage =
+              'WebM video format is not supported on iOS devices. Please view on Chrome/Desktop or use an MP4 version.';
+        });
+        debugPrint(
+            '[VideoPlayerModal] Unsupported WebM video blocked on iOS for lesson: "${widget.title}"');
+        return;
       }
 
       // Check cached duration if available
@@ -588,6 +594,13 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         _setupWebTracker(resolved);
       }
       await _controller!.initialize().timeout(initTimeoutDuration);
+
+      if (!mounted || initId != _activeInitId) {
+        _controller?.removeListener(_playerListener);
+        await _controller?.dispose();
+        _controller = null;
+        return;
+      }
 
       if (mounted) {
         _initTimeoutTimer?.cancel();
@@ -1411,8 +1424,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   }
 
   Future<void> _retrySeek() async {
-    final retryMs = _lastAttemptedSeekMs;
-    if (retryMs == null) return;
+    final retryMs = _lastAttemptedSeekMs ?? _position.inMilliseconds.toDouble();
 
     setState(() {
       _seekErrorMessage = null;
@@ -1421,8 +1433,13 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     });
 
     try {
-      // If the controller encountered an error or network drop, reinitialize if refreshVideoUrl is available
-      if (_controller != null && _controller!.value.hasError && widget.refreshVideoUrl != null) {
+      // If the controller encountered an error, expired signed URL, or buffering timeout, refresh via signed URL
+      final bool needsRefresh = widget.refreshVideoUrl != null && (
+        (_controller != null && _controller!.value.hasError) ||
+        !MediaAccessService.isSignedUrlActive(widget.videoUrl) ||
+        _bufferingStartedAt != null
+      );
+      if (needsRefresh) {
         await _initPlayer(refresh: true);
       }
 
@@ -1441,6 +1458,11 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
 
   Future<void> _seekTo(Duration target) async {
     await _handleSeek(target.inMilliseconds.toDouble());
+  }
+
+  @visibleForTesting
+  Future<void> handleSeekForTest(double targetMs, {bool? playAfterSeek}) async {
+    await _handleSeek(targetMs, playAfterSeek: playAfterSeek);
   }
 
   @override
@@ -1498,6 +1520,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
 
   @override
   void dispose() {
+    _activeInitId++;
     WidgetsBinding.instance.removeObserver(this);
     _visibilitySubscription?.cancel();
     _activeSeekId++;
