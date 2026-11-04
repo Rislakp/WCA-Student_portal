@@ -680,6 +680,7 @@ class WebMediaEventTracker {
     }));
     _subscriptions.add(el.onPlaying.listen((_) {
       if (!_isDisposed) {
+        _userPaused = false;
         _emitBuffering(false);
         onPlayStateChanged?.call(true);
       }
@@ -752,6 +753,7 @@ class WebMediaEventTracker {
             _handleStallEvent();
             break;
           case 'playing':
+            _userPaused = false;
             _notifyActiveSeekFrameReady();
             _emitBuffering(false);
             onPlayStateChanged?.call(true);
@@ -1163,18 +1165,37 @@ class WebMediaEventTracker {
     return ranges;
   }
 
-  /// Determines if data is available for current playback position.
-  bool isDataAvailableForPlayback() {
-    final readyState = _getReadyState();
-    if (readyState >= 3) return true; // HAVE_FUTURE_DATA or HAVE_ENOUGH_DATA
-    if (readyState >= 2) {
-      final curSec = _getCurrentTimeSec();
-      final ranges = getBufferedRangesSec();
-      for (final r in ranges) {
-        if (r[0] <= curSec + 0.1 && r[1] >= curSec) {
-          return true;
-        }
+  /// Returns the seconds of buffered media available ahead of current playback position.
+  double getForwardBufferSec() {
+    final curSec = _getCurrentTimeSec();
+    final ranges = getBufferedRangesSec();
+    for (final r in ranges) {
+      if (r[0] <= curSec + 0.25 && r[1] >= curSec) {
+        return (r[1] - curSec).clamp(0.0, double.infinity);
       }
+    }
+    return 0.0;
+  }
+
+  /// Determines if data is available for current playback position.
+  /// If [minForwardSec] is specified (> 0), requires at least that many seconds
+  /// of forward buffer beyond currentTime.
+  bool isDataAvailableForPlayback({double minForwardSec = 0.0}) {
+    final readyState = _getReadyState();
+    if (readyState < 2) return false;
+
+    final curSec = _getCurrentTimeSec();
+    final ranges = getBufferedRangesSec();
+    for (final r in ranges) {
+      final forwardTarget = minForwardSec > 0.0 ? curSec + minForwardSec : curSec + 0.05;
+      if (r[0] <= curSec + 0.1 && r[1] >= forwardTarget) {
+        return true;
+      }
+    }
+    // If no explicit forward buffer was requested and readyState >= 3,
+    // HTML5 standard states HAVE_FUTURE_DATA is available.
+    if (minForwardSec <= 0.0 && readyState >= 3) {
+      return true;
     }
     return false;
   }
@@ -1265,6 +1286,11 @@ class WebMediaEventTracker {
       if (isSafariOrIos()) {
         if (stallMs >= 6000 && !dataAvailable && readyState < 3) {
           _emitBuffering(true);
+          // If the network is actively downloading data (NETWORK_LOADING == 2),
+          // allow the network to deliver data without calling _safePlay() which aborts in-flight HTTP 206 requests.
+          if (netState == 2 && stallMs < 15000) {
+            return;
+          }
           if (_lastStallRecoveryAttempt == null ||
               now.difference(_lastStallRecoveryAttempt!).inMilliseconds >= 5000) {
             _lastStallRecoveryAttempt = now;
@@ -1272,7 +1298,7 @@ class WebMediaEventTracker {
             _safePlay();
           }
         }
-        if (_stallRecoveryAttempts >= 3) {
+        if (_stallRecoveryAttempts >= 3 || stallMs >= 20000) {
           onStallTimeout?.call();
         }
         return;
@@ -1350,7 +1376,17 @@ class WebMediaEventTracker {
       }
       _watchdogLastTime = curSec;
 
-      final hasDecodableData = isDataAvailableForPlayback() || _getReadyState() >= 3;
+      // If the browser is actively downloading data (NETWORK_LOADING == 2) and
+      // forward buffer is small (< 1.5s), this is legitimate network buffering,
+      // NOT a decoder freeze. Do NOT trigger recovery; allow network to buffer.
+      final netState = _getNetworkState();
+      final forwardSec = getForwardBufferSec();
+      if (netState == 2 && forwardSec < 1.5) {
+        _frozenTickCount = 0;
+        return;
+      }
+
+      final hasDecodableData = isDataAvailableForPlayback(minForwardSec: 0.5);
       final now = DateTime.now();
       final recoveryCooldownMs = isSafariOrIos() ? 8000 : 3000;
       final canAttempt = _lastStallRecoveryAttempt == null ||
@@ -1726,6 +1762,7 @@ class WebMediaEventTracker {
   /// so that a "play() interrupted" DOMException from rapid scrubbing is
   /// silently ignored rather than surfacing as an unhandled error.
   void _safePlay() {
+    _userPaused = false;
     if (_attachedElement != null) {
       try {
         final dynamic res = _attachedElement!.play();
@@ -1903,6 +1940,7 @@ class WebMediaEventTracker {
   }
 
   void play() {
+    _userPaused = false;
     if (_attachedElement != null) {
       try {
         final dynamic res = _attachedElement!.play();

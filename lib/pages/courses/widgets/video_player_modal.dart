@@ -130,6 +130,11 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   double? _settlingSeekTargetMs;
   Timer? _nativeSeekSettleTimer;
 
+  // Skip forward/backward serialized queue state (prevents overlapping skip operations)
+  bool _isSkipInProgress = false;
+  Duration? _pendingSkipTarget;
+  bool? _skipWasPlaying;
+
   // Skip feedback overlay animation
   _SkipFeedback _skipFeedback = _SkipFeedback.none;
   late final AnimationController _skipFadeController;
@@ -1122,6 +1127,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
 
   void _onSeekStart(double val) {
     if (_controller == null) return;
+    _isSkipInProgress = false;
+    _pendingSkipTarget = null;
+    _skipWasPlaying = null;
     if (!_isDragging) {
       _wasPlayingBeforeDrag = _isPlaying || (_controller != null && _controller!.value.isPlaying);
     }
@@ -1160,6 +1168,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   Duration _getCurrentPosition() {
     if (_isDragging) {
       return Duration(milliseconds: _dragPositionMs.round());
+    }
+    if (_pendingSkipTarget != null) {
+      return _pendingSkipTarget!;
     }
     if (_settlingSeekTargetMs != null) {
       return Duration(milliseconds: _settlingSeekTargetMs!.round());
@@ -1264,34 +1275,62 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     });
   }
 
+  Future<void> _performSkip(Duration Function(Duration current) calculateTarget) async {
+    if (_controller == null || !_isInitialized) return;
+
+    final current = _pendingSkipTarget ?? _getCurrentPosition();
+    final target = calculateTarget(current);
+    _skipWasPlaying ??= _isPlaying || (_controller != null && _controller!.value.isPlaying);
+    _pendingSkipTarget = target;
+
+    setState(() {
+      _position = target;
+    });
+
+    if (_isSkipInProgress) {
+      // Protection against overlapping forward/backward skip operations:
+      // An operation is already in flight. The accumulated pending target is stored,
+      // and will be executed sequentially as soon as the in-flight seek completes.
+      return;
+    }
+
+    _isSkipInProgress = true;
+    try {
+      while (_pendingSkipTarget != null && mounted) {
+        final targetToSeek = _pendingSkipTarget!;
+        _pendingSkipTarget = null;
+        final wasPlaying = _skipWasPlaying;
+        _skipWasPlaying = null;
+        await _handleSeek(targetToSeek.inMilliseconds.toDouble(), playAfterSeek: wasPlaying);
+      }
+    } finally {
+      _isSkipInProgress = false;
+    }
+  }
+
   Future<void> _seekBackward10() async {
     if (_controller == null || !_isInitialized) return;
-    final current = _getCurrentPosition();
-    final newPos = current - const Duration(seconds: 10);
-    final target = newPos < Duration.zero ? Duration.zero : newPos;
-    final wasPlaying = _isPlaying || (_controller != null && _controller!.value.isPlaying);
     _triggerCenterControls();
     _showSkipFeedback(_SkipFeedback.backward);
-    await _handleSeek(target.inMilliseconds.toDouble(), playAfterSeek: wasPlaying);
+    await _performSkip((current) {
+      final newPos = current - const Duration(seconds: 10);
+      return newPos < Duration.zero ? Duration.zero : newPos;
+    });
   }
 
   Future<void> _seekForward10() async {
     if (_controller == null || !_isInitialized) return;
-    final current = _getCurrentPosition();
     final maxDur = _getSeekableMaxDuration();
-    final wasPlaying = _isPlaying || (_controller != null && _controller!.value.isPlaying);
-
-    if (maxDur > Duration.zero) {
-      final newPos = current + const Duration(seconds: 10);
-      final target = newPos > maxDur ? maxDur : newPos;
-      _triggerCenterControls();
-      _showSkipFeedback(_SkipFeedback.forward);
-      await _handleSeek(target.inMilliseconds.toDouble(), playAfterSeek: wasPlaying);
-    } else {
-      // Unknown duration and no seekable/buffered range:
-      // Avoid seeking beyond a valid known position or using negative/invalid duration values.
-      debugPrint('[VideoPlayerModal] Forward seek skipped: unknown duration and no seekable range.');
-    }
+    _triggerCenterControls();
+    _showSkipFeedback(_SkipFeedback.forward);
+    await _performSkip((current) {
+      if (maxDur > Duration.zero) {
+        final newPos = current + const Duration(seconds: 10);
+        return newPos > maxDur ? maxDur : newPos;
+      } else {
+        return current + const Duration(seconds: 10);
+      }
+    });
   }
 
   Future<void> _handleSeek(double targetMs, {bool? playAfterSeek}) async {
@@ -1435,18 +1474,12 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
             final isAtEnd = MediaDurationFormatter.isValidDuration(_controller!.value.duration) &&
                 _controller!.value.duration > Duration.zero &&
                 _position >= _controller!.value.duration;
-            // seekAndPlay() already triggered play() on the HTML5 element.
-            // Still sync the controller state so the controller-level value.isPlaying
-            // stays consistent with the tracker. For native MP4 we call play() here.
+            // On Web, seekAndPlay() already triggered play() safely on the HTML5 element.
+            // Avoid duplicate _controller.play() calls on Web which trigger WebKit AbortError
+            // and interrupt in-flight media loading on iOS Safari.
             if (!isAtEnd) {
               if (!kIsWeb) {
                 await _controller?.play();
-              } else {
-                // On Web: sync Flutter controller play state safely across all browsers
-                // including Safari/iOS, catching any browser AbortError/NotAllowedError
-                _controller?.play().catchError((e) {
-                  debugPrint('[VideoPlayerModal] controller play after seek error (handled): $e');
-                });
               }
             }
             if (mounted) setState(() => _isPlaying = !isAtEnd);
@@ -1585,6 +1618,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     _seekSafetyTimer?.cancel();
     _bufferingWatchdogTimer?.cancel();
     _skipFeedbackTimer?.cancel();
+    _isSkipInProgress = false;
+    _pendingSkipTarget = null;
+    _skipWasPlaying = null;
     _centerControlsInactivityTimer?.cancel();
     _rotationHintTimer?.cancel();
     _fullscreenDebounceTimer?.cancel();
@@ -2064,7 +2100,6 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           if (node is html.Element) {
             node.setAttribute('controlsList', 'nodownload');
             node.setAttribute('disablePictureInPicture', 'true');
-            node.setAttribute('preload', 'metadata');
             node.style.objectFit = 'contain';
             if (node.getAttribute('data-context-blocked') != 'true') {
               node.setAttribute('data-context-blocked', 'true');
