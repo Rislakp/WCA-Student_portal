@@ -67,6 +67,8 @@ class VideoPlayerModal extends StatefulWidget {
 
 class _VideoPlayerModalState extends State<VideoPlayerModal>
     with TickerProviderStateMixin, WidgetsBindingObserver {
+  static int _sessionCounter = 0;
+  late final String _sessionId;
   VideoPlayerController? _controller;
   WebMediaEventTracker? _webTracker;
   Timer? _initTimeoutTimer;
@@ -125,6 +127,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   double? _discoveredAspectRatio;
   String? _seekErrorMessage;
   double? _lastAttemptedSeekMs;
+  double? _settlingSeekTargetMs;
+  Timer? _nativeSeekSettleTimer;
 
   // Skip feedback overlay animation
   _SkipFeedback _skipFeedback = _SkipFeedback.none;
@@ -141,6 +145,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   @override
   void initState() {
     super.initState();
+    _sessionId = 'vsession_${++_sessionCounter}_${DateTime.now().millisecondsSinceEpoch}';
+    debugPrint('[VideoPlayerModal][$_sessionId] Opening video modal for "${widget.title}"');
     WidgetsBinding.instance.addObserver(this);
     if (kIsWeb) {
       WebMediaEventTracker.installIosWebVideoHook();
@@ -307,13 +313,15 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     return clean.endsWith('.m4v') || url.toLowerCase().contains('.m4v');
   }
 
-  void _setupWebTracker(String resolved) {
+  void _setupWebTracker(String resolved, {int? playerId}) {
     if (!kIsWeb) return;
     _webTracker?.dispose();
+    // ignore: invalid_use_of_visible_for_testing_member
+    final effectivePlayerId = playerId ?? _controller?.playerId;
     _webTracker = WebMediaEventTracker(
       videoUrl: resolved,
-      // ignore: invalid_use_of_visible_for_testing_member
-      playerId: _controller?.playerId,
+      playerId: effectivePlayerId,
+      sessionId: _sessionId,
       knownDuration: _duration,
       isPlaybackExpected: () => _isPlaying,
       onDimensionsDiscovered: (w, h) {
@@ -519,11 +527,12 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
 
       resolved = '';
       if (refresh && widget.refreshVideoUrl != null) {
+        debugPrint('[VideoPlayerModal][$_sessionId] Refreshing signed URL');
         resolved = await widget.refreshVideoUrl!();
-      } else if (widget.videoUrl.isNotEmpty) {
-        resolved = DocumentViewerUtils.resolveUrl(widget.videoUrl);
       } else if (widget.urlResolver != null) {
         resolved = await widget.urlResolver!();
+      } else if (widget.videoUrl.isNotEmpty) {
+        resolved = DocumentViewerUtils.resolveUrl(widget.videoUrl);
       }
       if (!mounted || initId != _activeInitId) return;
       if (resolved.isEmpty) {
@@ -586,13 +595,11 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       final uri = Uri.parse(resolved);
       final isMp4 = _isMp4Url(resolved) || _isMp4Url(widget.videoUrl);
       final isM4v = _isM4vUrl(resolved) || _isM4vUrl(widget.videoUrl);
+      debugPrint('[VideoPlayerModal][$_sessionId] Initializing controller (initId: $initId, formatHint: ${isMp4 || isM4v ? "other" : "auto"})');
       _controller = VideoPlayerController.networkUrl(
         uri,
         formatHint: (isM4v || isMp4) ? VideoFormat.other : null,
       );
-      if (kIsWeb) {
-        _setupWebTracker(resolved);
-      }
       await _controller!.initialize().timeout(initTimeoutDuration);
 
       if (!mounted || initId != _activeInitId) {
@@ -600,6 +607,13 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         await _controller?.dispose();
         _controller = null;
         return;
+      }
+      debugPrint('[VideoPlayerModal][$_sessionId] Controller initialized successfully (duration: ${_controller!.value.duration})');
+
+      if (kIsWeb && _controller != null) {
+        // Setup web tracker with the confirmed playerId so it attaches exclusively to this session's videoElement
+        // ignore: invalid_use_of_visible_for_testing_member
+        _setupWebTracker(resolved, playerId: _controller!.playerId);
       }
 
       if (mounted) {
@@ -626,16 +640,29 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           _webTracker?.setKnownDuration(_duration!);
         }
 
-        // If resuming after a token/signed URL refresh, seek to saved position
-        if (_savedPlaybackPosition != null && _savedPlaybackPosition! > Duration.zero) {
-          await _seekTo(_savedPlaybackPosition!);
+        final bool isResuming = _savedPlaybackPosition != null && _savedPlaybackPosition! > Duration.zero;
+        if (isResuming) {
+          final resumePos = _savedPlaybackPosition!;
+          if (kIsWeb) {
+            WidgetsBinding.instance.addPostFrameCallback((_) async {
+              if (!mounted || initId != _activeInitId) return;
+              await _webTracker?.waitForAttachment(timeout: const Duration(seconds: 3));
+              if (mounted && initId == _activeInitId) {
+                debugPrint('[VideoPlayerModal][$_sessionId] Seeking to resume position ${resumePos.inSeconds}s after element mount');
+                await _seekTo(resumePos);
+              }
+            });
+          } else {
+            debugPrint('[VideoPlayerModal][$_sessionId] Seeking to resume position ${resumePos.inSeconds}s on native controller');
+            await _seekTo(resumePos);
+          }
         }
 
         _controller!.addListener(_playerListener);
 
         if (kIsWeb) {
           final bool isSafari = WebMediaEventTracker.isSafariOrIos();
-          if (!isSafari &&
+          if (!isSafari && !isResuming &&
               MediaDurationFormatter.isValidDuration(_controller!.value.duration) &&
               _controller!.value.duration > Duration.zero &&
               _controller!.value.position != _controller!.value.duration) {
@@ -665,9 +692,11 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
             _triggerCenterControls();
           }
         } else {
-          _controller!.play().catchError((e) {
-            debugPrint('[VideoPlayerModal] native play error: $e');
-          });
+          if (!isResuming) {
+            _controller!.play().catchError((e) {
+              debugPrint('[VideoPlayerModal] native play error: $e');
+            });
+          }
         }
         if (kIsWeb) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -860,6 +889,20 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       _runtimeRetryCount = 0;
     }
 
+    // On native platforms, check if an asynchronous seek has settled
+    if (!kIsWeb || _webTracker == null) {
+      if (_settlingSeekTargetMs != null) {
+        final diff = (pos.inMilliseconds - _settlingSeekTargetMs!).abs();
+        if (diff <= 1500 || (pos.inMilliseconds >= _settlingSeekTargetMs! && pos.inMilliseconds > 0)) {
+          _settlingSeekTargetMs = null;
+          _nativeSeekSettleTimer?.cancel();
+          _isSeeking = false;
+        }
+      }
+    }
+
+    final isActivelySeeking = _isSeeking || _settlingSeekTargetMs != null;
+
     if (kIsWeb) {
       // On Web, WebMediaEventTracker is authoritative for buffering state based on
       // actual readyState and buffered ranges, avoiding video_player_web's stale waiting state.
@@ -871,23 +914,23 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         _setBuffering(false);
       }
     } else {
-      // Only show buffering spinner if video is NOT actively playing
-      if (isBuffering && (isPlaying || _isPlaying)) {
+      // Only show buffering spinner if video is NOT actively playing and not settling an active seek
+      if (isBuffering && (isPlaying || _isPlaying || isActivelySeeking)) {
         _setBuffering(false);
       } else if (isBuffering != _isBuffering) {
         _setBuffering(isBuffering);
       }
     }
 
-    // Position update (ignore if user is scrubbing or actively seeking)
+    // Position update (ignore if user is scrubbing or actively seeking/settling)
     if (!kIsWeb || _webTracker == null) {
-      if (!_isDragging && !_isSeeking && pos.inMilliseconds >= 0 && pos != _position) {
+      if (!_isDragging && !isActivelySeeking && pos.inMilliseconds >= 0 && pos != _position) {
         _position = pos;
         if (_isBuffering) _isBuffering = false;
         if (pos > Duration.zero) {
           _savedPlaybackPosition = pos;
         }
-      } else if (!_isDragging && !_isSeeking && isPlaying && pos.inMilliseconds < 0) {
+      } else if (!_isDragging && !isActivelySeeking && isPlaying && pos.inMilliseconds < 0) {
         // For WebM with Infinity duration, value.position might be negative.
         controller.position.then((actualPos) {
           if (mounted &&
@@ -1115,8 +1158,14 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   }
 
   Duration _getCurrentPosition() {
-    if (_isSeeking || _isDragging) {
-      return _savedPlaybackPosition ?? _position;
+    if (_isDragging) {
+      return Duration(milliseconds: _dragPositionMs.round());
+    }
+    if (_settlingSeekTargetMs != null) {
+      return Duration(milliseconds: _settlingSeekTargetMs!.round());
+    }
+    if (_isSeeking) {
+      return _position;
     }
     if (kIsWeb && _webTracker != null) {
       final sec = _webTracker!.getCurrentTimeSec();
@@ -1126,9 +1175,6 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           return trackerPos;
         }
       }
-    }
-    if (_savedPlaybackPosition != null && _savedPlaybackPosition! >= Duration.zero) {
-      return _savedPlaybackPosition!;
     }
     if (_position >= Duration.zero) {
       return _position;
@@ -1326,6 +1372,16 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         // mutations which cause WebKit/Safari to abort in-flight HTTP 206 Range requests.
         seekSuccess = await _webTracker!.seekAndPlay(clampedMs, shouldPlay: shouldPlay);
       } else {
+        _settlingSeekTargetMs = clampedMs;
+        _nativeSeekSettleTimer?.cancel();
+        _nativeSeekSettleTimer = Timer(const Duration(seconds: 4), () {
+          if (mounted && _activeSeekId == seekId) {
+            _settlingSeekTargetMs = null;
+            if (_isSeeking) {
+              setState(() => _isSeeking = false);
+            }
+          }
+        });
         await _controller!.seekTo(targetDuration);
         seekSuccess = true;
       }
@@ -1341,17 +1397,15 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       }
       seekSuccess = false;
     } finally {
-      if (_isAndroidNativePlayer) {
-        final value = _controller?.value;
-        debugPrint(
-          '[VideoPlayerModal][Android] seek_end id=$seekId '
-          'elapsedMs=${seekClock.elapsedMilliseconds} success=$seekSuccess '
-          'uiTimeoutFired=$safetyTimerFired '
-          'controllerPositionMs=${value?.position.inMilliseconds} '
-          'isPlaying=${value?.isPlaying} isBuffering=${value?.isBuffering} '
-          'hasError=${value?.hasError}',
-        );
-      }
+      final endValue = _controller?.value;
+      debugPrint(
+        '[VideoPlayerModal][$_sessionId] seek_end id=$seekId '
+        'elapsedMs=${seekClock.elapsedMilliseconds} success=$seekSuccess '
+        'uiTimeoutFired=$safetyTimerFired '
+        'controllerPositionMs=${endValue?.position.inMilliseconds} '
+        'isPlaying=${endValue?.isPlaying} isBuffering=${endValue?.isBuffering} '
+        'hasError=${endValue?.hasError}',
+      );
       if (mounted && _activeSeekId == seekId) {
         _seekSafetyTimer?.cancel();
 
@@ -1367,7 +1421,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
 
         if (seekSuccess) {
           setState(() {
-            _isSeeking = false;
+            if (kIsWeb) {
+              _isSeeking = false;
+            }
             _isBuffering = false;
             _seekErrorMessage = null;
             if (!shouldPlay) {
@@ -1520,6 +1576,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
 
   @override
   void dispose() {
+    debugPrint('[VideoPlayerModal][$_sessionId] Modal dispose called');
     _activeInitId++;
     WidgetsBinding.instance.removeObserver(this);
     _visibilitySubscription?.cancel();
@@ -1532,6 +1589,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     _rotationHintTimer?.cancel();
     _fullscreenDebounceTimer?.cancel();
     _playbackVerificationTimer?.cancel();
+    _nativeSeekSettleTimer?.cancel();
+    _settlingSeekTargetMs = null;
     _centerControlsFadeController.dispose();
     _skipFadeController.dispose();
     _fullscreenSubscription?.cancel();
@@ -1542,6 +1601,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       } catch (_) {}
     }
     _webTracker?.dispose();
+    _webTracker = null;
     try {
       SystemChrome.setPreferredOrientations(DeviceOrientation.values);
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -1555,15 +1615,22 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       } catch (_) {}
     }
     final effectiveDur = _duration ?? _controller?.value.duration ?? Duration.zero;
-    final pos = (_savedPlaybackPosition != null && _savedPlaybackPosition! > Duration.zero)
-        ? _savedPlaybackPosition!.inSeconds.toDouble()
-        : _position.inSeconds.toDouble();
+    final pos = (_position > Duration.zero)
+        ? _position.inSeconds.toDouble()
+        : (_savedPlaybackPosition != null && _savedPlaybackPosition! > Duration.zero
+            ? _savedPlaybackPosition!.inSeconds.toDouble()
+            : 0.0);
     final dur = effectiveDur.inSeconds.toDouble();
     if (dur > 0) {
       widget.onProgress?.call(pos, dur);
     }
-    _controller?.removeListener(_playerListener);
-    _controller?.dispose();
+    if (_controller != null) {
+      _controller?.removeListener(_playerListener);
+      _controller?.pause().catchError((_) {});
+      _controller?.dispose();
+      _controller = null;
+    }
+    MediaAccessService.clearCacheForMedia(widget.videoUrl);
     super.dispose();
   }
 

@@ -30,6 +30,29 @@ class MediaAccessService {
     _inFlightRequests.clear();
   }
 
+  /// Invalidates cached media access URL for a specific video/document reference
+  /// so that subsequent playback sessions request a fresh signed URL from the server.
+  static void clearCacheForMedia(
+    String mediaReference, {
+    String? storageProvider,
+    String? s3Key,
+    String? courseId,
+  }) {
+    final key = _resolveS3Key(
+      mediaReference,
+      storageProvider: storageProvider,
+      s3Key: s3Key,
+    );
+    if (key != null) {
+      final cacheKey = '${key.toLowerCase()}::${(courseId ?? '').trim().toLowerCase()}';
+      _cache.remove(cacheKey);
+      _inFlightRequests.remove(cacheKey);
+    }
+    final refKey = '${mediaReference.trim().toLowerCase()}::${(courseId ?? '').trim().toLowerCase()}';
+    _cache.remove(refKey);
+    _inFlightRequests.remove(refKey);
+  }
+
   /// Extracts the expiration DateTime for a signed S3 SigV4 URL, or null if unparseable.
   static DateTime? getSignedUrlExpiration(String url) {
     final trimmed = url.trim();

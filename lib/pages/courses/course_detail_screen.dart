@@ -3070,6 +3070,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     s3Key: selectedS3Key,
                     storageProvider: selectedStorageProvider,
                     courseId: effectiveCourseId,
+                    forceRefresh: true,
                   ),
                   refreshVideoUrl: () => _mediaAccessService.resolveMediaUrl(
                     mediaReference,
@@ -3130,6 +3131,12 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               );
             } finally {
               _isOpeningModal = false;
+              MediaAccessService.clearCacheForMedia(
+                mediaReference,
+                storageProvider: selectedStorageProvider,
+                s3Key: selectedS3Key,
+                courseId: effectiveCourseId,
+              );
             }
 
               if (mounted) {

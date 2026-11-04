@@ -28,6 +28,7 @@ typedef OnDimensionsDiscovered = void Function(int width, int height);
 class WebMediaEventTracker {
   final String videoUrl;
   int? playerId;
+  final String? sessionId;
   final OnDurationDiscovered? onDurationDiscovered;
   final OnPositionUpdate? onPositionUpdate;
   final OnSeekStateChanged? onSeekStateChanged;
@@ -44,10 +45,12 @@ class WebMediaEventTracker {
 
   html.VideoElement? _attachedElement;
   dynamic _attachedJsElement;
+  Completer<bool>? _attachmentCompleter;
   final List<StreamSubscription> _subscriptions = [];
   Timer? _searchTimer;
   Timer? _pollTimer;
   bool _isDisposed = false;
+  bool get isDisposed => _isDisposed;
   bool _userPaused = false;
   Duration? _knownDuration;
   bool _isResolvingDuration = false;
@@ -100,6 +103,7 @@ class WebMediaEventTracker {
   WebMediaEventTracker({
     required this.videoUrl,
     this.playerId,
+    this.sessionId,
     Duration? knownDuration,
     this.onDurationDiscovered,
     this.onPositionUpdate,
@@ -117,6 +121,24 @@ class WebMediaEventTracker {
   }) : _knownDuration = (knownDuration != null && knownDuration > Duration.zero)
             ? knownDuration
             : null;
+
+  /// Awaits until an active HTML5 video element is found and attached.
+  Future<bool> waitForAttachment({Duration timeout = const Duration(seconds: 3)}) async {
+    if (_isDisposed) return false;
+    if (_attachedElement != null || _attachedJsElement != null) return true;
+    _attachmentCompleter ??= Completer<bool>();
+    try {
+      return await _attachmentCompleter!.future.timeout(
+        timeout,
+        onTimeout: () {
+          final attached = _attachedElement != null || _attachedJsElement != null;
+          return attached;
+        },
+      );
+    } catch (_) {
+      return false;
+    }
+  }
 
   /// Starts listening to DOM video element events on Flutter Web.
   void initialize() {
@@ -205,6 +227,7 @@ class WebMediaEventTracker {
           function isProbe(v) {
             if (!v) return true;
             try {
+              if (v.__wca_disposed === true || (v.getAttribute && v.getAttribute('data-wca-disposed') === 'true')) return true;
               if (v.getAttribute && v.getAttribute('data-probe') === 'true') return true;
               if (v.style && (v.style.display === 'none' || v.style.width === '0px' || v.style.left === '-9999px')) return true;
             } catch(e) {}
@@ -230,14 +253,20 @@ class WebMediaEventTracker {
               if (expectedId) {
                 var el = sr.getElementById ? sr.getElementById(expectedId) : sr.querySelector('#' + expectedId);
                 if (el && !isProbe(el)) return el;
-              }
-              var vids = sr.querySelectorAll('video');
-              for (var j = 0; j < vids.length; j++) {
-                var v = vids[j];
-                if (isProbe(v)) continue;
-                if (expectedId && (v.id === expectedId || (v.id && v.id.indexOf(expectedId) !== -1))) return v;
-                if (targetUrl && (urlMatches(v.src, targetUrl) || urlMatches(v.currentSrc, targetUrl))) return v;
-                if (!expectedId && !targetUrl) return v;
+                var vids = sr.querySelectorAll('video');
+                for (var j = vids.length - 1; j >= 0; j--) {
+                  var v = vids[j];
+                  if (isProbe(v)) continue;
+                  if (v.id === expectedId || (v.id && v.id.indexOf(expectedId) !== -1)) return v;
+                }
+              } else {
+                var vids = sr.querySelectorAll('video');
+                for (var j = vids.length - 1; j >= 0; j--) {
+                  var v = vids[j];
+                  if (isProbe(v)) continue;
+                  if (targetUrl && (urlMatches(v.src, targetUrl) || urlMatches(v.currentSrc, targetUrl))) return v;
+                  if (!targetUrl) return v;
+                }
               }
             }
           }
@@ -246,14 +275,20 @@ class WebMediaEventTracker {
           if (expectedId) {
             var q = document.querySelector('#' + expectedId);
             if (q && !isProbe(q)) return q;
-          }
-          var all = document.querySelectorAll('video');
-          for (var k = 0; k < all.length; k++) {
-            var av = all[k];
-            if (isProbe(av)) continue;
-            if (expectedId && (av.id === expectedId || (av.id && av.id.indexOf(expectedId) !== -1))) return av;
-            if (targetUrl && (urlMatches(av.src, targetUrl) || urlMatches(av.currentSrc, targetUrl))) return av;
-            if (!expectedId && !targetUrl) return av;
+            var all = document.querySelectorAll('video');
+            for (var k = all.length - 1; k >= 0; k--) {
+              var av = all[k];
+              if (isProbe(av)) continue;
+              if (av.id === expectedId || (av.id && av.id.indexOf(expectedId) !== -1)) return av;
+            }
+          } else {
+            var all = document.querySelectorAll('video');
+            for (var k = all.length - 1; k >= 0; k--) {
+              var av = all[k];
+              if (isProbe(av)) continue;
+              if (targetUrl && (urlMatches(av.src, targetUrl) || urlMatches(av.currentSrc, targetUrl))) return av;
+              if (!targetUrl) return av;
+            }
           }
           return null;
         })
@@ -436,6 +471,13 @@ class WebMediaEventTracker {
       _attachedElement = video;
     }
     _attachedJsElement = video;
+
+    final String elId = _getAttachedElementId() ?? 'unknown';
+    debugPrint('[WebMediaEventTracker][${sessionId ?? "default"}] Attached to element $elId for player $playerId');
+    if (_attachmentCompleter != null && !_attachmentCompleter!.isCompleted) {
+      _attachmentCompleter!.complete(true);
+      _attachmentCompleter = null;
+    }
 
     // Register global diagnostic hook for verification & subagent testing
     try {
@@ -658,7 +700,7 @@ class WebMediaEventTracker {
   }
 
   void _attachJsListeners(dynamic video) {
-    _jsCallbackKey = '__wca_student_media_evt_${playerId ?? "default"}';
+    _jsCallbackKey = '__wca_student_media_evt_${sessionId ?? playerId ?? "default"}';
     try {
       js.context[_jsCallbackKey!] = (dynamic evtName) {
         if (_isDisposed) return;
@@ -1409,8 +1451,18 @@ class WebMediaEventTracker {
 
       dynamic el = _attachedElement ?? _attachedJsElement;
       if (el == null) {
+        if (!_isDisposed) {
+          debugPrint('[WebMediaEventTracker][${sessionId ?? "default"}] seekTo: element not yet attached, awaiting attachment...');
+          await waitForAttachment(timeout: const Duration(milliseconds: 1500));
+          el = _attachedElement ?? _attachedJsElement;
+        }
+      }
+      if (el == null) {
+        debugPrint('[WebMediaEventTracker][${sessionId ?? "default"}] seekTo failed: no attached media element found');
         finish(false);
       } else {
+        final String elId = _getAttachedElementId() ?? 'unknown';
+        debugPrint('[WebMediaEventTracker][${sessionId ?? "default"}] seek_start targetMs=$targetMs targetSec=$targetSec element=$elId rs=${_getReadyState()}');
         void checkFrameReady() {
           if (seekGen != _activeSeekGeneration) {
             finish(false);
@@ -1682,9 +1734,27 @@ class WebMediaEventTracker {
     forceAggressiveRecovery();
   }
 
+  /// Resolves the ID of the currently attached element.
+  String? _getAttachedElementId() {
+    if (_attachedElement != null) {
+      try {
+        final id = _attachedElement!.id;
+        if (id.isNotEmpty) return id;
+      } catch (_) {}
+    }
+    if (_attachedJsElement != null) {
+      try {
+        final dynamic id = _attachedJsElement.id;
+        if (id is String && id.isNotEmpty) return id;
+      } catch (_) {}
+    }
+    return null;
+  }
+
   /// Updates playerId once controller texture/player ID is initialized on Flutter Web.
   void updatePlayerId(int? id) {
-    if (id != null && id >= 0 && playerId != id) {
+    if (id != null && id >= 0) {
+      final oldId = playerId;
       playerId = id;
       try {
         final diagKey = '__wca_video_diag_$id';
@@ -1692,6 +1762,16 @@ class WebMediaEventTracker {
           return js.JsObject.jsify(getMediaDiagnostics());
         };
       } catch (_) {}
+
+      final expectedId = 'videoElement-$id';
+      final currentId = _getAttachedElementId();
+      if (currentId != null && currentId != expectedId) {
+        debugPrint('[WebMediaEventTracker][${sessionId ?? "default"}] Re-targeting tracker from $currentId to $expectedId (oldPlayerId=$oldId, newPlayerId=$id)');
+        _cleanupAttachment();
+        _findAndAttachVideoElement();
+      } else if (_attachedElement == null && _attachedJsElement == null) {
+        _findAndAttachVideoElement();
+      }
     }
   }
 
@@ -1902,6 +1982,8 @@ class WebMediaEventTracker {
   }
 
   void _cleanupAttachment() {
+    final String elId = _getAttachedElementId() ?? 'unknown';
+    debugPrint('[WebMediaEventTracker][${sessionId ?? "default"}] Detaching from element $elId');
     for (final sub in _subscriptions) {
       sub.cancel();
     }
@@ -1910,9 +1992,11 @@ class WebMediaEventTracker {
     // Release video element resources and hardware decoder slots in WebKit/Safari
     if (_attachedElement != null) {
       try {
+        _attachedElement!.setAttribute('data-wca-disposed', 'true');
         _attachedElement!.pause();
         _attachedElement!.removeAttribute('src');
         _attachedElement!.load();
+        try { _attachedElement!.remove(); } catch (_) {}
       } catch (_) {}
     }
     if (_attachedJsElement != null) {
@@ -1920,9 +2004,12 @@ class WebMediaEventTracker {
         js.context.callMethod('eval', [
           '''(function(v) {
             if (!v) return;
+            try { v.setAttribute('data-wca-disposed', 'true'); } catch(e) {}
+            try { v.__wca_disposed = true; } catch(e) {}
             try { v.pause(); } catch(e) {}
             try { v.removeAttribute('src'); } catch(e) {}
             try { v.load(); } catch(e) {}
+            try { if (v.remove) v.remove(); else if (v.parentNode) v.parentNode.removeChild(v); } catch(e) {}
           })'''
         ])?.apply([_attachedJsElement]);
       } catch (_) {}
@@ -1930,9 +2017,11 @@ class WebMediaEventTracker {
 
     _attachedElement = null;
     _attachedJsElement = null;
+    _attachmentCompleter = null;
   }
 
   void dispose() {
+    debugPrint('[WebMediaEventTracker][${sessionId ?? "default"}] Disposing tracker for player $playerId');
     _isDisposed = true;
     _activeSeekGeneration++;
     if (_pendingSeekCompleter != null && !_pendingSeekCompleter!.isCompleted) {
