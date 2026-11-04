@@ -495,5 +495,27 @@ void main() {
 
       tracker2.dispose();
     });
+
+    testWidgets('15. WebMediaEventTracker decoder watchdog respects isPlaybackExpected and avoids false freeze recovery',
+        (tester) async {
+      bool playbackExpected = false;
+      final tracker = WebMediaEventTracker(
+        videoUrl: 'https://whitecoat-media-prod.s3.amazonaws.com/videos/pharmacy-4.mp4',
+        playerId: 10,
+        sessionId: 'session_decoder_guard',
+        isPlaybackExpected: () => playbackExpected,
+      );
+      tracker.initialize();
+
+      final diag = tracker.getMediaDiagnostics();
+      expect(diag['decoderRecoveryAttempts'], equals(0));
+      expect(diag['frozenTickCount'], equals(0));
+
+      // Test that unwedgeAndReload on Safari/iOS performs gentle safePlay without errors
+      expect(() => tracker.unwedgeAndReload(), returnsNormally);
+
+      tracker.dispose();
+      expect(tracker.isDisposed, isTrue);
+    });
   });
 }

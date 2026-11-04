@@ -68,6 +68,8 @@ class WebMediaEventTracker {
   // Dedicated decoder freeze watchdog state
   Timer? _decoderWatchdogTimer;
   int _frozenTickCount = 0;
+  int _decoderRecoveryAttempts = 0;
+  DateTime? _lastSeekCompletionTime;
   double _watchdogLastTime = -1.0;
   Timer? _bufferingAutoClearTimer;
   Timer? _safariDebouncedBufferingTimer;
@@ -1302,6 +1304,8 @@ class WebMediaEventTracker {
   ///   boundary for >= 3 seconds, the decoder is frozen. Recovery retries `play()` without changing position.
   void _startDecoderWatchdog() {
     _decoderWatchdogTimer?.cancel();
+    _decoderRecoveryAttempts = 0;
+    _lastSeekCompletionTime = null;
     _frozenTickCount = 0;
     _watchdogLastTime = -1.0;
 
@@ -1316,8 +1320,19 @@ class WebMediaEventTracker {
       final ended = isEnded();
       final seeking = _isSeekingInProgress || _isElementSeeking();
 
+      final bool playbackExpected = isPlaybackExpected?.call() ?? !_userPaused;
+
       // Only monitor while the video is supposed to be playing
-      if (paused || ended || seeking || _isDocumentHidden()) {
+      if (paused || ended || seeking || _isDocumentHidden() || !playbackExpected) {
+        _frozenTickCount = 0;
+        _watchdogLastTime = curSec;
+        return;
+      }
+
+      // Grace period after seeking completes: allow hardware decoder time to pre-roll
+      // and synchronize audio-video clocks for large videos before counting frozen ticks
+      if (_lastSeekCompletionTime != null &&
+          DateTime.now().difference(_lastSeekCompletionTime!).inSeconds < 6) {
         _frozenTickCount = 0;
         _watchdogLastTime = curSec;
         return;
@@ -1331,26 +1346,30 @@ class WebMediaEventTracker {
       } else {
         // Playback is progressing normally
         _frozenTickCount = 0;
+        _decoderRecoveryAttempts = 0;
       }
       _watchdogLastTime = curSec;
 
       final hasDecodableData = isDataAvailableForPlayback() || _getReadyState() >= 3;
       final now = DateTime.now();
+      final recoveryCooldownMs = isSafariOrIos() ? 8000 : 3000;
       final canAttempt = _lastStallRecoveryAttempt == null ||
-          now.difference(_lastStallRecoveryAttempt!).inMilliseconds >= 3000;
+          now.difference(_lastStallRecoveryAttempt!).inMilliseconds >= recoveryCooldownMs;
 
-      // Decoder freeze threshold: only nudge if decodable data is in memory, frozen for >= 3s
-      if (hasDecodableData && _frozenTickCount >= 3 && canAttempt) {
+      // Decoder freeze threshold: allow adequate pre-roll margin for large videos on mobile Safari (8s vs 4s)
+      final int freezeThreshold = isSafariOrIos() ? 8 : 4;
+      if (hasDecodableData && _frozenTickCount >= freezeThreshold && canAttempt && _decoderRecoveryAttempts < 2) {
         _lastStallRecoveryAttempt = now;
+        _decoderRecoveryAttempts++;
         debugPrint(
           '[WebMediaEventTracker] Decoder freeze detected at '
           '${curSec.toStringAsFixed(2)}s '
-          '(frozen $_frozenTickCount tick(s), readyState: ${_getReadyState()}) '
+          '(frozen $_frozenTickCount tick(s), readyState: ${_getReadyState()}, attempt: $_decoderRecoveryAttempts) '
           '– triggering recovery',
         );
         _frozenTickCount = 0;
         if (isSafariOrIos()) {
-          // On Safari / iOS, never aggressively mutate pipeline during keyframe transitions
+          // On Safari / iOS, gentle play nudge without mutating pipeline
           _safePlay();
         } else {
           forceAggressiveRecovery();
@@ -1489,7 +1508,10 @@ class WebMediaEventTracker {
           }
           // Safari WebKit quirk: paused element might maintain seeking == true while currentTime
           // is accurately placed at targetSec and metadata is present.
-          if (isSafariOrIos() && targetDelta <= 1.0 && rs >= 1) {
+          // Require isPaused() and at least 400ms settle time so this does not fire prematurely at t=0
+          // before WebKit has even dispatched the Range request.
+          if (isSafariOrIos() && isPaused() && targetDelta <= 1.0 && rs >= 1 &&
+              DateTime.now().difference(seekStartTime).inMilliseconds >= 400) {
             finish(true);
             return;
           }
@@ -1577,6 +1599,9 @@ class WebMediaEventTracker {
         _lastAdvancingTimestamp = DateTime.now();
         _lastStallRecoveryAttempt = null;
         _stallRecoveryAttempts = 0;
+        _lastSeekCompletionTime = DateTime.now();
+        _decoderRecoveryAttempts = 0;
+        _frozenTickCount = 0;
         onSeekStateChanged?.call(false);
         if (isPaused() || isSafariOrIos() || isDataAvailableForPlayback() || _getReadyState() >= 2) {
           _emitBuffering(false);
@@ -1590,6 +1615,13 @@ class WebMediaEventTracker {
   /// Aborts any hung byte-range network sockets and restores the pipeline.
   void unwedgeAndReload() {
     try {
+      if (isSafariOrIos()) {
+        // On Safari / iOS, never invoke element.load() on an active MP4 video
+        // as it resets the entire AVPlayer pipeline, aborts active HTTP 206 byte ranges,
+        // and purges memory buffers. Instead perform gentle playback resynchronization.
+        _safePlay();
+        return;
+      }
       if (_attachedElement != null) {
         _attachedElement!.pause();
         _attachedElement!.load();
@@ -1978,6 +2010,7 @@ class WebMediaEventTracker {
       'stallRecoveryAttempts': _stallRecoveryAttempts,
       'isSeekingInProgress': _isSeekingInProgress,
       'frozenTickCount': _frozenTickCount,
+      'decoderRecoveryAttempts': _decoderRecoveryAttempts,
     };
   }
 
@@ -2031,6 +2064,8 @@ class WebMediaEventTracker {
     _searchTimer?.cancel();
     _pollTimer?.cancel();
     _decoderWatchdogTimer?.cancel();
+    _decoderRecoveryAttempts = 0;
+    _lastSeekCompletionTime = null;
     _bufferingAutoClearTimer?.cancel();
     _safariDebouncedBufferingTimer?.cancel();
 
