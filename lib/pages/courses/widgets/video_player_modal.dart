@@ -12,6 +12,7 @@ import 'package:student_frontend/services/video_metadata_resolver.dart';
 import 'package:student_frontend/utils/document_viewer_utils.dart';
 import 'package:student_frontend/utils/media_duration_formatter.dart';
 import 'package:student_frontend/utils/web_media_event_tracker.dart';
+import 'package:student_frontend/utils/video_request_logger.dart';
 
 enum _SkipFeedback { none, backward, forward }
 
@@ -129,6 +130,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   double? _lastAttemptedSeekMs;
   double? _settlingSeekTargetMs;
   Timer? _nativeSeekSettleTimer;
+  bool _isPlayerInitializing = false;
 
   // Skip forward/backward serialized queue state (prevents overlapping skip operations)
   bool _isSkipInProgress = false;
@@ -516,6 +518,11 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   }
 
   Future<void> _initPlayer({bool refresh = false}) async {
+    if (_isPlayerInitializing && !refresh) {
+      debugPrint('[VideoPlayerModal][$_sessionId] Skipping duplicate _initPlayer call: initialization already active');
+      return;
+    }
+    _isPlayerInitializing = true;
     final int initId = ++_activeInitId;
     String resolved = '';
     try {
@@ -534,6 +541,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       if (refresh && widget.refreshVideoUrl != null) {
         debugPrint('[VideoPlayerModal][$_sessionId] Refreshing signed URL');
         resolved = await widget.refreshVideoUrl!();
+      } else if (!refresh && widget.videoUrl.isNotEmpty && MediaAccessService.isSignedUrlActive(widget.videoUrl)) {
+        // Fast path: reuse already active, valid signed URL without extra network hop
+        resolved = widget.videoUrl;
       } else if (widget.urlResolver != null) {
         resolved = await widget.urlResolver!();
       } else if (widget.videoUrl.isNotEmpty) {
@@ -600,12 +610,26 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       final uri = Uri.parse(resolved);
       final isMp4 = _isMp4Url(resolved) || _isMp4Url(widget.videoUrl);
       final isM4v = _isM4vUrl(resolved) || _isM4vUrl(widget.videoUrl);
+      final initRequestStart = DateTime.now();
+      VideoRequestLogger.recordRequestStart(
+        url: resolved,
+        initiator: refresh ? 'url_refresh' : 'initial_load',
+        rangeHeader: 'bytes=0-',
+      );
       debugPrint('[VideoPlayerModal][$_sessionId] Initializing controller (initId: $initId, formatHint: ${isMp4 || isM4v ? "other" : "auto"})');
       _controller = VideoPlayerController.networkUrl(
         uri,
         formatHint: (isM4v || isMp4) ? VideoFormat.other : null,
       );
       await _controller!.initialize().timeout(initTimeoutDuration);
+
+      VideoRequestLogger.recordRequestEnd(
+        url: resolved,
+        initiator: refresh ? 'url_refresh' : 'initial_load',
+        startTime: initRequestStart,
+        statusCode: 200,
+        details: 'duration=${_controller?.value.duration}',
+      );
 
       if (!mounted || initId != _activeInitId) {
         _controller?.removeListener(_playerListener);
@@ -623,10 +647,6 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
 
       if (mounted) {
         _initTimeoutTimer?.cancel();
-        if (kIsWeb && _controller != null) {
-          // ignore: invalid_use_of_visible_for_testing_member
-          _webTracker?.updatePlayerId(_controller!.playerId);
-        }
         final ctrlDur = _controller!.value.duration;
         final bool isSafari = kIsWeb && WebMediaEventTracker.isSafariOrIos();
         setState(() {
@@ -792,6 +812,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           _errorMessage = friendlyMsg;
         });
       }
+    } finally {
+      _isPlayerInitializing = false;
     }
   }
 
@@ -1666,7 +1688,11 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       _controller?.dispose();
       _controller = null;
     }
-    MediaAccessService.clearCacheForMedia(widget.videoUrl);
+    VideoRequestLogger.recordRequestEnd(
+      url: widget.videoUrl,
+      initiator: 'modal_dispose',
+      details: 'modal_closed',
+    );
     super.dispose();
   }
 

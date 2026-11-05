@@ -3070,7 +3070,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                     s3Key: selectedS3Key,
                     storageProvider: selectedStorageProvider,
                     courseId: effectiveCourseId,
-                    forceRefresh: true,
+                    forceRefresh: false,
                   ),
                   refreshVideoUrl: () => _mediaAccessService.resolveMediaUrl(
                     mediaReference,

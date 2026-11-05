@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:universal_html/html.dart' as html;
 import 'package:universal_html/js.dart' as js;
 import 'package:student_frontend/services/video_metadata_resolver.dart';
+import 'package:student_frontend/utils/video_request_logger.dart';
 
 /// Callback signatures for WebMediaEventTracker
 typedef OnDurationDiscovered = void Function(Duration duration);
@@ -64,6 +65,8 @@ class WebMediaEventTracker {
   DateTime _lastAdvancingTimestamp = DateTime.now();
   int _stallRecoveryAttempts = 0;
   DateTime? _lastStallRecoveryAttempt;
+  int _fastRecoveryAttempts = 0;
+  DateTime? _lastFastRecoveryAttempt;
 
   // Dedicated decoder freeze watchdog state
   Timer? _decoderWatchdogTimer;
@@ -334,6 +337,23 @@ class WebMediaEventTracker {
                 video.preload = 'auto';
               }
             } catch (e) {}
+
+            function cleanUrl(src) {
+              if (!src) return '';
+              var s = ('' + src).trim();
+              var q = s.indexOf('?');
+              return q >= 0 ? s.substring(0, q) : s;
+            }
+
+            video.addEventListener('loadstart', function() {
+              console.log('[VideoHttpLog][DOM] URL: ' + cleanUrl(video.currentSrc || video.src) + ' | Initiator: dom_loadstart | Element: ' + (video.id || 'anonymous'));
+            });
+            video.addEventListener('seeking', function() {
+              console.log('[VideoHttpLog][DOM] URL: ' + cleanUrl(video.currentSrc || video.src) + ' | Initiator: dom_seeking | Target: ' + (video.currentTime ? video.currentTime.toFixed(2) : '0') + 's');
+            });
+            video.addEventListener('seeked', function() {
+              console.log('[VideoHttpLog][DOM] URL: ' + cleanUrl(video.currentSrc || video.src) + ' | Initiator: dom_seeked | Position: ' + (video.currentTime ? video.currentTime.toFixed(2) : '0') + 's');
+            });
 
             var canPlayFired = false;
             video.addEventListener('canplay', function() {
@@ -1230,6 +1250,8 @@ class WebMediaEventTracker {
       _lastAdvancingTime = curSec;
       _lastAdvancingTimestamp = now;
       _stallRecoveryAttempts = 0;
+      _fastRecoveryAttempts = 0;
+      _lastFastRecoveryAttempt = null;
       _emitBuffering(false);
       return;
     }
@@ -1258,9 +1280,15 @@ class WebMediaEventTracker {
     //    This catches the case where a seek completed and the browser paused
     //    the element while play() was swallowed by a DOMException.
     if (paused && playbackExpected && dataAvailable && readyState >= 2 && stallMs >= 1000) {
-      debugPrint('[WebMediaEventTracker] Fast-recovery: element paused with data ready – nudging play()');
-      _safePlay();
-      _emitBuffering(false);
+      final canFastRecover = _lastFastRecoveryAttempt == null ||
+          now.difference(_lastFastRecoveryAttempt!).inMilliseconds >= 2500;
+      if (canFastRecover && _fastRecoveryAttempts < 2) {
+        _lastFastRecoveryAttempt = now;
+        _fastRecoveryAttempts++;
+        debugPrint('[WebMediaEventTracker] Fast-recovery nudge play() attempt $_fastRecoveryAttempts (readyState: $readyState, curSec: ${curSec.toStringAsFixed(2)})');
+        _safePlay();
+        _emitBuffering(false);
+      }
       return;
     }
 
@@ -1485,6 +1513,12 @@ class WebMediaEventTracker {
 
     try {
       final targetSec = clampToSeekable(targetMs / 1000.0);
+      VideoRequestLogger.logRequest(
+        url: videoUrl,
+        initiator: 'seek_start',
+        rangeHeader: 'target_timestamp=${targetSec.toStringAsFixed(2)}s',
+        startTime: seekStartTime,
+      );
       StreamSubscription? seekSub;
       StreamSubscription? canPlaySub;
       StreamSubscription? playingSub;
@@ -1500,6 +1534,14 @@ class WebMediaEventTracker {
           progressSub?.cancel();
           pollTimer?.cancel();
           safetyTimer?.cancel();
+          VideoRequestLogger.logRequest(
+            url: videoUrl,
+            initiator: 'seek_end',
+            rangeHeader: 'target_timestamp=${targetSec.toStringAsFixed(2)}s',
+            startTime: seekStartTime,
+            completionTime: DateTime.now(),
+            details: 'success=$success',
+          );
           completer.complete(success);
         }
       }
@@ -1823,6 +1865,9 @@ class WebMediaEventTracker {
   /// Updates playerId once controller texture/player ID is initialized on Flutter Web.
   void updatePlayerId(int? id) {
     if (id != null && id >= 0) {
+      if (id == playerId && (_attachedElement != null || _attachedJsElement != null)) {
+        return; // Already attached to the correct player ID
+      }
       final oldId = playerId;
       playerId = id;
       try {
@@ -2061,29 +2106,34 @@ class WebMediaEventTracker {
     _subscriptions.clear();
 
     // Release video element resources and hardware decoder slots in WebKit/Safari
-    if (_attachedElement != null) {
-      try {
-        _attachedElement!.setAttribute('data-wca-disposed', 'true');
-        _attachedElement!.pause();
-        _attachedElement!.removeAttribute('src');
-        _attachedElement!.load();
-        try { _attachedElement!.remove(); } catch (_) {}
-      } catch (_) {}
-    }
-    if (_attachedJsElement != null) {
-      try {
-        js.context.callMethod('eval', [
-          '''(function(v) {
-            if (!v) return;
-            try { v.setAttribute('data-wca-disposed', 'true'); } catch(e) {}
-            try { v.__wca_disposed = true; } catch(e) {}
-            try { v.pause(); } catch(e) {}
-            try { v.removeAttribute('src'); } catch(e) {}
-            try { v.load(); } catch(e) {}
-            try { if (v.remove) v.remove(); else if (v.parentNode) v.parentNode.removeChild(v); } catch(e) {}
-          })'''
-        ])?.apply([_attachedJsElement]);
-      } catch (_) {}
+    // ONLY when the tracker/session is truly disposed.
+    // If not disposed (e.g. re-targeting to a new ID or reconnecting), do NOT mutate
+    // the DOM element's src or invoke load(), which aborts active HTTP 206 byte-ranges.
+    if (_isDisposed) {
+      if (_attachedElement != null) {
+        try {
+          _attachedElement!.setAttribute('data-wca-disposed', 'true');
+          _attachedElement!.pause();
+          _attachedElement!.removeAttribute('src');
+          _attachedElement!.load();
+          try { _attachedElement!.remove(); } catch (_) {}
+        } catch (_) {}
+      }
+      if (_attachedJsElement != null) {
+        try {
+          js.context.callMethod('eval', [
+            '''(function(v) {
+              if (!v) return;
+              try { v.setAttribute('data-wca-disposed', 'true'); } catch(e) {}
+              try { v.__wca_disposed = true; } catch(e) {}
+              try { v.pause(); } catch(e) {}
+              try { v.removeAttribute('src'); } catch(e) {}
+              try { v.load(); } catch(e) {}
+              try { if (v.remove) v.remove(); else if (v.parentNode) v.parentNode.removeChild(v); } catch(e) {}
+            })'''
+          ])?.apply([_attachedJsElement]);
+        } catch (_) {}
+      }
     }
 
     _attachedElement = null;

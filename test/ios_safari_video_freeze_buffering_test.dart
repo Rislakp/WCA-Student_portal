@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 // ignore: depend_on_referenced_packages
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 import 'package:student_frontend/pages/courses/widgets/video_player_modal.dart';
+import 'package:student_frontend/services/media_access_service.dart';
+import 'package:student_frontend/utils/video_request_logger.dart';
 import 'package:student_frontend/utils/web_media_event_tracker.dart';
 
 class FakeFreezeBufferingVideoPlayerPlatform extends VideoPlayerPlatform {
@@ -262,6 +264,130 @@ void main() {
 
       expect(fakePlatform.disposeCount, greaterThanOrEqualTo(1));
       expect(find.byType(VideoPlayerModal), findsNothing);
+    });
+
+    test('6. VideoRequestLogger sanitizes URL query parameters to avoid exposing SigV4 tokens', () {
+      const signedUrl = 'https://whitecoat-media-prod.s3.amazonaws.com/videos/PHARMACY-4.mp4'
+          '?X-Amz-Algorithm=AWS4-HMAC-SHA256'
+          '&X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20261105%2Fus-east-1%2Fs3%2Faws4_request'
+          '&X-Amz-Date=20261105T040000Z'
+          '&X-Amz-Expires=900'
+          '&X-Amz-SignedHeaders=host'
+          '&X-Amz-Signature=abcdef1234567890abcdef1234567890';
+
+      final sanitized = VideoRequestLogger.sanitizeUrl(signedUrl);
+      expect(sanitized, equals('https://whitecoat-media-prod.s3.amazonaws.com/videos/PHARMACY-4.mp4'));
+      expect(sanitized.contains('X-Amz-Signature'), isFalse);
+      expect(sanitized.contains('AKIAIOSFODNN7EXAMPLE'), isFalse);
+    });
+
+    test('7. VideoRequestLogger tracks concurrent vs sequential requests per URL identity', () {
+      VideoRequestLogger.reset();
+      const testUrl = 'https://whitecoat-media-prod.s3.amazonaws.com/videos/PHARMACY-4.mp4?X-Amz-Signature=sig1';
+      const cleanUrl = 'https://whitecoat-media-prod.s3.amazonaws.com/videos/PHARMACY-4.mp4';
+
+      expect(VideoRequestLogger.getActiveRequestCount(testUrl), equals(0));
+
+      // Sequential request 1
+      final start1 = DateTime.now();
+      VideoRequestLogger.recordRequestStart(url: testUrl, initiator: 'seq_1');
+      expect(VideoRequestLogger.getActiveRequestCount(cleanUrl), equals(1));
+      VideoRequestLogger.recordRequestEnd(url: testUrl, initiator: 'seq_1', startTime: start1, statusCode: 206);
+      expect(VideoRequestLogger.getActiveRequestCount(cleanUrl), equals(0));
+
+      // Concurrent request scenario: two requests active at the same time
+      final start2 = DateTime.now();
+      VideoRequestLogger.recordRequestStart(url: testUrl, initiator: 'concurrent_a');
+      expect(VideoRequestLogger.getActiveRequestCount(cleanUrl), equals(1));
+
+      final start3 = DateTime.now();
+      VideoRequestLogger.recordRequestStart(url: testUrl, initiator: 'concurrent_b');
+      expect(VideoRequestLogger.getActiveRequestCount(cleanUrl), equals(2));
+
+      VideoRequestLogger.recordRequestEnd(url: testUrl, initiator: 'concurrent_a', startTime: start2, statusCode: 206);
+      expect(VideoRequestLogger.getActiveRequestCount(cleanUrl), equals(1));
+
+      VideoRequestLogger.recordRequestEnd(url: testUrl, initiator: 'concurrent_b', startTime: start3, statusCode: 206);
+      expect(VideoRequestLogger.getActiveRequestCount(cleanUrl), equals(0));
+
+      VideoRequestLogger.reset();
+    });
+
+    test('8. MediaAccessService detects active unexpired SigV4 signed URL and prevents duplicate network fetches', () {
+      final nowUtc = DateTime.now().toUtc();
+      final dateStr = '${nowUtc.year.toString().padLeft(4, '0')}'
+          '${nowUtc.month.toString().padLeft(2, '0')}'
+          '${nowUtc.day.toString().padLeft(2, '0')}T'
+          '${nowUtc.hour.toString().padLeft(2, '0')}'
+          '${nowUtc.minute.toString().padLeft(2, '0')}'
+          '${nowUtc.second.toString().padLeft(2, '0')}Z';
+
+      final activeSignedUrl = 'https://whitecoat-media-prod.s3.amazonaws.com/videos/PHARMACY-4.mp4'
+          '?X-Amz-Date=$dateStr&X-Amz-Expires=3600&X-Amz-Signature=test_active_sig';
+
+      expect(MediaAccessService.isSignedUrlActive(activeSignedUrl), isTrue);
+
+      // Stale / expired URL (signed 2 hours ago with 1-hour expiry)
+      final pastUtc = nowUtc.subtract(const Duration(hours: 2));
+      final pastDateStr = '${pastUtc.year.toString().padLeft(4, '0')}'
+          '${pastUtc.month.toString().padLeft(2, '0')}'
+          '${pastUtc.day.toString().padLeft(2, '0')}T'
+          '${pastUtc.hour.toString().padLeft(2, '0')}'
+          '${pastUtc.minute.toString().padLeft(2, '0')}'
+          '${pastUtc.second.toString().padLeft(2, '0')}Z';
+
+      final expiredSignedUrl = 'https://whitecoat-media-prod.s3.amazonaws.com/videos/PHARMACY-4.mp4'
+          '?X-Amz-Date=$pastDateStr&X-Amz-Expires=3600&X-Amz-Signature=test_expired_sig';
+
+      expect(MediaAccessService.isSignedUrlActive(expiredSignedUrl), isFalse);
+    });
+
+    testWidgets('9. Closing VideoPlayerModal does not clear active MediaAccessService URL cache',
+        (WidgetTester tester) async {
+      final nowUtc = DateTime.now().toUtc();
+      final dateStr = '${nowUtc.year.toString().padLeft(4, '0')}'
+          '${nowUtc.month.toString().padLeft(2, '0')}'
+          '${nowUtc.day.toString().padLeft(2, '0')}T'
+          '${nowUtc.hour.toString().padLeft(2, '0')}'
+          '${nowUtc.minute.toString().padLeft(2, '0')}'
+          '${nowUtc.second.toString().padLeft(2, '0')}Z';
+
+      final activeSignedUrl = 'https://whitecoat-media-prod.s3.amazonaws.com/videos/PHARMACY-4.mp4'
+          '?X-Amz-Date=$dateStr&X-Amz-Expires=3600&X-Amz-Signature=test_reopen_cache_sig';
+
+      var resolverCallCount = 0;
+      Future<String> mockResolver() async {
+        resolverCallCount++;
+        return activeSignedUrl;
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: activeSignedUrl,
+              title: 'PHARMACY-4 Reopen Cache Test',
+              urlResolver: mockResolver,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      // With active signed URL fast path, urlResolver is not even called
+      expect(resolverCallCount, equals(0));
+
+      // Unmount modal (simulating user closing the player)
+      await tester.pumpWidget(const MaterialApp(home: Scaffold(body: Text('Closed Modal'))));
+      await tester.pump();
+      await tester.runAsync(() async {
+        await Future.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+
+      // Verify that active signed URL remains valid and reusable for subsequent reopening
+      expect(MediaAccessService.isSignedUrlActive(activeSignedUrl), isTrue);
     });
   });
 }

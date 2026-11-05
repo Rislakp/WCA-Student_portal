@@ -5,6 +5,7 @@ import 'package:student_frontend/core/constants/api_constants.dart';
 import 'package:student_frontend/services/auth_service.dart';
 import 'package:student_frontend/services/authenticated_http_client.dart';
 import 'package:student_frontend/utils/document_viewer_utils.dart';
+import 'package:student_frontend/utils/video_request_logger.dart';
 
 class _CachedMediaUrl {
   final String url;
@@ -121,6 +122,11 @@ class MediaAccessService {
     final reference = mediaReference.trim();
     // If not force-refreshing, and the reference is already an active, non-expired signed S3 URL, return it immediately
     if (!forceRefresh && isSignedUrlActive(reference)) {
+      VideoRequestLogger.logRequest(
+        url: reference,
+        initiator: 'signed_url_active_direct',
+        details: 'reused_active_source',
+      );
       return reference;
     }
 
@@ -175,6 +181,11 @@ class MediaAccessService {
       final cached = _cache[cacheKey];
       if (cached != null) {
         if (DateTime.now().isBefore(cached.expiresAt)) {
+          VideoRequestLogger.logRequest(
+            url: cached.url,
+            initiator: 'signed_url_cache_hit',
+            details: 'reused_active_source',
+          );
           return cached.url;
         } else {
           _cache.remove(cacheKey);
@@ -189,6 +200,12 @@ class MediaAccessService {
       _inFlightRequests.remove(cacheKey);
     }
 
+    final fetchStart = DateTime.now();
+    VideoRequestLogger.recordRequestStart(
+      url: key,
+      initiator: 'signed_url_fetch',
+    );
+
     final future = _fetchAndCacheSignedUrl(
       key: key,
       courseId: courseId,
@@ -200,7 +217,14 @@ class MediaAccessService {
     }
 
     try {
-      return await future;
+      final resolved = await future;
+      VideoRequestLogger.recordRequestEnd(
+        url: resolved,
+        initiator: 'signed_url_fetch',
+        startTime: fetchStart,
+        details: 'fresh_signed_url_retrieved',
+      );
+      return resolved;
     } finally {
       if (!_isMockClient) {
         _inFlightRequests.remove(cacheKey);

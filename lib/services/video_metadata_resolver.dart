@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:student_frontend/utils/video_request_logger.dart';
 
 /// Browser-safe metadata fallback resolver for uploaded video URLs.
 /// Reads video duration via fast, bounded HTTP Range requests (EBML parsing for WebM)
@@ -104,12 +105,20 @@ class VideoMetadataResolver {
     Duration timeout = const Duration(seconds: 4),
   }) async {
     final client = http.Client();
+    final fetchStart = DateTime.now();
+    int? statusCode;
+    VideoRequestLogger.recordRequestStart(
+      url: uri.toString(),
+      initiator: 'metadata_probe',
+      rangeHeader: rangeHeader,
+    );
     try {
       final request = http.Request('GET', uri);
       request.headers['Range'] = rangeHeader;
       request.headers['Accept'] = 'video/webm,video/*,*/*';
 
       final response = await client.send(request).timeout(timeout);
+      statusCode = response.statusCode;
       if (response.statusCode != 200 && response.statusCode != 206) {
         return null;
       }
@@ -138,6 +147,12 @@ class VideoMetadataResolver {
       return null;
     } finally {
       client.close();
+      VideoRequestLogger.recordRequestEnd(
+        url: uri.toString(),
+        initiator: 'metadata_probe',
+        startTime: fetchStart,
+        statusCode: statusCode,
+      );
     }
   }
 
