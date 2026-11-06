@@ -62,6 +62,9 @@ class VideoPlayerModal extends StatefulWidget {
     );
   }
 
+  static String resolveRenditionUrl(String baseUrl, String quality) =>
+      _VideoPlayerModalState.resolveRenditionUrl(baseUrl, quality);
+
   @override
   State<VideoPlayerModal> createState() => _VideoPlayerModalState();
 }
@@ -131,6 +134,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   double? _settlingSeekTargetMs;
   Timer? _nativeSeekSettleTimer;
   bool _isPlayerInitializing = false;
+  String _selectedQuality = 'Auto';
+  String _currentResolvedUrl = '';
 
   // Skip forward/backward serialized queue state (prevents overlapping skip operations)
   bool _isSkipInProgress = false;
@@ -318,6 +323,90 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   static bool _isM4vUrl(String url) {
     final clean = url.split('?').first.toLowerCase();
     return clean.endsWith('.m4v') || url.toLowerCase().contains('.m4v');
+  }
+
+  static bool _isHlsUrl(String url) {
+    final clean = url.split('?').first.toLowerCase();
+    return clean.endsWith('.m3u8') || clean.contains('.m3u8');
+  }
+
+  static String resolveRenditionUrl(String baseUrl, String quality) {
+    if (quality == 'Auto') return baseUrl;
+    final clean = baseUrl.split('?').first.toLowerCase();
+    // If HLS master playlist with variant playlists (e.g., master.m3u8 -> 360p.m3u8 / 480p.m3u8)
+    if (clean.endsWith('master.m3u8')) {
+      final q = quality.toLowerCase();
+      final qIndex = baseUrl.indexOf('master.m3u8');
+      if (qIndex != -1) {
+        return baseUrl.replaceRange(qIndex, qIndex + 'master.m3u8'.length, '$q.m3u8');
+      }
+    }
+    // If multi-rendition MP4 pattern (_360p, _480p)
+    final uri = Uri.tryParse(baseUrl);
+    if (uri != null) {
+      final path = uri.path;
+      final q = quality.toLowerCase();
+      if (path.toLowerCase().endsWith('.mp4') && !path.contains('_360p') && !path.contains('_480p')) {
+        final newPath = '${path.substring(0, path.length - 4)}_$q.mp4';
+        return uri.replace(path: newPath).toString();
+      }
+    }
+    return baseUrl;
+  }
+
+  String _resolveRenditionUrl(String baseUrl, String quality) =>
+      resolveRenditionUrl(baseUrl, quality);
+
+  Future<void> _switchQuality(String quality) async {
+    if (_selectedQuality == quality || _controller == null) return;
+    final oldQuality = _selectedQuality;
+    final savedPos = _position;
+    final wasPlaying = _isPlaying;
+    setState(() {
+      _selectedQuality = quality;
+    });
+
+    final currentResolved = _currentResolvedUrl.isNotEmpty ? _currentResolvedUrl : widget.videoUrl;
+    final newUrl = _resolveRenditionUrl(currentResolved, quality);
+    if (newUrl == currentResolved) {
+      debugPrint('[VideoPlayerModal][$_sessionId] Quality $quality selected (single stream / auto ABR managed)');
+      return;
+    }
+
+    try {
+      debugPrint('[VideoPlayerModal][$_sessionId] Switching quality to $quality (preserving pos: ${savedPos.inSeconds}s)');
+      final uri = Uri.parse(newUrl);
+      final isHls = _isHlsUrl(newUrl);
+      final isMp4 = _isMp4Url(newUrl);
+      final isM4v = _isM4vUrl(newUrl);
+      final formatHint = isHls ? VideoFormat.hls : (isMp4 || isM4v) ? VideoFormat.other : null;
+
+      _controller?.removeListener(_playerListener);
+      final oldCtrl = _controller;
+      _controller = null;
+      oldCtrl?.pause().catchError((_) {});
+      oldCtrl?.dispose();
+
+      _currentResolvedUrl = newUrl;
+      _controller = VideoPlayerController.networkUrl(
+        uri,
+        formatHint: formatHint,
+      );
+      await _controller!.initialize();
+      if (kIsWeb) {
+        // ignore: invalid_use_of_visible_for_testing_member
+        _setupWebTracker(newUrl, playerId: _controller!.playerId);
+      }
+      _controller!.addListener(_playerListener);
+      await _seekTo(savedPos);
+      if (wasPlaying) {
+        await _controller!.play();
+        if (mounted) setState(() => _isPlaying = true);
+      }
+    } catch (e) {
+      debugPrint('[VideoPlayerModal][$_sessionId] Quality switch error: $e – reverting to $oldQuality');
+      if (mounted) setState(() => _selectedQuality = oldQuality);
+    }
   }
 
   void _setupWebTracker(String resolved, {int? playerId}) {
@@ -607,19 +696,26 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         }
       });
 
+      _currentResolvedUrl = resolved;
       final uri = Uri.parse(resolved);
+      final isHls = _isHlsUrl(resolved) || _isHlsUrl(widget.videoUrl);
       final isMp4 = _isMp4Url(resolved) || _isMp4Url(widget.videoUrl);
       final isM4v = _isM4vUrl(resolved) || _isM4vUrl(widget.videoUrl);
+      final VideoFormat? formatHint = isHls
+          ? VideoFormat.hls
+          : (isM4v || isMp4)
+              ? VideoFormat.other
+              : null;
       final initRequestStart = DateTime.now();
       VideoRequestLogger.recordRequestStart(
         url: resolved,
         initiator: refresh ? 'url_refresh' : 'initial_load',
         rangeHeader: 'bytes=0-',
       );
-      debugPrint('[VideoPlayerModal][$_sessionId] Initializing controller (initId: $initId, formatHint: ${isMp4 || isM4v ? "other" : "auto"})');
+      debugPrint('[VideoPlayerModal][$_sessionId] Initializing controller (initId: $initId, formatHint: ${formatHint ?? "auto"})');
       _controller = VideoPlayerController.networkUrl(
         uri,
-        formatHint: (isM4v || isMp4) ? VideoFormat.other : null,
+        formatHint: formatHint,
       );
       await _controller!.initialize().timeout(initTimeoutDuration);
 
@@ -1544,16 +1640,6 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     });
 
     try {
-      // If the controller encountered an error, expired signed URL, or buffering timeout, refresh via signed URL
-      final bool needsRefresh = widget.refreshVideoUrl != null && (
-        (_controller != null && _controller!.value.hasError) ||
-        !MediaAccessService.isSignedUrlActive(widget.videoUrl) ||
-        _bufferingStartedAt != null
-      );
-      if (needsRefresh) {
-        await _initPlayer(refresh: true);
-      }
-
       await _handleSeek(retryMs, playAfterSeek: _isPlaying);
     } catch (e) {
       debugPrint('[VideoPlayerModal] _retrySeek error: $e');
@@ -3013,6 +3099,47 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           ),
         );
 
+        final qualityButton = PopupMenuButton<String>(
+          initialValue: _selectedQuality,
+          tooltip: 'Video Quality',
+          onSelected: _switchQuality,
+          itemBuilder: (context) => [
+            for (final q in ['Auto', '480p', '360p'])
+              PopupMenuItem(
+                value: q,
+                child: Row(
+                  children: [
+                    if (_selectedQuality == q) ...[
+                      const Icon(Icons.check, size: 14, color: AppColors.primary),
+                      const SizedBox(width: 6),
+                    ] else ...[
+                      const SizedBox(width: 20),
+                    ],
+                    Text(
+                      q,
+                      style: GoogleFonts.inter(
+                        fontSize: 12,
+                        fontWeight: _selectedQuality == q ? FontWeight.w700 : FontWeight.w500,
+                        color: _selectedQuality == q ? AppColors.primary : Colors.black87,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 4.0),
+            child: Text(
+              _selectedQuality,
+              style: GoogleFonts.inter(
+                color: Colors.white70,
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        );
+
         final volumeButton = IconButton(
           icon: Icon(
             controller.value.volume > 0
@@ -3134,6 +3261,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
                     ),
                     const SizedBox(width: 8),
                     speedButton,
+                    const SizedBox(width: 4),
+                    qualityButton,
+                    const SizedBox(width: 4),
                     volumeButton,
                     const SizedBox(width: 4),
                     fullscreenButton,
@@ -3178,6 +3308,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
                         speedButton,
+                        const SizedBox(width: 4),
+                        qualityButton,
                         const SizedBox(width: 4),
                         volumeButton,
                         const SizedBox(width: 4),

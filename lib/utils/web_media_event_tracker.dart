@@ -77,6 +77,76 @@ class WebMediaEventTracker {
   Timer? _bufferingAutoClearTimer;
   Timer? _safariDebouncedBufferingTimer;
 
+  // Video frame stall watchdog state (audio continues, video image frozen)
+  int _lastTotalDecodedFrames = -1;
+  int _frameStallTickCount = 0;
+  int _frameStallRecoveryAttempts = 0;
+  DateTime? _lastFrameRecoveryAttempt;
+  bool _listenersAttached = false;
+
+  int _getTotalDecodedFrames() {
+    if (_attachedElement != null) {
+      try {
+        final dynamic jsEl = _attachedElement;
+        if (jsEl.getVideoPlaybackQuality != null) {
+          final dynamic q = jsEl.getVideoPlaybackQuality();
+          if (q != null && q.totalVideoFrames != null) {
+            return (q.totalVideoFrames as num).toInt();
+          }
+        }
+        if (jsEl.webkitDecodedFrameCount != null) {
+          return (jsEl.webkitDecodedFrameCount as num).toInt();
+        }
+      } catch (_) {}
+    }
+    if (_attachedJsElement != null) {
+      try {
+        final dynamic q = _attachedJsElement.getVideoPlaybackQuality?.call();
+        if (q != null && q.totalVideoFrames != null) {
+          return (q.totalVideoFrames as num).toInt();
+        }
+        if (_attachedJsElement.webkitDecodedFrameCount != null) {
+          return (_attachedJsElement.webkitDecodedFrameCount as num).toInt();
+        }
+      } catch (_) {}
+    }
+    return -1;
+  }
+
+  int _getDroppedVideoFrames() {
+    if (_attachedElement != null) {
+      try {
+        final dynamic jsEl = _attachedElement;
+        if (jsEl.getVideoPlaybackQuality != null) {
+          final dynamic q = jsEl.getVideoPlaybackQuality();
+          if (q != null && q.droppedVideoFrames != null) {
+            return (q.droppedVideoFrames as num).toInt();
+          }
+        }
+        if (jsEl.webkitDroppedFrameCount != null) {
+          return (jsEl.webkitDroppedFrameCount as num).toInt();
+        }
+      } catch (_) {}
+    }
+    if (_attachedJsElement != null) {
+      try {
+        final dynamic q = _attachedJsElement.getVideoPlaybackQuality?.call();
+        if (q != null && q.droppedVideoFrames != null) {
+          return (q.droppedVideoFrames as num).toInt();
+        }
+        if (_attachedJsElement.webkitDroppedFrameCount != null) {
+          return (_attachedJsElement.webkitDroppedFrameCount as num).toInt();
+        }
+      } catch (_) {}
+    }
+    return -1;
+  }
+
+  int getTotalDecodedFrames() => _getTotalDecodedFrames();
+  int getDroppedVideoFrames() => _getDroppedVideoFrames();
+  int getFrameStallTickCount() => _frameStallTickCount;
+  int getActiveSubscriptionCount() => _subscriptions.length;
+
   void _emitBuffering(bool buffering) {
     if (_isDisposed) return;
     _safariDebouncedBufferingTimer?.cancel();
@@ -645,6 +715,8 @@ class WebMediaEventTracker {
   }
 
   void _attachDartListeners(html.VideoElement el) {
+    if (_listenersAttached) return;
+    _listenersAttached = true;
     _subscriptions.add(el.onLoadedMetadata.listen((_) {
       _handleMetadataLoaded();
       _checkDimensions();
@@ -723,6 +795,8 @@ class WebMediaEventTracker {
   }
 
   void _attachJsListeners(dynamic video) {
+    if (_listenersAttached) return;
+    _listenersAttached = true;
     _jsCallbackKey = '__wca_student_media_evt_${sessionId ?? playerId ?? "default"}';
     try {
       js.context[_jsCallbackKey!] = (dynamic evtName) {
@@ -1361,6 +1435,10 @@ class WebMediaEventTracker {
     _decoderRecoveryAttempts = 0;
     _lastSeekCompletionTime = null;
     _frozenTickCount = 0;
+    _frameStallTickCount = 0;
+    _frameStallRecoveryAttempts = 0;
+    _lastFrameRecoveryAttempt = null;
+    _lastTotalDecodedFrames = -1;
     _watchdogLastTime = -1.0;
 
     _decoderWatchdogTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
@@ -1379,7 +1457,9 @@ class WebMediaEventTracker {
       // Only monitor while the video is supposed to be playing
       if (paused || ended || seeking || _isDocumentHidden() || !playbackExpected) {
         _frozenTickCount = 0;
+        _frameStallTickCount = 0;
         _watchdogLastTime = curSec;
+        _lastTotalDecodedFrames = _getTotalDecodedFrames();
         return;
       }
 
@@ -1388,11 +1468,32 @@ class WebMediaEventTracker {
       if (_lastSeekCompletionTime != null &&
           DateTime.now().difference(_lastSeekCompletionTime!).inSeconds < 6) {
         _frozenTickCount = 0;
+        _frameStallTickCount = 0;
         _watchdogLastTime = curSec;
+        _lastTotalDecodedFrames = _getTotalDecodedFrames();
         return;
       }
 
-      // Check if currentTime has advanced since last tick
+      // 1. Check video frame progression via getVideoPlaybackQuality() / webkitDecodedFrameCount
+      // Detects video image freezes when audio continues to advance the media clock
+      final int totalFrames = _getTotalDecodedFrames();
+      final bool hasFrameCountApi = totalFrames >= 0;
+      final bool isTimeAdvancing = _watchdogLastTime >= 0 && (curSec - _watchdogLastTime) >= 0.5;
+
+      if (hasFrameCountApi) {
+        if (_lastTotalDecodedFrames >= 0) {
+          if (isTimeAdvancing && totalFrames == _lastTotalDecodedFrames) {
+            // Audio/media clock is advancing, but 0 new video frames were rendered
+            _frameStallTickCount++;
+          } else if (totalFrames > _lastTotalDecodedFrames) {
+            _frameStallTickCount = 0;
+            _frameStallRecoveryAttempts = 0;
+          }
+        }
+        _lastTotalDecodedFrames = totalFrames;
+      }
+
+      // 2. Check if currentTime has advanced since last tick (media clock freeze)
       if (_watchdogLastTime >= 0 &&
           (curSec - _watchdogLastTime).abs() < 0.01) {
         // currentTime did NOT advance for this second
@@ -1411,18 +1512,42 @@ class WebMediaEventTracker {
       final forwardSec = getForwardBufferSec();
       if (netState == 2 && forwardSec < 1.5) {
         _frozenTickCount = 0;
+        _frameStallTickCount = 0;
         return;
       }
 
       final hasDecodableData = isDataAvailableForPlayback(minForwardSec: 0.5);
       final now = DateTime.now();
       final recoveryCooldownMs = isSafariOrIos() ? 8000 : 3000;
-      final canAttempt = _lastStallRecoveryAttempt == null ||
-          now.difference(_lastStallRecoveryAttempt!).inMilliseconds >= recoveryCooldownMs;
 
-      // Decoder freeze threshold: allow adequate pre-roll margin for large videos on mobile Safari (8s vs 4s)
+      // Video frame freeze recovery (Audio playing, video frame rendering frozen):
+      final int frameFreezeThreshold = isSafariOrIos() ? 3 : 4;
+      final canAttemptFrameRecovery = _lastFrameRecoveryAttempt == null ||
+          now.difference(_lastFrameRecoveryAttempt!).inMilliseconds >= recoveryCooldownMs;
+
+      if (hasDecodableData &&
+          _frameStallTickCount >= frameFreezeThreshold &&
+          canAttemptFrameRecovery &&
+          _frameStallRecoveryAttempts < 2) {
+        _lastFrameRecoveryAttempt = now;
+        _frameStallRecoveryAttempts++;
+        final dropped = _getDroppedVideoFrames();
+        debugPrint(
+          '[WebMediaEventTracker] Video frame freeze detected at '
+          '${curSec.toStringAsFixed(2)}s '
+          '(audio advancing, 0 frames decoded in $_frameStallTickCount ticks, totalFrames: $totalFrames, dropped: $dropped, readyState: ${_getReadyState()}, attempt: $_frameStallRecoveryAttempts) '
+          '– triggering safe resync',
+        );
+        _frameStallTickCount = 0;
+        // On iOS Safari / WebKit: perform safe play resynchronization without altering playback position
+        _safePlay();
+      }
+
+      // Decoder clock freeze threshold: allow adequate pre-roll margin for large videos on mobile Safari (8s vs 4s)
+      final canAttemptClockRecovery = _lastStallRecoveryAttempt == null ||
+          now.difference(_lastStallRecoveryAttempt!).inMilliseconds >= recoveryCooldownMs;
       final int freezeThreshold = isSafariOrIos() ? 8 : 4;
-      if (hasDecodableData && _frozenTickCount >= freezeThreshold && canAttempt && _decoderRecoveryAttempts < 2) {
+      if (hasDecodableData && _frozenTickCount >= freezeThreshold && canAttemptClockRecovery && _decoderRecoveryAttempts < 2) {
         _lastStallRecoveryAttempt = now;
         _decoderRecoveryAttempts++;
         debugPrint(
@@ -1746,7 +1871,8 @@ class WebMediaEventTracker {
     final rs = _getReadyState();
     final dataReady = rs >= 2 || isDataAvailableForPlayback();
 
-    if (dataReady || isSafariOrIos()) {
+    final isStillSeeking = _isElementSeeking();
+    if (!isStillSeeking && (dataReady || isSafariOrIos())) {
       _safePlay();
       return true;
     } else {
@@ -2090,10 +2216,12 @@ class WebMediaEventTracker {
       'isConnected': isConn,
       'attached': _attachedElement != null || _attachedJsElement != null,
       'isDataAvailableForPlayback': isDataAvailableForPlayback(),
+      'forwardBufferSec': getForwardBufferSec(),
       'stallRecoveryAttempts': _stallRecoveryAttempts,
       'isSeekingInProgress': _isSeekingInProgress,
       'frozenTickCount': _frozenTickCount,
       'decoderRecoveryAttempts': _decoderRecoveryAttempts,
+      'frameStallRecoveryAttempts': _frameStallRecoveryAttempts,
     };
   }
 
@@ -2104,6 +2232,14 @@ class WebMediaEventTracker {
       sub.cancel();
     }
     _subscriptions.clear();
+
+    if (_jsCallbackKey != null) {
+      try {
+        js.context.deleteProperty(_jsCallbackKey!);
+      } catch (_) {}
+      _jsCallbackKey = null;
+    }
+    _listenersAttached = false;
 
     // Release video element resources and hardware decoder slots in WebKit/Safari
     // ONLY when the tracker/session is truly disposed.
