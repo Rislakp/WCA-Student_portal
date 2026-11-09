@@ -2551,6 +2551,21 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                         vp['iosS3Key'] ??
                         '')
                     .toString();
+                final vpHlsUrl = (vp['hlsUrl'] ??
+                        vp['hls_url'] ??
+                        vp['hlsMasterUrl'] ??
+                        vp['hls_master_url'] ??
+                        vp['hlsMasterPlaylistUrl'] ??
+                        '')
+                    .toString();
+                final vpHlsS3Key = (vp['hlsS3Key'] ??
+                        vp['hls_s3_key'] ??
+                        '')
+                    .toString();
+                final vpHlsStatus = (vp['hlsConversionStatus'] ??
+                        vp['hls_conversion_status'] ??
+                        '')
+                    .toString();
                 final vpM4vUrl = (vp['m4vUrl'] ??
                         vp['m4v_url'] ??
                         vp['iosM4vUrl'] ??
@@ -2589,6 +2604,10 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   androidFallbackStorageProvider:
                       vp['mp4StorageProvider']?.toString() ??
                           vp['fallbackStorageProvider']?.toString(),
+                  hlsVideoUrl: vpHlsUrl,
+                  hlsS3Key: vpHlsS3Key,
+                  hlsStorageProvider: vp['hlsStorageProvider']?.toString(),
+                  hlsConversionStatus: vpHlsStatus,
                   iosM4vVideoUrl: vpM4vUrl,
                   iosM4vS3Key: vpM4vS3Key,
                   iosM4vStorageProvider: vp['m4vStorageProvider']?.toString(),
@@ -2748,6 +2767,22 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 androidFallbackStorageProvider:
                     lesson['mp4StorageProvider']?.toString() ??
                         lesson['fallbackStorageProvider']?.toString(),
+                hlsVideoUrl: (lesson['hlsUrl'] ??
+                        lesson['hls_url'] ??
+                        lesson['hlsMasterUrl'] ??
+                        lesson['hls_master_url'] ??
+                        lesson['hlsMasterPlaylistUrl'] ??
+                        '')
+                    .toString(),
+                hlsS3Key: (lesson['hlsS3Key'] ??
+                        lesson['hls_s3_key'] ??
+                        '')
+                    .toString(),
+                hlsStorageProvider: lesson['hlsStorageProvider']?.toString(),
+                hlsConversionStatus: (lesson['hlsConversionStatus'] ??
+                        lesson['hls_conversion_status'] ??
+                        '')
+                    .toString(),
                 iosM4vVideoUrl: (lesson['m4vUrl'] ??
                         lesson['m4v_url'] ??
                         lesson['iosM4vUrl'] ??
@@ -2850,6 +2885,10 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     String? androidFallbackVideoUrl,
     String? androidFallbackS3Key,
     String? androidFallbackStorageProvider,
+    String? hlsVideoUrl,
+    String? hlsS3Key,
+    String? hlsStorageProvider,
+    String? hlsConversionStatus,
     String? iosM4vVideoUrl,
     String? iosM4vS3Key,
     String? iosM4vStorageProvider,
@@ -2996,6 +3035,15 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   ? androidFallbackVideoUrl!.trim()
                   : (androidFallbackS3Key ?? '').trim();
 
+              final hlsReference = (hlsVideoUrl ?? '').trim().isNotEmpty
+                  ? hlsVideoUrl!.trim()
+                  : (hlsS3Key ?? '').trim();
+              final normalizedHlsStatus = (hlsConversionStatus ?? '').trim().toLowerCase();
+              final bool hasValidHls = hlsReference.isNotEmpty &&
+                  (normalizedHlsStatus == 'completed' ||
+                      normalizedHlsStatus == 'ready' ||
+                      normalizedHlsStatus == 'success');
+
               final m4vReference = (iosM4vVideoUrl ?? '').trim().isNotEmpty
                   ? iosM4vVideoUrl!.trim()
                   : (iosM4vS3Key ?? '').trim();
@@ -3004,24 +3052,33 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   (m4vConversionStatus ?? '').toLowerCase() != 'failed';
 
               // Selection hierarchy:
-              // 1. On iOS: Prioritize converted FastStart M4V rendition when ready.
-              // 2. If M4V is pending/failed or on Android/Web:
+              // 1. Prefer completed HLS master playlist (ABR segmented streaming, avoids 465MB full MP4 download)
+              // 2. On iOS: Prioritize converted FastStart M4V rendition when ready.
+              // 3. If HLS/M4V is pending/failed or on Android/Web:
               //    - If primary is WebM: use verified MP4 fallback.
               //    - Otherwise: use primary MP4.
-              final bool useM4v = hasValidM4v;
-              final bool usePlatformFallback = !useM4v &&
+              final bool useHls = hasValidHls;
+              final bool useM4v = !useHls && hasValidM4v;
+              final bool usePlatformFallback = !useHls &&
+                  !useM4v &&
                   primaryIsWebm &&
                   fallbackReference.isNotEmpty;
 
-              final mediaReference = useM4v
-                  ? m4vReference
-                  : (usePlatformFallback ? fallbackReference : primaryReference);
-              final selectedS3Key = useM4v
-                  ? ((iosM4vS3Key ?? '').trim().isNotEmpty ? iosM4vS3Key : s3Key)
-                  : (usePlatformFallback ? androidFallbackS3Key : s3Key);
-              final selectedStorageProvider = useM4v
-                  ? (iosM4vStorageProvider ?? storageProvider)
-                  : (usePlatformFallback ? androidFallbackStorageProvider : storageProvider);
+              final mediaReference = useHls
+                  ? hlsReference
+                  : (useM4v
+                      ? m4vReference
+                      : (usePlatformFallback ? fallbackReference : primaryReference));
+              final selectedS3Key = useHls
+                  ? ((hlsS3Key ?? '').trim().isNotEmpty ? hlsS3Key : s3Key)
+                  : (useM4v
+                      ? ((iosM4vS3Key ?? '').trim().isNotEmpty ? iosM4vS3Key : s3Key)
+                      : (usePlatformFallback ? androidFallbackS3Key : s3Key));
+              final selectedStorageProvider = useHls
+                  ? (hlsStorageProvider ?? storageProvider)
+                  : (useM4v
+                      ? (iosM4vStorageProvider ?? storageProvider)
+                      : (usePlatformFallback ? androidFallbackStorageProvider : storageProvider));
               final effectiveCourseId =
                   _course.courseId.isNotEmpty ? _course.courseId : _course.id;
 

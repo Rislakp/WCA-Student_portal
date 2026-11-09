@@ -356,6 +356,7 @@ class MediaAccessService {
   }
 
   static const _s3MediaPrefixes = <String>[
+    'hls/',
     'videos/',
     'images/',
     'pdfs/',

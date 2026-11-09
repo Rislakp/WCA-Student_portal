@@ -98,6 +98,7 @@ class CourseService {
     if (resolvedS3Key.isEmpty && reference.isNotEmpty) {
       final cleanRef = reference.replaceFirst(RegExp(r'^/+'), '');
       const s3Prefixes = [
+        'hls/',
         'videos/',
         'images/',
         'pdfs/',
@@ -354,6 +355,16 @@ class CourseService {
         normalized['storageProvider'] = item['storageProvider'];
       }
       for (final key in [
+        'hlsUrl',
+        'hls_url',
+        'hlsMasterUrl',
+        'hls_master_url',
+        'hlsMasterPlaylistUrl',
+        'hlsS3Key',
+        'hls_s3_key',
+        'hlsConversionStatus',
+        'hls_conversion_status',
+        'hlsStorageProvider',
         'm4vUrl',
         'iosM4vUrl',
         'iosVideoUrl',

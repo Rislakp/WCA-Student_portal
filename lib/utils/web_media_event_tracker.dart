@@ -1312,6 +1312,30 @@ class WebMediaEventTracker {
         return true;
       }
     }
+
+    // iOS Safari / WebKit native HLS:
+    // AVPlayer manages HLS demuxing/buffering pipelines internally.
+    // DOM `buffered` ranges update lazily (often empty or lagging behind playback),
+    // and readyState frequently stays at 2 (HAVE_CURRENT_DATA) during normal playback.
+    // If readyState >= 2 and element is not seeking, Safari has decodable data.
+    final bool isSeeking = _isSeekingInProgress || _isElementSeeking();
+    if (isSafariOrIos() && !isSeeking) {
+      if (minForwardSec <= 0.0) {
+        return true;
+      }
+      if (readyState >= 3) {
+        return true;
+      }
+      for (final r in ranges) {
+        if (r[0] <= curSec + 0.25 && r[1] >= curSec) {
+          return true;
+        }
+      }
+      if (ranges.isEmpty) {
+        return true;
+      }
+    }
+
     // If no explicit forward buffer was requested and readyState >= 3,
     // HTML5 standard states HAVE_FUTURE_DATA is available.
     if (minForwardSec <= 0.0 && readyState >= 3) {
@@ -1547,7 +1571,9 @@ class WebMediaEventTracker {
       final recoveryCooldownMs = isSafariOrIos() ? 8000 : 3000;
 
       // Video frame freeze recovery (Audio playing, video frame rendering frozen):
-      final int frameFreezeThreshold = isSafariOrIos() ? 3 : 4;
+      // On Safari / iOS HLS, GOP intervals can be up to 2s-6s and frame counts update on vsync/intervals;
+      // use a threshold of 5 ticks to avoid false-positive recoveries during normal AVPlayer preroll.
+      final int frameFreezeThreshold = isSafariOrIos() ? 5 : 4;
       final canAttemptFrameRecovery = _lastFrameRecoveryAttempt == null ||
           now.difference(_lastFrameRecoveryAttempt!).inMilliseconds >= recoveryCooldownMs;
 
@@ -1884,8 +1910,6 @@ class WebMediaEventTracker {
   Future<bool> seekAndPlay(double targetMs, {bool shouldPlay = true}) async {
     if (_isDisposed) return false;
 
-    final int preSeekFrames = _getTotalDecodedFrames();
-
     // 1. Perform the seek and wait for the element to stop seeking.
     final seekSuccess = await seekTo(targetMs);
 
@@ -1904,51 +1928,10 @@ class WebMediaEventTracker {
     // 3. Trigger playback
     _safePlay();
 
-    // 4. On iOS Safari and WebKit, media fetching for subsequent byte ranges
-    // often only starts after play() is initiated.
-    // If the audio clock advances while decoded frame count remains stagnant,
-    // execute a non-destructive micro-pause resync to flush the stuck sample buffer.
+    // 4. On iOS Safari and WebKit, native HLS playback and frame decoding are
+    // managed directly by AVPlayer once play() is initiated.
+    // Do not disrupt AVPlayer preroll with artificial pause/play cycles or frame polling.
     if (isSafariOrIos()) {
-      final double initialTime = getCurrentTimeSec();
-
-      // Poll for up to 1.5 seconds in 100ms intervals
-      for (int i = 0; i < 15; i++) {
-        await Future.delayed(const Duration(milliseconds: 100));
-        if (_isDisposed) return false;
-
-        final currentFrames = _getTotalDecodedFrames();
-        final currentTime = getCurrentTimeSec();
-        final timeAdvancing = (currentTime - initialTime) >= 0.2;
-
-        if (preSeekFrames >= 0 && currentFrames > preSeekFrames) {
-          break;
-        }
-
-        // Audio is advancing (currentTime moving) but 0 video frames decoded:
-        // Hardware decoder stall detected! Perform micro-pause soft resync.
-        if (timeAdvancing && preSeekFrames >= 0 && currentFrames == preSeekFrames) {
-          debugPrint(
-            '[WebMediaEventTracker] Post-seek video frame stall on iOS Safari at '
-            '${currentTime.toStringAsFixed(2)}s (frames: $currentFrames, pre: $preSeekFrames) '
-            '– performing soft resync',
-          );
-          try {
-            _attachedElement?.pause();
-            if (_attachedJsElement != null) {
-              try { _attachedJsElement.pause(); } catch (_) {}
-            }
-          } catch (_) {}
-          await Future.delayed(const Duration(milliseconds: 30));
-          if (!_isDisposed && !_userPaused) {
-            _safePlay();
-          }
-          break;
-        }
-
-        if (isDataAvailableForPlayback() || _getReadyState() >= 3) {
-          break;
-        }
-      }
       return true;
     } else {
       // For desktop browsers (Chrome/Firefox/Edge), wait for canplay / playing (max 8s) then play.
@@ -2053,24 +2036,11 @@ class WebMediaEventTracker {
   }
 
   /// Safely resynchronizes playback without resetting the pipeline or aborting byte ranges.
-  /// Ideal for iOS Safari / WebKit when the hardware decoder pauses on a frame boundary.
+  /// On iOS Safari / WebKit, calling pause() disrupts hardware decoding; a safe play nudge
+  /// resumes playback without teardown.
   void resyncPlayback() {
     if (_isSeekingInProgress || _isElementSeeking()) return;
-    if (isSafariOrIos()) {
-      try {
-        _attachedElement?.pause();
-        if (_attachedJsElement != null) {
-          try { _attachedJsElement.pause(); } catch (_) {}
-        }
-      } catch (_) {}
-      Future.delayed(const Duration(milliseconds: 30), () {
-        if (!_isDisposed && !_userPaused) {
-          _safePlay();
-        }
-      });
-    } else {
-      _safePlay();
-    }
+    _safePlay();
   }
 
   /// Recovers a stalled decoder by delegating to forceAggressiveRecovery.

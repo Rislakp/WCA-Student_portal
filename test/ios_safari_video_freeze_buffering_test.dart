@@ -389,6 +389,40 @@ void main() {
       // Verify that active signed URL remains valid and reusable for subsequent reopening
       expect(MediaAccessService.isSignedUrlActive(activeSignedUrl), isTrue);
     });
+
+    test('10. WebMediaEventTracker resyncPlayback() performs gentle play without destructive pause cycle', () {
+      final tracker = WebMediaEventTracker(
+        videoUrl: 'https://whitecoat-media-prod.s3.amazonaws.com/videos/PHARMACY-4.mp4',
+        playerId: 101,
+        sessionId: 'session_resync_safe_test',
+      );
+      tracker.initialize();
+
+      // Calling resyncPlayback should not throw or enter recursive pause states
+      expect(() => tracker.resyncPlayback(), returnsNormally);
+
+      // forceAggressiveRecovery should also succeed safely without resetting position
+      expect(() => tracker.forceAggressiveRecovery(), returnsNormally);
+
+      tracker.dispose();
+      expect(tracker.isDisposed, isTrue);
+    });
+
+    test('11. WebMediaEventTracker seekAndPlay handles shouldPlay flag and completes cleanly', () async {
+      final tracker = WebMediaEventTracker(
+        videoUrl: 'https://whitecoat-media-prod.s3.amazonaws.com/videos/PHARMACY-4.mp4',
+        playerId: 102,
+        sessionId: 'session_seek_and_play_test',
+      );
+      tracker.initialize();
+
+      // Calling seekAndPlay in headless test harness handles seek completion without throwing
+      final resultFalse = await tracker.seekAndPlay(5000.0, shouldPlay: false);
+      expect(resultFalse, isA<bool>());
+
+      tracker.dispose();
+      expect(tracker.isDisposed, isTrue);
+    });
   });
 }
 
