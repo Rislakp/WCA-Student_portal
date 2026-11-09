@@ -25,10 +25,73 @@ class MediaAccessService {
 
   static final Map<String, _CachedMediaUrl> _cache = {};
   static final Map<String, Future<String>> _inFlightRequests = {};
+  static final Map<String, Future<bool>> _inFlightCookieRefreshes = {};
 
   static void clearCache() {
     _cache.clear();
     _inFlightRequests.clear();
+    _inFlightCookieRefreshes.clear();
+  }
+
+  /// Refreshes CloudFront signed cookies for the specified [videoId] or [s3Key].
+  /// Returns true if the server returned HTTP 200 with success: true and fresh cookies were attached.
+  Future<bool> refreshHlsCookies({
+    required String videoId,
+    String? s3Key,
+    String? courseId,
+  }) async {
+    final cleanVideoId = videoId.trim();
+    if (cleanVideoId.isEmpty) return false;
+
+    final inFlight = _inFlightCookieRefreshes[cleanVideoId];
+    if (inFlight != null) {
+      return inFlight;
+    }
+
+    final future = _executeRefreshHlsCookies(
+      videoId: cleanVideoId,
+      s3Key: s3Key,
+      courseId: courseId,
+    );
+    _inFlightCookieRefreshes[cleanVideoId] = future;
+    try {
+      return await future;
+    } finally {
+      _inFlightCookieRefreshes.remove(cleanVideoId);
+    }
+  }
+
+  Future<bool> _executeRefreshHlsCookies({
+    required String videoId,
+    String? s3Key,
+    String? courseId,
+  }) async {
+    try {
+      final token = await _authService.getToken();
+      final body = <String, dynamic>{
+        'videoId': videoId,
+        if (s3Key != null && s3Key.trim().isNotEmpty) 's3Key': s3Key.trim(),
+        if (courseId != null && courseId.trim().isNotEmpty) 'courseId': courseId.trim(),
+      };
+      final response = await _client.post(
+        Uri.parse(ApiConstants.mediaRefreshCookies),
+        headers: {
+          'Content-Type': 'application/json',
+          if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+        },
+        body: jsonEncode(body),
+      );
+
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic> && decoded['success'] == true) {
+          return true;
+        }
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Invalidates cached media access URL for a specific video/document reference

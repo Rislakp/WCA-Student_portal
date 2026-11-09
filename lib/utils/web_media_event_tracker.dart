@@ -395,18 +395,30 @@ class WebMediaEventTracker {
           window.__wcaIosVideoHookInstalled = true;
 
           function enhanceVideo(video) {
-            if (!video || video.__wcaEnhanced) return;
-            video.__wcaEnhanced = true;
+            if (!video || video.nodeName !== 'VIDEO') return;
 
             try {
-              video.setAttribute('playsinline', 'true');
-              video.setAttribute('webkit-playsinline', 'true');
+              if (video.crossOrigin !== 'use-credentials') {
+                video.crossOrigin = 'use-credentials';
+              }
+              if (video.getAttribute('crossorigin') !== 'use-credentials') {
+                video.setAttribute('crossorigin', 'use-credentials');
+              }
+              if (video.getAttribute('playsinline') !== 'true') {
+                video.setAttribute('playsinline', 'true');
+              }
+              if (video.getAttribute('webkit-playsinline') !== 'true') {
+                video.setAttribute('webkit-playsinline', 'true');
+              }
               video.playsInline = true;
               video.webkitPlaysInline = true;
               if (!video.preload || video.preload === 'none') {
                 video.preload = 'auto';
               }
             } catch (e) {}
+
+            if (video.__wcaEnhanced) return;
+            video.__wcaEnhanced = true;
 
             function cleanUrl(src) {
               if (!src) return '';
@@ -459,8 +471,10 @@ class WebMediaEventTracker {
             if (desc && desc.set) {
               var origSet = desc.set;
               desc.set = function(val) {
+                if (this.nodeName === 'VIDEO') {
+                  enhanceVideo(this);
+                }
                 origSet.call(this, val);
-                enhanceVideo(this);
               };
               Object.defineProperty(HTMLMediaElement.prototype, 'src', desc);
             }
@@ -594,6 +608,10 @@ class WebMediaEventTracker {
         if (_attachedElement!.preload != desiredPreload) {
           _attachedElement!.preload = desiredPreload;
         }
+        try {
+          _attachedElement!.crossOrigin = 'use-credentials';
+          _attachedElement!.setAttribute('crossorigin', 'use-credentials');
+        } catch (_) {}
         // Ensure inline playback on iOS / mobile WebKit
         _attachedElement!.setAttribute('playsinline', 'true');
         _attachedElement!.setAttribute('webkit-playsinline', 'true');
@@ -606,6 +624,10 @@ class WebMediaEventTracker {
         if (dyn.preload != desiredPreload) {
           dyn.preload = desiredPreload;
         }
+        try {
+          dyn.crossOrigin = 'use-credentials';
+          dyn.setAttribute('crossorigin', 'use-credentials');
+        } catch (_) {}
         try {
           dyn.setAttribute('playsinline', 'true');
           dyn.setAttribute('webkit-playsinline', 'true');
@@ -1963,6 +1985,13 @@ class WebMediaEventTracker {
     if (_isSeekingInProgress || _isElementSeeking()) {
       return;
     }
+    _safePlay();
+  }
+
+  /// Safely resynchronizes playback without resetting the pipeline or aborting byte ranges.
+  /// Ideal for iOS Safari / WebKit when the hardware decoder pauses on a frame boundary.
+  void resyncPlayback() {
+    if (_isSeekingInProgress || _isElementSeeking()) return;
     _safePlay();
   }
 

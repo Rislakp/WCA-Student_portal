@@ -78,6 +78,12 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   Timer? _initTimeoutTimer;
   Timer? _seekSafetyTimer;
   Timer? _bufferingWatchdogTimer;
+  Timer? _cookieRefreshTimer;
+  DateTime? _lastCookieRefreshTime;
+  int _softStallRecoveryAttempts = 0;
+  final MediaAccessService _mediaAccessService = MediaAccessService();
+  @visibleForTesting
+  DateTime? get lastCookieRefreshTime => _lastCookieRefreshTime;
 
   bool _isInitialized = false;
   bool _hasError = false;
@@ -247,6 +253,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       _hasError = false;
       _errorMessage = '';
       _runtimeRetryCount = 0;
+      _cookieRefreshTimer?.cancel();
+      _cookieRefreshTimer = null;
+      _softStallRecoveryAttempts = 0;
       _initPlayer();
     }
   }
@@ -409,6 +418,36 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     }
   }
 
+  void _scheduleHlsCookieRefresh(String resolvedUrl) {
+    _cookieRefreshTimer?.cancel();
+    _cookieRefreshTimer = null;
+
+    final isHls = resolvedUrl.contains('.m3u8') || resolvedUrl.contains('/hls/');
+    if (!isHls) return;
+
+    final match = RegExp(r'/hls/([^/?#]+)').firstMatch(resolvedUrl);
+    final videoId = match?.group(1);
+    if (videoId == null || videoId.isEmpty) return;
+
+    // Refresh cookies at 75% of 6-hour TTL (4.5 hours = 16200 seconds)
+    const refreshInterval = Duration(hours: 4, minutes: 30);
+    _lastCookieRefreshTime = DateTime.now();
+
+    _cookieRefreshTimer = Timer.periodic(refreshInterval, (timer) async {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      final success = await _mediaAccessService.refreshHlsCookies(videoId: videoId);
+      if (success) {
+        _lastCookieRefreshTime = DateTime.now();
+        debugPrint('[VideoPlayerModal] Successfully refreshed HLS signed cookies for $videoId');
+      } else {
+        debugPrint('[VideoPlayerModal] Cookie refresh failed for $videoId; playback continues on active session');
+      }
+    });
+  }
+
   void _setupWebTracker(String resolved, {int? playerId}) {
     if (!kIsWeb) return;
     _webTracker?.dispose();
@@ -558,7 +597,22 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       },
       onStallTimeout: () {
         if (!mounted) return;
-        debugPrint('[VideoPlayerModal] Playback stall timeout reached. Attempting recovery...');
+        debugPrint('[VideoPlayerModal] Playback stall timeout reached. Checking recovery...');
+
+        // 1. Never interfere with user scrubbing, seeking, or intentional pause
+        if (_isSeeking || _isDragging || !_isPlaying) {
+          return;
+        }
+
+        // 2. Check if playback has resumed or is progressing normally
+        final isAdvancing = _controller != null &&
+            _controller!.value.isPlaying &&
+            !_controller!.value.isBuffering;
+        if (isAdvancing) {
+          _softStallRecoveryAttempts = 0;
+          return;
+        }
+
         final isWebm = _isWebmUrl(resolved) || _isWebmUrl(widget.videoUrl);
         final isSafariWebm = WebMediaEventTracker.isSafariOrIos() && isWebm;
         if (isSafariWebm) {
@@ -569,8 +623,20 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           });
           return;
         }
+
+        // 3. Attempt safe soft resynchronization before destructive controller recreation
+        if (_softStallRecoveryAttempts < 2) {
+          _softStallRecoveryAttempts++;
+          debugPrint('[VideoPlayerModal] Attempting soft stall resynchronization ($_softStallRecoveryAttempts/2)...');
+          _webTracker?.resyncPlayback();
+          _controller?.play().catchError((_) {});
+          return;
+        }
+
+        // 4. Escalate to controller recreation only as a last resort
         if (widget.refreshVideoUrl != null && _runtimeRetryCount < 2) {
           _runtimeRetryCount++;
+          _softStallRecoveryAttempts = 0;
           final curPos = _savedPlaybackPosition ?? _position;
           if (curPos > Duration.zero) {
             _savedPlaybackPosition = curPos;
@@ -740,6 +806,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         // ignore: invalid_use_of_visible_for_testing_member
         _setupWebTracker(resolved, playerId: _controller!.playerId);
       }
+      _scheduleHlsCookieRefresh(resolved);
 
       if (mounted) {
         _initTimeoutTimer?.cancel();
@@ -1010,6 +1077,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
 
     if (isPlaying && pos.inSeconds > 10 && _runtimeRetryCount > 0) {
       _runtimeRetryCount = 0;
+    }
+    if (isPlaying && !_isBuffering && _softStallRecoveryAttempts > 0) {
+      _softStallRecoveryAttempts = 0;
     }
 
     // On native platforms, check if an asynchronous seek has settled
@@ -1744,6 +1814,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
         js.context.deleteProperty('__wca_on_ios_fullscreen_exit');
       } catch (_) {}
     }
+    _cookieRefreshTimer?.cancel();
+    _cookieRefreshTimer = null;
     _webTracker?.dispose();
     _webTracker = null;
     try {

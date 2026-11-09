@@ -85,7 +85,9 @@ class ApiConstants {
       '$courses/$courseId/study-time';
   static String get recordings => '$baseUrl/recordings';
   static String get liveRecords => '$baseUrl/live-records';
-    static String get mediaAccessUrl => '$baseUrl/s3-upload/media/access-url';
+  static String get mediaAccessUrl => '$baseUrl/s3-upload/media/access-url';
+  static String get mediaRefreshCookies => '$baseUrl/s3-upload/media/refresh-cookies';
+  static String get mediaRefreshCookiesV1 => '$baseUrl/v1/s3/media/refresh-cookies';
   static String studentAnswerKeyDownload(String examId) =>
       '$studentExams/$examId/answer-key/download';
 

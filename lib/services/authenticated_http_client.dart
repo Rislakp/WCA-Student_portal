@@ -4,6 +4,8 @@ import 'package:http/http.dart' as http;
 import 'package:student_frontend/core/constants/api_constants.dart';
 import 'package:student_frontend/core/errors/session_expired_exception.dart';
 import 'package:student_frontend/services/auth_service.dart';
+import 'package:student_frontend/services/http_client_factory.dart'
+    if (dart.library.html) 'package:student_frontend/services/http_client_factory_web.dart';
 
 /// An HTTP client wrapper implementing automatic JWT token injection, HTTP 401 detection,
 /// thread-safe single-flight access token refresh with token rotation, and single-attempt retry.
@@ -11,8 +13,12 @@ class AuthenticatedHttpClient extends http.BaseClient {
   AuthenticatedHttpClient({
     http.Client? innerClient,
     AuthService? authService,
-  })  : _inner = innerClient ?? http.Client(),
-        _authService = authService ?? AuthService();
+  })  : _inner = innerClient ?? createPlatformHttpClient(),
+        _authService = authService ?? AuthService() {
+    if (innerClient != null) {
+      configurePlatformClientWithCredentials(innerClient);
+    }
+  }
 
   final http.Client _inner;
   final AuthService _authService;
