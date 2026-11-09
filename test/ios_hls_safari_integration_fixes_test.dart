@@ -28,6 +28,8 @@ class MockIntegrationVideoPlayerPlatform extends VideoPlayerPlatform {
   int createCount = 0;
   int playCount = 0;
   int disposeCount = 0;
+  int seekCount = 0;
+  Duration currentPosition = Duration.zero;
 
   @override
   Future<void> init() async {}
@@ -55,6 +57,17 @@ class MockIntegrationVideoPlayerPlatform extends VideoPlayerPlatform {
 
   @override
   Future<void> pause(int textureId) async {}
+
+  @override
+  Future<void> seekTo(int textureId, Duration position) async {
+    seekCount++;
+    currentPosition = position;
+  }
+
+  @override
+  Future<Duration> getPosition(int textureId) async {
+    return currentPosition;
+  }
 
   @override
   Future<void> setLooping(int textureId, bool looping) async {}
@@ -247,6 +260,75 @@ void main() {
       final state = tester.state(find.byType(VideoPlayerModal)) as dynamic;
       expect(state.lastCookieRefreshTime, isNotNull, reason: 'HLS playback must schedule cookie refresh tracking');
       expect(mockPlatform.createCount, 1);
+    });
+  });
+
+  group('Fix 6: Post-Seek Video Freeze, Serialized Queue & Coalescing', () {
+    test('WebMediaEventTracker.seekTo supersedes earlier active seek immediately with false', () async {
+      final tracker = WebMediaEventTracker(
+        videoUrl: 'https://media.whitecoat.academy/hls/test-vid/test-vid.m3u8',
+        playerId: 101,
+        sessionId: 'test_seek_coalesce',
+      );
+      tracker.initialize();
+
+      // Launch first seek
+      final future1 = tracker.seekTo(10000.0);
+
+      // Launch second seek immediately
+      final future2 = tracker.seekTo(25000.0);
+
+      // The first seek must be superseded and completed with false immediately
+      final res1 = await future1;
+      expect(res1, isFalse, reason: 'Earlier pending seek must complete with false when superseded');
+
+      tracker.dispose();
+      final res2 = await future2;
+      expect(res2, isFalse, reason: 'Disposed tracker must resolve pending seeks safely');
+    });
+
+    test('WebMediaEventTracker.resyncPlayback executes without throwing', () {
+      final tracker = WebMediaEventTracker(
+        videoUrl: 'https://media.whitecoat.academy/hls/test-vid/test-vid.m3u8',
+        playerId: 102,
+        sessionId: 'test_resync_safe',
+      );
+      tracker.initialize();
+
+      expect(() => tracker.resyncPlayback(), returnsNormally);
+      expect(() => tracker.forceAggressiveRecovery(), returnsNormally);
+      expect(() => tracker.recoverStalledDecoder(), returnsNormally);
+
+      tracker.dispose();
+    });
+
+    testWidgets('Rapid multiple seeks coalesce into the final requested position', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://media.whitecoat.academy/hls/session-coalesce/session-coalesce.m3u8',
+              title: 'Seek Coalescing Test',
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      final state = tester.state(find.byType(VideoPlayerModal)) as dynamic;
+
+      // Fire 4 rapid seeks without awaiting between them
+      state.handleSeekForTest(15000.0, playAfterSeek: true);
+      state.handleSeekForTest(30000.0, playAfterSeek: true);
+      state.handleSeekForTest(45000.0, playAfterSeek: true);
+      await state.handleSeekForTest(60000.0, playAfterSeek: true);
+
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(mockPlatform.currentPosition, const Duration(seconds: 60));
+      expect(mockPlatform.seekCount, lessThanOrEqualTo(2),
+          reason: 'Rapid seeks must coalesce into at most 2 operations (in-flight + destination)');
     });
   });
 }

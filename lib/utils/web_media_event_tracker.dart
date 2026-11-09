@@ -1016,6 +1016,8 @@ class WebMediaEventTracker {
         _pendingSeekCompleter != null &&
         !_pendingSeekCompleter!.isCompleted) {
       if (force) {
+        _activeSeekCleanup?.call();
+        _activeSeekCleanup = null;
         _pendingSeekCompleter!.complete(true);
         return;
       }
@@ -1024,6 +1026,8 @@ class WebMediaEventTracker {
       // On iOS Safari / WebKit or when paused, readyState may remain at 1 (HAVE_METADATA)
       // until playback actually resumes. If seeking is complete (!isSeeking), complete the seek.
       if (!isSeeking && (rs >= 2 || isDataAvailableForPlayback() || isSafariOrIos() || isPaused() || rs >= 1)) {
+        _activeSeekCleanup?.call();
+        _activeSeekCleanup = null;
         _pendingSeekCompleter!.complete(true);
       }
     }
@@ -1562,7 +1566,7 @@ class WebMediaEventTracker {
         );
         _frameStallTickCount = 0;
         // On iOS Safari / WebKit: perform safe play resynchronization without altering playback position
-        _safePlay();
+        resyncPlayback();
       }
 
       // Decoder clock freeze threshold: allow adequate pre-roll margin for large videos on mobile Safari (8s vs 4s)
@@ -1581,7 +1585,7 @@ class WebMediaEventTracker {
         _frozenTickCount = 0;
         if (isSafariOrIos()) {
           // On Safari / iOS, gentle play nudge without mutating pipeline
-          _safePlay();
+          resyncPlayback();
         } else {
           forceAggressiveRecovery();
         }
@@ -1635,6 +1639,7 @@ class WebMediaEventTracker {
 
   int _activeSeekGeneration = 0;
   Completer<bool>? _pendingSeekCompleter;
+  VoidCallback? _activeSeekCleanup;
 
   /// Seeks the active video element to the specified position in milliseconds asynchronously.
   /// Handles unbuffered target ranges, supersedes stale pending requests, monitors readyState,
@@ -1643,6 +1648,8 @@ class WebMediaEventTracker {
     if (_isDisposed) return false;
 
     // Newer seek requests supersede any stale pending requests
+    _activeSeekCleanup?.call();
+    _activeSeekCleanup = null;
     if (_pendingSeekCompleter != null && !_pendingSeekCompleter!.isCompleted) {
       _pendingSeekCompleter!.complete(false);
     }
@@ -1673,14 +1680,28 @@ class WebMediaEventTracker {
       Timer? pollTimer;
       Timer? safetyTimer;
 
+      void cleanup() {
+        seekSub?.cancel();
+        seekSub = null;
+        canPlaySub?.cancel();
+        canPlaySub = null;
+        playingSub?.cancel();
+        playingSub = null;
+        progressSub?.cancel();
+        progressSub = null;
+        pollTimer?.cancel();
+        pollTimer = null;
+        safetyTimer?.cancel();
+        safetyTimer = null;
+      }
+      _activeSeekCleanup = cleanup;
+
       void finish(bool success) {
+        cleanup();
+        if (_activeSeekCleanup == cleanup) {
+          _activeSeekCleanup = null;
+        }
         if (!completer.isCompleted) {
-          seekSub?.cancel();
-          canPlaySub?.cancel();
-          playingSub?.cancel();
-          progressSub?.cancel();
-          pollTimer?.cancel();
-          safetyTimer?.cancel();
           VideoRequestLogger.logRequest(
             url: videoUrl,
             initiator: 'seek_end',
@@ -1724,17 +1745,12 @@ class WebMediaEventTracker {
             return;
           }
           // iOS Safari / WebKit or paused condition:
-          // In Safari, if video is paused, WebKit will not buffer further data until play() is called.
-          // ReadyState stays at 1 (HAVE_METADATA), but seeking is false and currentTime is set.
-          // Also, if currentTime has reached target position (within 2 seconds tolerance), consider seek complete.
           if (!isSeeking && (isPaused() || isSafariOrIos()) && (rs >= 1 || targetDelta <= 2.0)) {
             finish(true);
             return;
           }
           // Safari WebKit quirk: paused element might maintain seeking == true while currentTime
           // is accurately placed at targetSec and metadata is present.
-          // Require isPaused() and at least 400ms settle time so this does not fire prematurely at t=0
-          // before WebKit has even dispatched the Range request.
           if (isSafariOrIos() && isPaused() && targetDelta <= 1.0 && rs >= 1 &&
               DateTime.now().difference(seekStartTime).inMilliseconds >= 400) {
             finish(true);
@@ -1772,12 +1788,10 @@ class WebMediaEventTracker {
           checkFrameReady();
 
           // Dynamic seek watchdog:
-          // Monitor actively progressing Range downloads for large videos (e.g. 488MB PHARMACY-4.mp4).
-          // Allow up to 60s total as long as network progress is active.
-          // Only time out if stalled with no network progress for >= 20s, or 60s hard ceiling.
+          // Allow up to 10s total, or stalled with no network progress for >= 6s
           final elapsed = DateTime.now().difference(seekStartTime);
           final idleTime = DateTime.now().difference(_lastNetworkProgressTime);
-          if (idleTime.inSeconds >= 20 || elapsed.inSeconds >= 60) {
+          if (idleTime.inSeconds >= 6 || elapsed.inSeconds >= 10) {
             final rs = _getReadyState();
             final isSeeking = _isElementSeeking();
             final currentSec = getCurrentTimeSec();
@@ -1788,8 +1802,8 @@ class WebMediaEventTracker {
           }
         });
 
-        // Fail-safe outer timer (65s) ensuring UI is always released even on dead connections
-        safetyTimer = Timer(const Duration(seconds: 65), () {
+        // Fail-safe outer timer (10s) ensuring UI is always released even on dead connections
+        safetyTimer = Timer(const Duration(seconds: 10), () {
           if (!completer.isCompleted) {
             final rs = _getReadyState();
             final isSeeking = _isElementSeeking();
@@ -1803,7 +1817,7 @@ class WebMediaEventTracker {
       }
 
       final success = await completer.future.timeout(
-        const Duration(seconds: 65),
+        const Duration(seconds: 10),
         onTimeout: () {
           final isSeeking = _isElementSeeking();
           final rs = _getReadyState();
@@ -1870,6 +1884,8 @@ class WebMediaEventTracker {
   Future<bool> seekAndPlay(double targetMs, {bool shouldPlay = true}) async {
     if (_isDisposed) return false;
 
+    final int preSeekFrames = _getTotalDecodedFrames();
+
     // 1. Perform the seek and wait for the element to stop seeking.
     final seekSuccess = await seekTo(targetMs);
 
@@ -1885,20 +1901,64 @@ class WebMediaEventTracker {
       return true;
     }
 
-    // 3. On iOS Safari and WebKit, media fetching for subsequent byte ranges
-    // often only starts after play() is initiated. Delaying play() can also cause
-    // transient user gesture tokens to expire.
-    // Therefore, if shouldPlay is true, we immediately invoke _safePlay() on Safari / iOS,
-    // or when readyState >= 2.
-    final rs = _getReadyState();
-    final dataReady = rs >= 2 || isDataAvailableForPlayback();
+    // 3. Trigger playback
+    _safePlay();
 
-    final isStillSeeking = _isElementSeeking();
-    if (!isStillSeeking && (dataReady || isSafariOrIos())) {
-      _safePlay();
+    // 4. On iOS Safari and WebKit, media fetching for subsequent byte ranges
+    // often only starts after play() is initiated.
+    // If the audio clock advances while decoded frame count remains stagnant,
+    // execute a non-destructive micro-pause resync to flush the stuck sample buffer.
+    if (isSafariOrIos()) {
+      final double initialTime = getCurrentTimeSec();
+
+      // Poll for up to 1.5 seconds in 100ms intervals
+      for (int i = 0; i < 15; i++) {
+        await Future.delayed(const Duration(milliseconds: 100));
+        if (_isDisposed) return false;
+
+        final currentFrames = _getTotalDecodedFrames();
+        final currentTime = getCurrentTimeSec();
+        final timeAdvancing = (currentTime - initialTime) >= 0.2;
+
+        if (preSeekFrames >= 0 && currentFrames > preSeekFrames) {
+          break;
+        }
+
+        // Audio is advancing (currentTime moving) but 0 video frames decoded:
+        // Hardware decoder stall detected! Perform micro-pause soft resync.
+        if (timeAdvancing && preSeekFrames >= 0 && currentFrames == preSeekFrames) {
+          debugPrint(
+            '[WebMediaEventTracker] Post-seek video frame stall on iOS Safari at '
+            '${currentTime.toStringAsFixed(2)}s (frames: $currentFrames, pre: $preSeekFrames) '
+            '– performing soft resync',
+          );
+          try {
+            _attachedElement?.pause();
+            if (_attachedJsElement != null) {
+              try { _attachedJsElement.pause(); } catch (_) {}
+            }
+          } catch (_) {}
+          await Future.delayed(const Duration(milliseconds: 30));
+          if (!_isDisposed && !_userPaused) {
+            _safePlay();
+          }
+          break;
+        }
+
+        if (isDataAvailableForPlayback() || _getReadyState() >= 3) {
+          break;
+        }
+      }
       return true;
     } else {
       // For desktop browsers (Chrome/Firefox/Edge), wait for canplay / playing (max 8s) then play.
+      final rs = _getReadyState();
+      final dataReady = rs >= 2 || isDataAvailableForPlayback();
+      final isStillSeeking = _isElementSeeking();
+      if (!isStillSeeking && dataReady) {
+        return true;
+      }
+
       final readyCompleter = Completer<bool>();
       StreamSubscription? canPlaySub;
       StreamSubscription? playingSub;
@@ -1932,8 +1992,8 @@ class WebMediaEventTracker {
         });
       }
 
-      // 8 s safety net – verify readiness before triggering play.
-      fallbackTimer = Timer(const Duration(seconds: 8), () {
+      // 4 s safety net – verify readiness before triggering play.
+      fallbackTimer = Timer(const Duration(seconds: 4), () {
         final ready = _getReadyState() >= 1 || isDataAvailableForPlayback();
         resolveAndPlay(ready);
       });
@@ -1985,14 +2045,32 @@ class WebMediaEventTracker {
     if (_isSeekingInProgress || _isElementSeeking()) {
       return;
     }
-    _safePlay();
+    if (isSafariOrIos()) {
+      resyncPlayback();
+    } else {
+      _safePlay();
+    }
   }
 
   /// Safely resynchronizes playback without resetting the pipeline or aborting byte ranges.
   /// Ideal for iOS Safari / WebKit when the hardware decoder pauses on a frame boundary.
   void resyncPlayback() {
     if (_isSeekingInProgress || _isElementSeeking()) return;
-    _safePlay();
+    if (isSafariOrIos()) {
+      try {
+        _attachedElement?.pause();
+        if (_attachedJsElement != null) {
+          try { _attachedJsElement.pause(); } catch (_) {}
+        }
+      } catch (_) {}
+      Future.delayed(const Duration(milliseconds: 30), () {
+        if (!_isDisposed && !_userPaused) {
+          _safePlay();
+        }
+      });
+    } else {
+      _safePlay();
+    }
   }
 
   /// Recovers a stalled decoder by delegating to forceAggressiveRecovery.
@@ -2310,6 +2388,8 @@ class WebMediaEventTracker {
     debugPrint('[WebMediaEventTracker][${sessionId ?? "default"}] Disposing tracker for player $playerId');
     _isDisposed = true;
     _activeSeekGeneration++;
+    _activeSeekCleanup?.call();
+    _activeSeekCleanup = null;
     if (_pendingSeekCompleter != null && !_pendingSeekCompleter!.isCompleted) {
       _pendingSeekCompleter!.complete(false);
       _pendingSeekCompleter = null;

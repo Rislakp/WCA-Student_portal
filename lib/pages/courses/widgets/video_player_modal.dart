@@ -143,8 +143,10 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   String _selectedQuality = 'Auto';
   String _currentResolvedUrl = '';
 
-  // Skip forward/backward serialized queue state (prevents overlapping skip operations)
-  bool _isSkipInProgress = false;
+  // Centralized serialized seek queue state (coalesces rapid seeks & skips)
+  bool _isSeekExecuting = false;
+  double? _pendingSeekTargetMs;
+  bool? _pendingSeekPlayAfter;
   Duration? _pendingSkipTarget;
   bool? _skipWasPlaying;
 
@@ -1315,9 +1317,11 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
 
   void _onSeekStart(double val) {
     if (_controller == null) return;
-    _isSkipInProgress = false;
     _pendingSkipTarget = null;
     _skipWasPlaying = null;
+    _isSeekExecuting = false;
+    _pendingSeekTargetMs = null;
+    _pendingSeekPlayAfter = null;
     if (!_isDragging) {
       _wasPlayingBeforeDrag = _isPlaying || (_controller != null && _controller!.value.isPlaying);
     }
@@ -1356,6 +1360,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   Duration _getCurrentPosition() {
     if (_isDragging) {
       return Duration(milliseconds: _dragPositionMs.round());
+    }
+    if (_pendingSeekTargetMs != null) {
+      return Duration(milliseconds: _pendingSeekTargetMs!.round());
     }
     if (_pendingSkipTarget != null) {
       return _pendingSkipTarget!;
@@ -1466,34 +1473,16 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   Future<void> _performSkip(Duration Function(Duration current) calculateTarget) async {
     if (_controller == null || !_isInitialized) return;
 
-    final current = _pendingSkipTarget ?? _getCurrentPosition();
+    final baseMs = _pendingSeekTargetMs ?? _getCurrentPosition().inMilliseconds.toDouble();
+    final current = Duration(milliseconds: baseMs.round());
     final target = calculateTarget(current);
-    _skipWasPlaying ??= _isPlaying || (_controller != null && _controller!.value.isPlaying);
+    final wasPlaying = _skipWasPlaying ?? (_isPlaying || (_controller != null && _controller!.value.isPlaying));
+    _skipWasPlaying = wasPlaying;
     _pendingSkipTarget = target;
 
-    setState(() {
-      _position = target;
-    });
-
-    if (_isSkipInProgress) {
-      // Protection against overlapping forward/backward skip operations:
-      // An operation is already in flight. The accumulated pending target is stored,
-      // and will be executed sequentially as soon as the in-flight seek completes.
-      return;
-    }
-
-    _isSkipInProgress = true;
-    try {
-      while (_pendingSkipTarget != null && mounted) {
-        final targetToSeek = _pendingSkipTarget!;
-        _pendingSkipTarget = null;
-        final wasPlaying = _skipWasPlaying;
-        _skipWasPlaying = null;
-        await _handleSeek(targetToSeek.inMilliseconds.toDouble(), playAfterSeek: wasPlaying);
-      }
-    } finally {
-      _isSkipInProgress = false;
-    }
+    await _handleSeek(target.inMilliseconds.toDouble(), playAfterSeek: wasPlaying);
+    _skipWasPlaying = null;
+    _pendingSkipTarget = null;
   }
 
   Future<void> _seekBackward10() async {
@@ -1527,9 +1516,6 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       return;
     }
 
-    final seekId = ++_activeSeekId;
-    final seekClock = Stopwatch()..start();
-    var safetyTimerFired = false;
     final bool shouldPlay = playAfterSeek ??
         (_isPlaying || (_controller != null && _controller!.value.isPlaying));
 
@@ -1541,6 +1527,52 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     final effectiveMax = maxDurMs > 0 ? maxDurMs : double.infinity;
     final double clampedMs = targetMs.clamp(0.0, effectiveMax);
     final targetDuration = Duration(milliseconds: clampedMs.round());
+
+    // Update UI immediately for instant responsive feedback
+    setState(() {
+      _position = targetDuration;
+      _savedPlaybackPosition = targetDuration;
+      _isDragging = false;
+      _isSeeking = true;
+      _isBuffering = true;
+      _seekErrorMessage = null;
+      _lastAttemptedSeekMs = clampedMs;
+    });
+
+    _pendingSeekTargetMs = clampedMs;
+    _pendingSeekPlayAfter = shouldPlay;
+
+    if (_isSeekExecuting) {
+      // Coalescing: an asynchronous seek is already in flight.
+      // The pending target is recorded; the running loop will pick it up
+      // immediately after the current seek finishes, preventing overlapping
+      // requests and network pipeline aborts on iOS Safari.
+      debugPrint('[VideoPlayerModal][$_sessionId] Coalescing seek to ${clampedMs}ms while seek in flight');
+      return;
+    }
+
+    _isSeekExecuting = true;
+    try {
+      while (_pendingSeekTargetMs != null && mounted) {
+        final targetToExecute = _pendingSeekTargetMs!;
+        _pendingSeekTargetMs = null;
+        final playAfter = _pendingSeekPlayAfter ?? shouldPlay;
+        _pendingSeekPlayAfter = null;
+
+        await _executeSerializedSeek(targetToExecute, shouldPlay: playAfter);
+      }
+    } finally {
+      _isSeekExecuting = false;
+    }
+  }
+
+  Future<void> _executeSerializedSeek(double clampedMs, {required bool shouldPlay}) async {
+    final seekId = ++_activeSeekId;
+    final seekClock = Stopwatch()..start();
+    var safetyTimerFired = false;
+    final targetDuration = Duration(milliseconds: clampedMs.round());
+
+    debugPrint('[SeekLifecycle][$seekId] seek_start targetMs=$clampedMs shouldPlay=$shouldPlay');
 
     if (_isAndroidNativePlayer) {
       final value = _controller!.value;
@@ -1554,21 +1586,10 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       );
     }
 
-    setState(() {
-      _position = targetDuration;
-      _savedPlaybackPosition = targetDuration;
-      _isDragging = false;
-      _isSeeking = true;
-      _isBuffering = true;
-      _seekErrorMessage = null;
-      _lastAttemptedSeekMs = clampedMs;
-    });
-
     _seekSafetyTimer?.cancel();
-    // The tracker decides whether a browser seek succeeded; this timer only
-    // releases the browser UI if its seek lifecycle does not settle.
+    // Safety timer: releases the browser UI if seek lifecycle does not settle within 10s
     if (kIsWeb) {
-      _seekSafetyTimer = Timer(const Duration(seconds: 70), () {
+      _seekSafetyTimer = Timer(const Duration(seconds: 10), () {
         if (mounted && _activeSeekId == seekId) {
           safetyTimerFired = true;
           final isSeeking = _webTracker?.isElementSeeking() ?? false;
@@ -1583,10 +1604,10 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       });
     }
 
-    // Failsafe buffering watchdog: auto-clear _isBuffering after 20s max
+    // Failsafe buffering watchdog: auto-clear _isBuffering after 12s max
     // to ensure spinner never traps user if network request completely drops.
     _bufferingWatchdogTimer?.cancel();
-    _bufferingWatchdogTimer = Timer(const Duration(seconds: 20), () {
+    _bufferingWatchdogTimer = Timer(const Duration(seconds: 12), () {
       if (mounted && _isBuffering) {
         setState(() => _isBuffering = false);
       }
@@ -1626,10 +1647,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     } finally {
       final endValue = _controller?.value;
       debugPrint(
-        '[VideoPlayerModal][$_sessionId] seek_end id=$seekId '
-        'elapsedMs=${seekClock.elapsedMilliseconds} success=$seekSuccess '
-        'uiTimeoutFired=$safetyTimerFired '
-        'controllerPositionMs=${endValue?.position.inMilliseconds} '
+        '[SeekLifecycle][$seekId] seek_end elapsedMs=${seekClock.elapsedMilliseconds} '
+        'success=$seekSuccess uiTimeoutFired=$safetyTimerFired '
+        'controllerPosMs=${endValue?.position.inMilliseconds} '
         'isPlaying=${endValue?.isPlaying} isBuffering=${endValue?.isBuffering} '
         'hasError=${endValue?.hasError}',
       );
@@ -1732,6 +1752,12 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     await _handleSeek(targetMs, playAfterSeek: playAfterSeek);
   }
 
+  @visibleForTesting
+  bool get isSeekExecuting => _isSeekExecuting;
+
+  @visibleForTesting
+  double? get pendingSeekTargetMs => _pendingSeekTargetMs;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
@@ -1796,9 +1822,11 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     _seekSafetyTimer?.cancel();
     _bufferingWatchdogTimer?.cancel();
     _skipFeedbackTimer?.cancel();
-    _isSkipInProgress = false;
     _pendingSkipTarget = null;
     _skipWasPlaying = null;
+    _isSeekExecuting = false;
+    _pendingSeekTargetMs = null;
+    _pendingSeekPlayAfter = null;
     _centerControlsInactivityTimer?.cancel();
     _rotationHintTimer?.cancel();
     _fullscreenDebounceTimer?.cancel();
