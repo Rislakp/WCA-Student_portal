@@ -694,12 +694,22 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       }
       _downloadRestrictionsApplied = false;
 
+      final refUri = Uri.tryParse(widget.videoUrl);
+      final bool isDirectS3Host = refUri != null &&
+          refUri.host.toLowerCase().endsWith('.amazonaws.com') &&
+          (refUri.host.toLowerCase().contains('.s3.') ||
+              refUri.host.toLowerCase().startsWith('s3.') ||
+              refUri.host.toLowerCase().contains('s3-'));
+
       resolved = '';
       if (refresh && widget.refreshVideoUrl != null) {
         debugPrint('[VideoPlayerModal][$_sessionId] Refreshing signed URL');
         resolved = await widget.refreshVideoUrl!();
-      } else if (!refresh && widget.videoUrl.isNotEmpty && MediaAccessService.isSignedUrlActive(widget.videoUrl)) {
-        // Fast path: reuse already active, valid signed URL without extra network hop
+      } else if (!refresh &&
+          widget.videoUrl.isNotEmpty &&
+          !isDirectS3Host &&
+          MediaAccessService.isSignedUrlActive(widget.videoUrl)) {
+        // Fast path: reuse already active, valid signed CDN URL without extra network hop
         resolved = widget.videoUrl;
       } else if (widget.urlResolver != null) {
         resolved = await widget.urlResolver!();

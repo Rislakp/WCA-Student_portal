@@ -1,5 +1,14 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:student_frontend/services/auth_service.dart';
 import 'package:student_frontend/services/course_service.dart';
+import 'package:student_frontend/services/media_access_service.dart';
+
+class _TestAuthService extends AuthService {
+  @override
+  Future<String?> getToken() async => 'mock-jwt-token';
+}
 
 void main() {
   group('HLS First Selection and Fallback Tests', () {
@@ -109,6 +118,73 @@ void main() {
           ? hlsVideoUrlPending
           : videoUrl;
       expect(selectedRefFallbackMp4, equals(videoUrl));
+    });
+
+    test('4. Direct .m3u8 URL is selected even when hlsConversionStatus is none or unpopulated', () {
+      const hlsVideoUrl = 'https://media.whitecoat.academy/hls/PHARMACY-4/1792646336243-cd382b58-b74b-439b-a662-4ee16630dd1e-PHARMACY-4.m3u8';
+      const hlsConversionStatus = 'none'; // Unpopulated or none
+      final hlsReference = hlsVideoUrl.trim();
+      final normalizedHlsStatus = hlsConversionStatus.trim().toLowerCase();
+      final bool isDirectM3u8 = hlsReference.split('?').first.toLowerCase().endsWith('.m3u8');
+      final bool isCompletedStatus = normalizedHlsStatus == 'completed' ||
+          normalizedHlsStatus == 'ready' ||
+          normalizedHlsStatus == 'success';
+      final bool hasValidHls = hlsReference.isNotEmpty && (isDirectM3u8 || isCompletedStatus);
+
+      expect(hasValidHls, isTrue);
+      expect(isDirectM3u8, isTrue);
+    });
+
+    test('5. MediaAccessService queries backend and selects HLS stream when called with active MP4 and explicit s3Key', () async {
+      const s3Key = 'videos/1792646336243-cd382b58-b74b-439b-a662-4ee16630dd1e-PHARMACY-4.mp4';
+      final nowEpoch = (DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000) + 3600;
+      final activeMp4SignedUrl = 'https://whitecoat-media-prod.s3.amazonaws.com/$s3Key'
+          '?Expires=$nowEpoch&Signature=fake-sig&Key-Pair-Id=K1234';
+      const hlsPlaylistUrl = 'https://media.whitecoat.academy/hls/PHARMACY-4/1792646336243-cd382b58-b74b-439b-a662-4ee16630dd1e-PHARMACY-4.m3u8';
+
+      var backendCalled = false;
+      final service = MediaAccessService(
+        authService: _TestAuthService(),
+        client: MockClient((request) async {
+          backendCalled = true;
+          expect(request.url.queryParameters['s3Key'], equals(s3Key));
+          return http.Response(
+            '{"success":true,"playbackType":"hls","hlsConversionStatus":"COMPLETED","url":"$hlsPlaylistUrl"}',
+            200,
+          );
+        }),
+      );
+
+      final resolved = await service.resolveMediaUrl(
+        activeMp4SignedUrl,
+        s3Key: s3Key,
+        courseId: 'CRS-TEST-1',
+      );
+
+      expect(backendCalled, isTrue);
+      expect(resolved, equals(hlsPlaylistUrl));
+      expect(resolved.endsWith('.m3u8'), isTrue);
+    });
+
+    test('6. MediaAccessService falls back safely to active MP4 reference when backend media-access endpoint fails', () async {
+      const s3Key = 'videos/pharma-fallback.mp4';
+      final nowEpoch = (DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000) + 3600;
+      final activeMp4SignedUrl = 'https://whitecoat-media-prod.s3.amazonaws.com/$s3Key'
+          '?Expires=$nowEpoch&Signature=fake-sig&Key-Pair-Id=K1234';
+
+      final service = MediaAccessService(
+        authService: _TestAuthService(),
+        client: MockClient((_) async => http.Response('Service Unavailable', 503)),
+      );
+
+      final resolved = await service.resolveMediaUrl(
+        activeMp4SignedUrl,
+        s3Key: s3Key,
+        courseId: 'CRS-FAIL-TEST',
+      );
+
+      // Successfully fell back to active signed MP4 instead of throwing unhandled exception
+      expect(resolved, equals(activeMp4SignedUrl));
     });
   });
 }

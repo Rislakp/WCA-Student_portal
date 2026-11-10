@@ -129,12 +129,29 @@ class CourseService {
       }
     }
 
+    final hlsMasterUrl = (item['hlsMasterUrl'] ??
+            item['hlsPlaybackUrl'] ??
+            nested['hlsMasterUrl'] ??
+            nested['hlsPlaybackUrl'])
+        ?.toString()
+        .trim();
+    final hlsConversionStatus = (item['hlsConversionStatus'] ??
+            nested['hlsConversionStatus'])
+        ?.toString()
+        .trim();
+    final playbackType = (item['playbackType'] ?? nested['playbackType'])
+        ?.toString()
+        .trim();
+
     return {
       ...item,
       if (reference.isNotEmpty) 'url': reference,
       if (resolvedS3Key.isNotEmpty) 's3Key': resolvedS3Key,
       if (resolvedStorageProvider != null)
         'storageProvider': resolvedStorageProvider,
+      if (hlsMasterUrl != null && hlsMasterUrl.isNotEmpty) 'hlsMasterUrl': hlsMasterUrl,
+      if (hlsConversionStatus != null && hlsConversionStatus.isNotEmpty) 'hlsConversionStatus': hlsConversionStatus,
+      if (playbackType != null && playbackType.isNotEmpty) 'playbackType': playbackType,
     };
   }
 
@@ -360,6 +377,10 @@ class CourseService {
         'hlsMasterUrl',
         'hls_master_url',
         'hlsMasterPlaylistUrl',
+        'hlsPlaybackUrl',
+        'hls_playback_url',
+        'playbackType',
+        'playback_type',
         'hlsS3Key',
         'hls_s3_key',
         'hlsConversionStatus',

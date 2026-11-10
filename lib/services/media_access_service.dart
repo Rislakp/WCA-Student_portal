@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 
 import 'package:http/http.dart' as http;
 import 'package:student_frontend/core/constants/api_constants.dart';
@@ -237,6 +238,16 @@ class MediaAccessService {
     return DateTime.now().toUtc().isBefore(expiresAt);
   }
 
+  static bool _isVideoExtension(String pathOrUrl) {
+    final clean = pathOrUrl.split('?').first.trim().toLowerCase();
+    return clean.endsWith('.mp4') ||
+        clean.endsWith('.m4v') ||
+        clean.endsWith('.webm') ||
+        clean.endsWith('.mov') ||
+        clean.endsWith('.m3u8') ||
+        clean.endsWith('.ts');
+  }
+
   /// Resolves private S3 media through the backend; other supported media stays
   /// on its existing direct URL path.
   Future<String> resolveVideoUrl(
@@ -261,8 +272,32 @@ class MediaAccessService {
     bool forceRefresh = false,
   }) async {
     final reference = mediaReference.trim();
-    // If not force-refreshing, and the reference is already an active, non-expired signed S3 URL, return it immediately
-    if (!forceRefresh && isSignedUrlActive(reference)) {
+    final cleanRef = reference.split('?').first.toLowerCase();
+    final bool isDirectM3u8 = cleanRef.endsWith('.m3u8');
+    final bool hasExplicitS3Key = s3Key != null && s3Key.trim().isNotEmpty;
+
+    // Check if the reference points to a direct S3 host or S3 video
+    final uri = Uri.tryParse(reference);
+    final bool isDirectS3Host = uri != null && _isS3Host(uri.host);
+    final bool isCdnHost = uri != null && _isCloudFrontHost(uri.host);
+    final bool isVideoMedia = _isVideoExtension(cleanRef) ||
+        (hasExplicitS3Key && _isVideoExtension(s3Key)) ||
+        (cleanRef.contains('/videos/') || cleanRef.contains('/hls/') || cleanRef.contains('/live_records/'));
+
+    // Critical: Direct S3 video URLs (even if presigned with active SigV4 parameters) must NOT
+    // short-circuit, because direct S3 playback fails on Safari and bypasses CloudFront HLS resolution.
+    // However, if the reference is already an active CloudFront/CDN URL (or active HLS m3u8) or a non-video asset (PDF),
+    // we can safely reuse the active signed URL without an unnecessary backend roundtrip.
+    final bool isDirectS3Video = isDirectS3Host && isVideoMedia;
+
+    // 1. If not force-refreshing, and:
+    //    - reference is already an active signed URL
+    //    - AND NOT a direct S3 video URL that needs HLS/CloudFront conversion
+    //    - AND either it is an active HLS playlist, already on CDN, or not requesting an explicit S3 key
+    if (!forceRefresh &&
+        !isDirectS3Video &&
+        isSignedUrlActive(reference) &&
+        (isDirectM3u8 || isCdnHost || !hasExplicitS3Key && !isVideoMedia)) {
       VideoRequestLogger.logRequest(
         url: reference,
         initiator: 'signed_url_active_direct',
@@ -276,6 +311,16 @@ class MediaAccessService {
       storageProvider: storageProvider,
       s3Key: s3Key,
     );
+
+    // 2. If reference is NOT an S3 asset (e.g. Cloudinary, external CDN) but already active, return it immediately
+    if (key == null && !forceRefresh && isSignedUrlActive(reference)) {
+      VideoRequestLogger.logRequest(
+        url: reference,
+        initiator: 'signed_url_active_direct',
+        details: 'reused_active_source',
+      );
+      return reference;
+    }
     if (key == null) {
       final cleanRef = reference.split('?').first.toLowerCase();
       final isVideoFile = cleanRef.endsWith('.mp4') ||
@@ -366,6 +411,12 @@ class MediaAccessService {
         details: 'fresh_signed_url_retrieved',
       );
       return resolved;
+    } catch (err) {
+      if (isSignedUrlActive(reference)) {
+        debugPrint('[MediaAccessService] Backend media access fetch error ($err), safely falling back to active media reference');
+        return reference;
+      }
+      rethrow;
     } finally {
       if (!_isMockClient) {
         _inFlightRequests.remove(cacheKey);
@@ -409,6 +460,10 @@ class MediaAccessService {
       throw Exception('The server could not authorize this media.');
     }
     final signedUrl = (decoded['url'] ?? '').toString().trim();
+    final playbackType = (decoded['playbackType'] ?? '').toString().toLowerCase();
+    if (playbackType == 'hls' || signedUrl.toLowerCase().contains('.m3u8')) {
+      debugPrint('[MediaAccessService] HLS adaptive bitrate stream selected: $signedUrl');
+    }
     final signedUri = Uri.tryParse(signedUrl);
     if (signedUri == null ||
         (signedUri.scheme != 'https' && signedUri.scheme != 'http') ||

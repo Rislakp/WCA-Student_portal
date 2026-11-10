@@ -250,5 +250,43 @@ void main() {
       final result = await service.resolveVideoUrl(activeCfUrl);
       expect(result, activeCfUrl);
     });
+
+    test('routes signed S3 video URL through backend resolver to convert to CloudFront/HLS', () async {
+      final now = DateTime.now().toUtc();
+      final dateStr = '${now.year.toString().padLeft(4, '0')}'
+          '${now.month.toString().padLeft(2, '0')}'
+          '${now.day.toString().padLeft(2, '0')}T'
+          '${now.hour.toString().padLeft(2, '0')}'
+          '${now.minute.toString().padLeft(2, '0')}'
+          '${now.second.toString().padLeft(2, '0')}Z';
+
+      // Presigned direct S3 MP4 URL with valid SigV4 signature
+      final activeS3Mp4 =
+          'https://whitecoat-media-prod.s3.us-east-1.amazonaws.com/videos/lecture-1.mp4'
+          '?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAIOSFODNN7EXAMPLE%2F20261110%2Fus-east-1%2Fs3%2Faws4_request'
+          '&X-Amz-Date=$dateStr&X-Amz-Expires=3600&X-Amz-Signature=dummy-signature';
+
+      expect(MediaAccessService.isSignedUrlActive(activeS3Mp4), isTrue);
+
+      const hlsCloudFrontUrl =
+          'https://media.whitecoat.academy/hls/lecture-1/master.m3u8?Expires=1893456000&Signature=cf-sig&Key-Pair-Id=KCF123';
+
+      var backendCalled = false;
+      final service = MediaAccessService(
+        authService: _FakeAuthService(),
+        client: MockClient((request) async {
+          backendCalled = true;
+          expect(request.url.queryParameters['s3Key'], 'videos/lecture-1.mp4');
+          return http.Response(
+            '{"success":true,"url":"$hlsCloudFrontUrl"}',
+            200,
+          );
+        }),
+      );
+
+      final resolved = await service.resolveVideoUrl(activeS3Mp4);
+      expect(backendCalled, isTrue);
+      expect(resolved, hlsCloudFrontUrl);
+    });
   });
 }

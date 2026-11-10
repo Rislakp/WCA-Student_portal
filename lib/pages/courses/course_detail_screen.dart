@@ -3039,10 +3039,12 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   ? hlsVideoUrl!.trim()
                   : (hlsS3Key ?? '').trim();
               final normalizedHlsStatus = (hlsConversionStatus ?? '').trim().toLowerCase();
+              final bool isDirectM3u8 = hlsReference.split('?').first.toLowerCase().endsWith('.m3u8');
+              final bool isCompletedStatus = normalizedHlsStatus == 'completed' ||
+                  normalizedHlsStatus == 'ready' ||
+                  normalizedHlsStatus == 'success';
               final bool hasValidHls = hlsReference.isNotEmpty &&
-                  (normalizedHlsStatus == 'completed' ||
-                      normalizedHlsStatus == 'ready' ||
-                      normalizedHlsStatus == 'success');
+                  (isDirectM3u8 || isCompletedStatus);
 
               final m4vReference = (iosM4vVideoUrl ?? '').trim().isNotEmpty
                   ? iosM4vVideoUrl!.trim()
@@ -3070,7 +3072,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                       ? m4vReference
                       : (usePlatformFallback ? fallbackReference : primaryReference));
               final selectedS3Key = useHls
-                  ? ((hlsS3Key ?? '').trim().isNotEmpty ? hlsS3Key : s3Key)
+                  ? ((s3Key ?? '').trim().isNotEmpty ? s3Key : hlsS3Key)
                   : (useM4v
                       ? ((iosM4vS3Key ?? '').trim().isNotEmpty ? iosM4vS3Key : s3Key)
                       : (usePlatformFallback ? androidFallbackS3Key : s3Key));
@@ -3112,7 +3114,17 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   ? Duration(seconds: savedProgressSec.round())
                   : null;
 
-              final bool isAlreadyActive =
+              final bool isMediaRefM3u8 =
+                  mediaReference.split('?').first.toLowerCase().endsWith('.m3u8');
+              final refUri = Uri.tryParse(mediaReference);
+              final bool isDirectS3Host = refUri != null &&
+                  refUri.host.toLowerCase().endsWith('.amazonaws.com') &&
+                  (refUri.host.toLowerCase().contains('.s3.') ||
+                      refUri.host.toLowerCase().startsWith('s3.') ||
+                      refUri.host.toLowerCase().contains('s3-'));
+              // S3 video URLs must never skip the backend resolver to ensure HLS/CloudFront routing
+              final bool isAlreadyActive = !isDirectS3Host &&
+                  isMediaRefM3u8 &&
                   MediaAccessService.isSignedUrlActive(mediaReference);
 
               _isOpeningModal = true;

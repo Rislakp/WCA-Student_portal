@@ -345,15 +345,11 @@ void main() {
     testWidgets('9. Closing VideoPlayerModal does not clear active MediaAccessService URL cache',
         (WidgetTester tester) async {
       final nowUtc = DateTime.now().toUtc();
-      final dateStr = '${nowUtc.year.toString().padLeft(4, '0')}'
-          '${nowUtc.month.toString().padLeft(2, '0')}'
-          '${nowUtc.day.toString().padLeft(2, '0')}T'
-          '${nowUtc.hour.toString().padLeft(2, '0')}'
-          '${nowUtc.minute.toString().padLeft(2, '0')}'
-          '${nowUtc.second.toString().padLeft(2, '0')}Z';
+      final expEpoch = (nowUtc.millisecondsSinceEpoch ~/ 1000) + 3600;
 
-      final activeSignedUrl = 'https://whitecoat-media-prod.s3.amazonaws.com/videos/PHARMACY-4.mp4'
-          '?X-Amz-Date=$dateStr&X-Amz-Expires=3600&X-Amz-Signature=test_reopen_cache_sig';
+      // Active signed CloudFront CDN URL (which supports fast-path reuse without S3 short-circuit blocker)
+      final activeSignedUrl = 'https://media.whitecoat.academy/videos/PHARMACY-4.mp4'
+          '?Expires=$expEpoch&Signature=test_reopen_cache_sig&Key-Pair-Id=KFAKE123';
 
       var resolverCallCount = 0;
       Future<String> mockResolver() async {
@@ -375,7 +371,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
 
-      // With active signed URL fast path, urlResolver is not even called
+      // With active signed CDN URL fast path, urlResolver is not even called
       expect(resolverCallCount, equals(0));
 
       // Unmount modal (simulating user closing the player)
