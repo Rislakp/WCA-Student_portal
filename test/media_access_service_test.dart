@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -169,4 +170,85 @@ void main() {
     expect((pdfs.single as Map)['storageProvider'], 's3');
   });
 
+  group('CloudFront Signed URL and Host Compatibility', () {
+    test('extracts expiration from CloudFront canned policy signed URL', () {
+      final nowEpoch = (DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000) + 3600;
+      final cfUrl =
+          'https://media.whitecoat.academy/videos/test-video.mp4?Expires=$nowEpoch&Signature=fake-sig&Key-Pair-Id=KFAKE1234';
+
+      final expiration = MediaAccessService.getSignedUrlExpiration(cfUrl);
+      expect(expiration, isNotNull);
+      expect(expiration!.millisecondsSinceEpoch ~/ 1000, nowEpoch);
+      expect(MediaAccessService.isSignedUrlActive(cfUrl), isTrue);
+    });
+
+    test('extracts expiration from CloudFront custom policy signed URL', () {
+      final nowEpoch = (DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000) + 7200;
+      final policyJson =
+          '{"Statement":[{"Resource":"https://media.whitecoat.academy/*","Condition":{"DateLessThan":{"AWS:EpochTime":$nowEpoch}}}]}';
+      final base64Policy = base64Url.encode(utf8.encode(policyJson));
+      final cfUrl =
+          'https://media.whitecoat.academy/videos/custom-policy.mp4?Policy=$base64Policy&Signature=fake-sig&Key-Pair-Id=KFAKE1234';
+
+      final expiration = MediaAccessService.getSignedUrlExpiration(cfUrl);
+      expect(expiration, isNotNull);
+      expect(expiration!.millisecondsSinceEpoch ~/ 1000, nowEpoch);
+      expect(MediaAccessService.isSignedUrlActive(cfUrl), isTrue);
+    });
+
+    test('detects expired CloudFront signed URL', () {
+      final pastEpoch = (DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000) - 300;
+      final cfUrl =
+          'https://d111111abcdef8.cloudfront.net/videos/old-video.mp4?Expires=$pastEpoch&Signature=fake-sig&Key-Pair-Id=KFAKE1234';
+
+      final expiration = MediaAccessService.getSignedUrlExpiration(cfUrl);
+      expect(expiration, isNotNull);
+      expect(MediaAccessService.isSignedUrlActive(cfUrl), isFalse);
+    });
+
+    test('resolves S3 key from media.whitecoat.academy and cloudfront.net CDN URLs', () async {
+      var backendCallCount = 0;
+      const expectedKey = 'videos/recorded-lecture-2026.mp4';
+      const freshSignedUrl =
+          'https://media.whitecoat.academy/$expectedKey?Expires=1893456000&Signature=fresh-sig&Key-Pair-Id=KFAKE1234';
+
+      final service = MediaAccessService(
+        authService: _FakeAuthService(),
+        client: MockClient((request) async {
+          backendCallCount++;
+          expect(request.url.queryParameters['s3Key'], expectedKey);
+          return http.Response(
+            '{"success":true,"url":"$freshSignedUrl"}',
+            200,
+          );
+        }),
+      );
+
+      // Raw CloudFront custom domain URL (unsigned or needing refresh)
+      const rawCfCustomUrl = 'https://media.whitecoat.academy/videos/recorded-lecture-2026.mp4';
+      final res1 = await service.resolveVideoUrl(rawCfCustomUrl, forceRefresh: true);
+      expect(res1, freshSignedUrl);
+
+      // Raw cloudfront.net distribution URL
+      const rawCfDistUrl = 'https://d5b4d735925be.cloudfront.net/videos/recorded-lecture-2026.mp4';
+      final res2 = await service.resolveVideoUrl(rawCfDistUrl, forceRefresh: true);
+      expect(res2, freshSignedUrl);
+
+      expect(backendCallCount, 2);
+    });
+
+    test('retains active CloudFront signed URL directly without backend roundtrip', () async {
+      final nowEpoch = (DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000) + 1800;
+      final activeCfUrl =
+          'https://media.whitecoat.academy/videos/active.mp4?Expires=$nowEpoch&Signature=active-sig&Key-Pair-Id=KFAKE1234';
+
+      final service = MediaAccessService(
+        authService: _FakeAuthService(),
+        client: MockClient((_) async => throw StateError('Backend must not be called')),
+      );
+
+      final result = await service.resolveVideoUrl(activeCfUrl);
+      expect(result, activeCfUrl);
+    });
+  });
 }

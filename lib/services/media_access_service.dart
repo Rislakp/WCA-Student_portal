@@ -117,41 +117,119 @@ class MediaAccessService {
     _inFlightRequests.remove(refKey);
   }
 
-  /// Extracts the expiration DateTime for a signed S3 SigV4 URL, or null if unparseable.
+  /// Extracts the expiration DateTime for a signed S3 SigV4 URL or CloudFront Signed URL,
+  /// or null if unparseable / unsigned.
   static DateTime? getSignedUrlExpiration(String url) {
     final trimmed = url.trim();
     if (trimmed.isEmpty) return null;
     final uri = Uri.tryParse(trimmed);
-    if (uri == null || uri.scheme != 'https' || !_isS3Host(uri.host)) {
+    if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http')) {
+      return null;
+    }
+    if (!_isKnownMediaHost(uri.host)) {
       return null;
     }
     final q = uri.queryParameters;
-    if (!q.containsKey('X-Amz-Signature') || !q.containsKey('X-Amz-Expires')) {
-      return null;
-    }
-    final dateStr = q['X-Amz-Date'];
-    final expiresSecStr = q['X-Amz-Expires'];
-    if (dateStr == null || expiresSecStr == null) return null;
 
-    final expiresSec = int.tryParse(expiresSecStr);
-    if (expiresSec == null) return null;
-
-    try {
-      if (dateStr.length < 15) return null;
-      final year = int.parse(dateStr.substring(0, 4));
-      final month = int.parse(dateStr.substring(4, 6));
-      final day = int.parse(dateStr.substring(6, 8));
-      final hour = int.parse(dateStr.substring(9, 11));
-      final minute = int.parse(dateStr.substring(11, 13));
-      final second = int.parse(dateStr.substring(13, 15));
-      final signedAt = DateTime.utc(year, month, day, hour, minute, second);
-      return signedAt.add(Duration(seconds: expiresSec));
-    } catch (_) {
-      return null;
+    // 1. CloudFront Canned Policy Signed URL (Key-Pair-Id, Signature, and Expires)
+    if (q.containsKey('Key-Pair-Id') && q.containsKey('Signature') && q.containsKey('Expires')) {
+      final expSecStr = q['Expires'];
+      if (expSecStr != null) {
+        final expSec = int.tryParse(expSecStr);
+        if (expSec != null) {
+          return DateTime.fromMillisecondsSinceEpoch(expSec * 1000, isUtc: true);
+        }
+      }
     }
+
+    // 2. CloudFront Custom Policy Signed URL (Key-Pair-Id, Signature, and Policy)
+    if (q.containsKey('Key-Pair-Id') && q.containsKey('Signature') && q.containsKey('Policy')) {
+      final policyRaw = q['Policy'];
+      if (policyRaw != null) {
+        final policyExp = _extractCloudFrontPolicyExpiration(policyRaw);
+        if (policyExp != null) {
+          return policyExp;
+        }
+      }
+    }
+
+    // 3. AWS S3 SigV4 Signed URL (X-Amz-Signature, X-Amz-Expires, and X-Amz-Date)
+    if (q.containsKey('X-Amz-Signature') && q.containsKey('X-Amz-Expires')) {
+      final dateStr = q['X-Amz-Date'];
+      final expiresSecStr = q['X-Amz-Expires'];
+      if (dateStr != null && expiresSecStr != null) {
+        final expiresSec = int.tryParse(expiresSecStr);
+        if (expiresSec != null) {
+          try {
+            if (dateStr.length >= 15) {
+              final year = int.parse(dateStr.substring(0, 4));
+              final month = int.parse(dateStr.substring(4, 6));
+              final day = int.parse(dateStr.substring(6, 8));
+              final hour = int.parse(dateStr.substring(9, 11));
+              final minute = int.parse(dateStr.substring(11, 13));
+              final second = int.parse(dateStr.substring(13, 15));
+              final signedAt = DateTime.utc(year, month, day, hour, minute, second);
+              return signedAt.add(Duration(seconds: expiresSec));
+            }
+          } catch (_) {
+            return null;
+          }
+        }
+      }
+    }
+
+    return null;
   }
 
-  /// Checks if a given S3 URL is already signed with active (unexpired) SigV4 credentials.
+  /// Parses the EpochTime from a CloudFront base64 / base64url-encoded JSON policy.
+  static DateTime? _extractCloudFrontPolicyExpiration(String policyParam) {
+    try {
+      var normalized = policyParam.replaceAll('-', '+').replaceAll('_', '/');
+      while (normalized.length % 4 != 0) {
+        normalized += '=';
+      }
+      final decodedJson = utf8.decode(base64Decode(normalized));
+      final dynamic parsed = jsonDecode(decodedJson);
+      if (parsed is Map<String, dynamic>) {
+        final statement = parsed['Statement'];
+        if (statement is List && statement.isNotEmpty) {
+          final first = statement.first;
+          if (first is Map<String, dynamic>) {
+            final condition = first['Condition'];
+            if (condition is Map<String, dynamic>) {
+              final dateLessThan = condition['DateLessThan'];
+              if (dateLessThan is Map<String, dynamic>) {
+                final epoch = dateLessThan['AWS:EpochTime'];
+                if (epoch is num) {
+                  return DateTime.fromMillisecondsSinceEpoch(
+                    (epoch * 1000).toInt(),
+                    isUtc: true,
+                  );
+                }
+              }
+            }
+          }
+        }
+      }
+    } catch (_) {
+      // Fall through to regex extraction if JSON structure varies
+      try {
+        final match = RegExp(r'"AWS:EpochTime"\s*:\s*(\d+)').firstMatch(
+          utf8.decode(base64Decode(policyParam.replaceAll('-', '+').replaceAll('_', '/'))),
+        );
+        if (match != null) {
+          final epochSec = int.tryParse(match.group(1)!);
+          if (epochSec != null) {
+            return DateTime.fromMillisecondsSinceEpoch(epochSec * 1000, isUtc: true);
+          }
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  /// Checks if a given media URL is already signed with active (unexpired) credentials
+  /// (supports both AWS S3 SigV4 and AWS CloudFront signed URLs).
   static bool isSignedUrlActive(String url, {Duration buffer = const Duration(minutes: 2)}) {
     final expiration = getSignedUrlExpiration(url);
     if (expiration == null) return false;
@@ -374,6 +452,18 @@ class MediaAccessService {
         (lower.contains('.s3.') || lower.startsWith('s3.') || lower.contains('s3-'));
   }
 
+  static bool _isCloudFrontHost(String host) {
+    final lower = host.toLowerCase();
+    return lower == 'media.whitecoat.academy' ||
+        lower.endsWith('.media.whitecoat.academy') ||
+        lower == 'cloudfront.net' ||
+        lower.endsWith('.cloudfront.net');
+  }
+
+  static bool _isKnownMediaHost(String host) {
+    return _isS3Host(host) || _isCloudFrontHost(host);
+  }
+
   static bool _looksLikeS3Key(String value) {
     final clean = _cleanKey(value);
     return _s3MediaPrefixes.any(clean.startsWith) &&
@@ -409,8 +499,8 @@ class MediaAccessService {
         return _cleanKey(segments.skip(prefixIndex).join('/'));
       }
       final isS3Uri = uri.scheme == 's3';
-      final isS3Host = _isS3Host(uri.host);
-      if (isS3Uri || isS3Host) {
+      final isKnownHost = _isKnownMediaHost(uri.host);
+      if (isS3Uri || isKnownHost) {
         return _cleanKey(
           Uri.decodeComponent(uri.path.replaceFirst(RegExp(r'^/'), '')),
         );
