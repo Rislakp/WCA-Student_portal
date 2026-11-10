@@ -913,6 +913,10 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       final isSafari = kIsWeb && WebMediaEventTracker.isSafariOrIos();
       final isIosDevice = (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) || isSafari;
       final errStr = e.toString();
+      final isProcessingError = errStr.contains('VideoProcessingException') ||
+          errStr.contains('being optimized') ||
+          errStr.contains('being processed') ||
+          errStr.contains('adaptive streaming');
       final isFormatError = errStr.contains('MEDIA_ERR_SRC_NOT_SUPPORTED') ||
           errStr.contains('code 4') ||
           errStr.contains('Failed to load') ||
@@ -920,6 +924,26 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           errStr.contains('-11828') ||
           errStr.contains('-11821') ||
           (isIosDevice && isWebm);
+
+      if (isProcessingError) {
+        await _controller?.dispose();
+        _controller = null;
+        _webTracker?.dispose();
+        _webTracker = null;
+        if (mounted) {
+          final friendlyMsg = _formatFriendlyErrorMessage(
+            e.toString(),
+            isWebm: isWebm,
+            isSafariOrIos: isIosDevice,
+          );
+          setState(() {
+            _hasError = true;
+            _isRetrying = false;
+            _errorMessage = friendlyMsg;
+          });
+        }
+        return;
+      }
 
       if (isIosDevice && isWebm) {
         await _controller?.dispose();
@@ -2410,6 +2434,12 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
 
     if (lower.isEmpty) {
       return 'Unable to play video. Tap Retry to reconnect.';
+    }
+
+    if (lower.contains('optimizing') ||
+        lower.contains('being processed') ||
+        lower.contains('videoprocessingexception')) {
+      return raw.isNotEmpty ? raw : 'Video is currently being optimized for adaptive streaming. Please check back shortly.';
     }
 
     if (isWebm &&
