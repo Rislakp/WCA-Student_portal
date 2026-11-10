@@ -398,11 +398,11 @@ class WebMediaEventTracker {
             if (!video || video.nodeName !== 'VIDEO') return;
 
             try {
-              if (video.crossOrigin !== 'use-credentials') {
-                video.crossOrigin = 'use-credentials';
+              if (video.crossOrigin !== 'anonymous') {
+                video.crossOrigin = 'anonymous';
               }
-              if (video.getAttribute('crossorigin') !== 'use-credentials') {
-                video.setAttribute('crossorigin', 'use-credentials');
+              if (video.getAttribute('crossorigin') !== 'anonymous') {
+                video.setAttribute('crossorigin', 'anonymous');
               }
               if (video.getAttribute('playsinline') !== 'true') {
                 video.setAttribute('playsinline', 'true');
@@ -609,8 +609,8 @@ class WebMediaEventTracker {
           _attachedElement!.preload = desiredPreload;
         }
         try {
-          _attachedElement!.crossOrigin = 'use-credentials';
-          _attachedElement!.setAttribute('crossorigin', 'use-credentials');
+          _attachedElement!.crossOrigin = 'anonymous';
+          _attachedElement!.setAttribute('crossorigin', 'anonymous');
         } catch (_) {}
         // Ensure inline playback on iOS / mobile WebKit
         _attachedElement!.setAttribute('playsinline', 'true');
@@ -625,8 +625,8 @@ class WebMediaEventTracker {
           dyn.preload = desiredPreload;
         }
         try {
-          dyn.crossOrigin = 'use-credentials';
-          dyn.setAttribute('crossorigin', 'use-credentials');
+          dyn.crossOrigin = 'anonymous';
+          dyn.setAttribute('crossorigin', 'anonymous');
         } catch (_) {}
         try {
           dyn.setAttribute('playsinline', 'true');
