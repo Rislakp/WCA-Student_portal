@@ -3076,6 +3076,12 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   ? androidFallbackVideoUrl!.trim()
                   : (androidFallbackS3Key ?? '').trim();
 
+              final m4vReference = (iosM4vVideoUrl ?? '').trim().isNotEmpty
+                  ? iosM4vVideoUrl!.trim()
+                  : (iosM4vS3Key ?? '').trim();
+              final bool hasValidM4v = m4vReference.isNotEmpty &&
+                  (m4vConversionStatus ?? '').trim().toLowerCase() != 'failed';
+
               final hlsReference = (hlsVideoUrl ?? '').trim().isNotEmpty
                   ? hlsVideoUrl!.trim()
                   : (hlsS3Key ?? '').trim();
