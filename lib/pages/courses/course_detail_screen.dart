@@ -2899,16 +2899,6 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
     required String itemId,
     int? partIndex,
   }) {
-    final hlsRef = (hlsVideoUrl ?? '').trim().isNotEmpty
-        ? hlsVideoUrl!.trim()
-        : (hlsS3Key ?? '').trim();
-    final normHlsStatus = (hlsConversionStatus ?? '').trim().toLowerCase();
-    final bool directM3u8 = hlsRef.split('?').first.toLowerCase().endsWith('.m3u8');
-    final bool completedStatus = normHlsStatus == 'completed' ||
-        normHlsStatus == 'ready' ||
-        normHlsStatus == 'success';
-    final bool isHlsStreamReady = directM3u8 || completedStatus;
-
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -2923,26 +2913,17 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             width: 34,
             height: 34,
             decoration: BoxDecoration(
-              color: isEnrolled
-                  ? (isHlsStreamReady
-                      ? AppColors.primaryLight
-                      : const Color(0xFFFEF3C7))
-                  : const Color(0xFFF1F5F9),
+              color:
+                  isEnrolled ? AppColors.primaryLight : const Color(0xFFF1F5F9),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Center(
               child: Icon(
                 isEnrolled
-                    ? (isHlsStreamReady
-                        ? Icons.play_circle_fill_rounded
-                        : Icons.hourglass_top_rounded)
+                    ? Icons.play_circle_fill_rounded
                     : Icons.lock_outline_rounded,
                 size: 20,
-                color: isEnrolled
-                    ? (isHlsStreamReady
-                        ? AppColors.primary
-                        : const Color(0xFFD97706))
-                    : AppColors.textMuted,
+                color: isEnrolled ? AppColors.primary : AppColors.textMuted,
               ),
             ),
           ),
@@ -2960,7 +2941,6 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   ),
                 ),
                 if (partIndex != null ||
-                    (isEnrolled && !isHlsStreamReady) ||
                     (subtitle.trim().isNotEmpty &&
                         subtitle.trim() != '0' &&
                         subtitle.trim() != '0 min' &&
@@ -2992,27 +2972,6 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                             ),
                           ),
                         ),
-                      if (isEnrolled && !isHlsStreamReady) ...[
-                        if (partIndex != null) const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFEF3C7),
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(color: const Color(0xFFFDE68A)),
-                          ),
-                          child: Text(
-                            'OPTIMIZING STREAM',
-                            style: GoogleFonts.inter(
-                              fontSize: 9.5,
-                              fontWeight: FontWeight.w700,
-                              color: const Color(0xFFB45309),
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                        ),
-                      ],
                       if (partIndex != null &&
                           subtitle.trim().isNotEmpty &&
                           subtitle.trim() != '0' &&
@@ -3076,12 +3035,6 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   ? androidFallbackVideoUrl!.trim()
                   : (androidFallbackS3Key ?? '').trim();
 
-              final m4vReference = (iosM4vVideoUrl ?? '').trim().isNotEmpty
-                  ? iosM4vVideoUrl!.trim()
-                  : (iosM4vS3Key ?? '').trim();
-              final bool hasValidM4v = m4vReference.isNotEmpty &&
-                  (m4vConversionStatus ?? '').trim().toLowerCase() != 'failed';
-
               final hlsReference = (hlsVideoUrl ?? '').trim().isNotEmpty
                   ? hlsVideoUrl!.trim()
                   : (hlsS3Key ?? '').trim();
@@ -3093,35 +3046,41 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               final bool hasValidHls = hlsReference.isNotEmpty &&
                   (isDirectM3u8 || isCompletedStatus);
 
-              // Standardized Playback Architecture:
-              // All student course video playback MUST use AWS CloudFront CDN + HLS streaming.
-              // Direct S3 MP4 progressive playback is strictly eliminated.
-              // If HLS conversion is pending or not ready, notify the student rather than
-              // falling back to raw S3 MP4 (which freezes playback on seek on iOS).
-              if (!hasValidHls) {
-                final isProcessing = normalizedHlsStatus == 'processing' ||
-                    normalizedHlsStatus == 'pending' ||
-                    normalizedHlsStatus == 'submitted' ||
-                    normalizedHlsStatus == 'in_progress' ||
-                    normalizedHlsStatus.isEmpty;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      isProcessing
-                          ? 'Video "$title" is currently being optimized for adaptive streaming. Please check back shortly.'
-                          : 'Video stream is currently being prepared. Please check back shortly.',
-                    ),
-                    backgroundColor: const Color(0xFF1E293B),
-                    behavior: SnackBarBehavior.floating,
-                    duration: const Duration(seconds: 4),
-                  ),
-                );
-                return;
-              }
+              final m4vReference = (iosM4vVideoUrl ?? '').trim().isNotEmpty
+                  ? iosM4vVideoUrl!.trim()
+                  : (iosM4vS3Key ?? '').trim();
+              final hasValidM4v = isIos &&
+                  m4vReference.isNotEmpty &&
+                  (m4vConversionStatus ?? '').toLowerCase() != 'failed';
 
-              final mediaReference = hlsReference;
-              final selectedS3Key = (s3Key ?? '').trim().isNotEmpty ? s3Key : hlsS3Key;
-              final selectedStorageProvider = hlsStorageProvider ?? storageProvider;
+              // Selection hierarchy:
+              // 1. Prefer completed HLS master playlist (ABR segmented streaming, avoids 465MB full MP4 download)
+              // 2. On iOS: Prioritize converted FastStart M4V rendition when ready.
+              // 3. If HLS/M4V is pending/failed or on Android/Web:
+              //    - If primary is WebM: use verified MP4 fallback.
+              //    - Otherwise: use primary MP4.
+              final bool useHls = hasValidHls;
+              final bool useM4v = !useHls && hasValidM4v;
+              final bool usePlatformFallback = !useHls &&
+                  !useM4v &&
+                  primaryIsWebm &&
+                  fallbackReference.isNotEmpty;
+
+              final mediaReference = useHls
+                  ? hlsReference
+                  : (useM4v
+                      ? m4vReference
+                      : (usePlatformFallback ? fallbackReference : primaryReference));
+              final selectedS3Key = useHls
+                  ? ((s3Key ?? '').trim().isNotEmpty ? s3Key : hlsS3Key)
+                  : (useM4v
+                      ? ((iosM4vS3Key ?? '').trim().isNotEmpty ? iosM4vS3Key : s3Key)
+                      : (usePlatformFallback ? androidFallbackS3Key : s3Key));
+              final selectedStorageProvider = useHls
+                  ? (hlsStorageProvider ?? storageProvider)
+                  : (useM4v
+                      ? (iosM4vStorageProvider ?? storageProvider)
+                      : (usePlatformFallback ? androidFallbackStorageProvider : storageProvider));
               final effectiveCourseId =
                   _course.courseId.isNotEmpty ? _course.courseId : _course.id;
 

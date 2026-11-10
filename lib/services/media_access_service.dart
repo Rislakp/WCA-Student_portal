@@ -443,16 +443,6 @@ class MediaAccessService {
       },
     );
     if (response.statusCode != 200) {
-      if (response.statusCode == 409 || response.statusCode == 422) {
-        String msg = 'Video is currently being optimized for adaptive streaming. Please check back shortly.';
-        try {
-          final decodedError = jsonDecode(response.body);
-          if (decodedError is Map && decodedError['message'] != null) {
-            msg = decodedError['message'].toString();
-          }
-        } catch (_) {}
-        throw VideoProcessingException(msg);
-      }
       switch (response.statusCode) {
         case 401:
           throw Exception('Your session expired. Please log in again.');
@@ -467,10 +457,7 @@ class MediaAccessService {
 
     final decoded = jsonDecode(response.body);
     if (decoded is! Map<String, dynamic> || decoded['success'] != true) {
-      final msg = decoded is Map && decoded['message'] != null
-          ? decoded['message'].toString()
-          : 'The server could not authorize this media.';
-      throw Exception(msg);
+      throw Exception('The server could not authorize this media.');
     }
     final signedUrl = (decoded['url'] ?? '').toString().trim();
     final playbackType = (decoded['playbackType'] ?? '').toString().toLowerCase();
@@ -586,12 +573,4 @@ class MediaAccessService {
   }
 
   static String _cleanKey(String key) => key.replaceFirst(RegExp(r'^/+'), '');
-}
-
-class VideoProcessingException implements Exception {
-  final String message;
-  const VideoProcessingException(this.message);
-
-  @override
-  String toString() => message;
 }
