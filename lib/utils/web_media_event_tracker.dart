@@ -410,12 +410,10 @@ class WebMediaEventTracker {
             if (!video || video.nodeName !== 'VIDEO') return;
 
             try {
-              if (video.crossOrigin !== 'anonymous') {
-                video.crossOrigin = 'anonymous';
+              if (video.hasAttribute('crossorigin')) {
+                video.removeAttribute('crossorigin');
               }
-              if (video.getAttribute('crossorigin') !== 'anonymous') {
-                video.setAttribute('crossorigin', 'anonymous');
-              }
+              video.crossOrigin = null;
               if (video.getAttribute('playsinline') !== 'true') {
                 video.setAttribute('playsinline', 'true');
               }
@@ -630,8 +628,10 @@ class WebMediaEventTracker {
           _attachedElement!.preload = desiredPreload;
         }
         try {
-          _attachedElement!.crossOrigin = 'anonymous';
-          _attachedElement!.setAttribute('crossorigin', 'anonymous');
+          if (_attachedElement!.hasAttribute('crossorigin')) {
+            _attachedElement!.removeAttribute('crossorigin');
+          }
+          _attachedElement!.crossOrigin = null;
         } catch (_) {}
         // Ensure inline playback on iOS / mobile WebKit
         _attachedElement!.setAttribute('playsinline', 'true');
@@ -646,8 +646,8 @@ class WebMediaEventTracker {
           dyn.preload = desiredPreload;
         }
         try {
-          dyn.crossOrigin = 'anonymous';
-          dyn.setAttribute('crossorigin', 'anonymous');
+          dyn.removeAttribute?.call('crossorigin');
+          dyn.crossOrigin = null;
         } catch (_) {}
         try {
           dyn.setAttribute('playsinline', 'true');
@@ -1839,7 +1839,7 @@ class WebMediaEventTracker {
 
           // Frame is ready when the element is no longer seeking,
           // currentTime has arrived near target, and decodable data is present (HAVE_CURRENT_DATA)
-          if (!isSeeking && isPositionNearTarget && (rs >= 2 || isDataAvailableForPlayback())) {
+          if (!isSeeking && isPositionNearTarget && (rs >= 2 || isDataAvailableForPlayback() || (rs >= 1 && elapsedMs >= 200))) {
             finish(true);
             return;
           }
