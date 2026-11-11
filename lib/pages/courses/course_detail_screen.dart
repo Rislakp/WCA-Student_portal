@@ -2112,7 +2112,10 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 (vp['subtitle'] ?? vp['duration'] ?? 'HD Video Lecture')
                     .toString();
 
-            if (url.isNotEmpty && !videoParts.any((v) => v['url'] == url)) {
+            if (url.isNotEmpty &&
+                !videoParts.any((v) =>
+                    v['url'] == url ||
+                    (s3Key.isNotEmpty && (v['s3Key'] ?? '').toString() == s3Key))) {
               normalized['url'] = url;
               normalized['s3Key'] = s3Key;
               normalized['storageProvider'] = vp['storageProvider'];
@@ -2134,21 +2137,37 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
       }
     }
 
-    // Direct lesson video URL property if not already added.
-    // Skip if this URL is the meeting link or if it looks like a non-video
-    // resource (PDF, image, document) being misused here.
-    final directVideoUrl = (lesson['videoUrl'] ?? '').toString().trim();
-    if (directVideoUrl.isNotEmpty &&
-        directVideoUrl != meetingUrl &&
-        !_isValidMeetingUrl(directVideoUrl) &&
-        _isVideoUrl(directVideoUrl) &&
-        !videoParts.any((v) => v['url'] == directVideoUrl)) {
-      videoParts.add({
-        'title': lessonTitle,
-        'subtitle':
-            durationOrPages.isNotEmpty ? durationOrPages : 'HD Video Lecture',
-        'url': directVideoUrl,
-      });
+    // Direct lesson video URL property fallback:
+    // Only synthesize a video part from top-level videoUrl when videoParts is empty
+    // (i.e. legacy lessons without an explicit videoParts array). When videoParts is
+    // non-empty, it is the authoritative collection and top-level videoUrl is simply
+    // an alias/rendition pointer for the lesson's primary video.
+    if (videoParts.isEmpty) {
+      final directVideoUrl = (lesson['videoUrl'] ?? '').toString().trim();
+      if (directVideoUrl.isNotEmpty &&
+          directVideoUrl != meetingUrl &&
+          !_isValidMeetingUrl(directVideoUrl) &&
+          _isVideoUrl(directVideoUrl)) {
+        videoParts.add({
+          'title': lessonTitle,
+          'subtitle':
+              durationOrPages.isNotEmpty ? durationOrPages : 'HD Video Lecture',
+          'url': directVideoUrl,
+          's3Key': (lesson['s3Key'] ?? lesson['videoS3Key'] ?? '').toString(),
+          'storageProvider': lesson['storageProvider'],
+          'mp4Url': lesson['mp4Url'] ?? lesson['fallbackMp4Url'] ?? lesson['fallbackVideoUrl'],
+          'mp4S3Key': lesson['mp4S3Key'] ?? lesson['fallbackMp4S3Key'] ?? lesson['fallbackS3Key'],
+          'mp4StorageProvider': lesson['mp4StorageProvider'],
+          'm4vUrl': lesson['m4vUrl'] ?? lesson['iosM4vUrl'] ?? lesson['iosVideoUrl'],
+          'm4vS3Key': lesson['m4vS3Key'] ?? lesson['iosM4vS3Key'],
+          'm4vStorageProvider': lesson['m4vStorageProvider'],
+          'm4vConversionStatus': lesson['m4vConversionStatus'],
+          'hlsUrl': lesson['hlsUrl'] ?? lesson['hlsMasterUrl'] ?? lesson['hlsPlaybackUrl'],
+          'hlsS3Key': lesson['hlsS3Key'],
+          'hlsStorageProvider': lesson['hlsStorageProvider'],
+          'hlsConversionStatus': lesson['hlsConversionStatus'],
+        });
+      }
     }
 
     // 2. Extract PDF Notes & Study Documents
@@ -2208,7 +2227,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 docUrl.toLowerCase().endsWith('.webm') ||
                 docUrl.toLowerCase().endsWith('.mov')) {
               if (docUrl.isNotEmpty &&
-                  !videoParts.any((v) => v['url'] == docUrl)) {
+                  !videoParts.any((v) =>
+                      v['url'] == docUrl ||
+                      (s3Key.isNotEmpty && (v['s3Key'] ?? '').toString() == s3Key))) {
                 videoParts.add({
                   'title': docTitle,
                   'subtitle': 'HD Video Lecture',
@@ -2339,7 +2360,10 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 attUrl.toLowerCase().endsWith('.m4v') ||
                 attUrl.toLowerCase().endsWith('.webm') ||
                 attUrl.toLowerCase().endsWith('.mov')) {
-              if (!videoParts.any((v) => v['url'] == attUrl)) {
+              if (attUrl.isNotEmpty &&
+                  !videoParts.any((v) =>
+                      v['url'] == attUrl ||
+                      (s3Key.isNotEmpty && (v['s3Key'] ?? '').toString() == s3Key))) {
                 videoParts.add({
                   'title': attTitle,
                   'subtitle': 'HD Video Lecture',
