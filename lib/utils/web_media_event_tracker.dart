@@ -88,6 +88,11 @@ class WebMediaEventTracker {
     if (_attachedElement != null) {
       try {
         final dynamic jsEl = _attachedElement;
+        // 1. Check requestVideoFrameCallback count (actual presented frames)
+        if (jsEl.__wca_rvfc_count != null) {
+          final dynamic rvfc = jsEl.__wca_rvfc_count;
+          if (rvfc is num) return rvfc.toInt();
+        }
         if (jsEl.getVideoPlaybackQuality != null) {
           final dynamic q = jsEl.getVideoPlaybackQuality();
           if (q != null && q.totalVideoFrames != null) {
@@ -101,6 +106,10 @@ class WebMediaEventTracker {
     }
     if (_attachedJsElement != null) {
       try {
+        if (_attachedJsElement.__wca_rvfc_count != null) {
+          final dynamic rvfc = _attachedJsElement.__wca_rvfc_count;
+          if (rvfc is num) return rvfc.toInt();
+        }
         final dynamic q = _attachedJsElement.getVideoPlaybackQuality?.call();
         if (q != null && q.totalVideoFrames != null) {
           return (q.totalVideoFrames as num).toInt();
@@ -441,29 +450,38 @@ class WebMediaEventTracker {
             video.addEventListener('canplay', function() {
               canPlayFired = true;
             });
-            if (!canPlayFired && video.readyState >= 1) {
-              setTimeout(function() {
-                if (!canPlayFired && video.readyState >= 1) {
+
+            // Modern iOS Safari (iOS 15.4+) support for requestVideoFrameCallback:
+            // Tracks actual decoded and rendered video frames presented to the compositor.
+            if (typeof video.requestVideoFrameCallback === 'function') {
+              video.__wca_rvfc_count = 0;
+              function onFrameRendered(now, metadata) {
+                video.__wca_rvfc_count = (video.__wca_rvfc_count || 0) + 1;
+                if (!video.paused && !video.ended) {
                   try {
-                    video.dispatchEvent(new Event('canplay'));
+                    video.requestVideoFrameCallback(onFrameRendered);
                   } catch (e) {}
                 }
-              }, 50);
-            }
-            video.addEventListener('canplay_dummy', function() {
-            });
-
-            video.addEventListener('loadedmetadata', function() {
-              if (!canPlayFired && video.readyState >= 1) {
-                setTimeout(function() {
-                  if (!canPlayFired && video.readyState >= 1) {
-                    try {
-                      video.dispatchEvent(new Event('canplay'));
-                    } catch (e) {}
-                  }
-                }, 100);
               }
-            });
+              video.addEventListener('play', function() {
+                try {
+                  video.requestVideoFrameCallback(onFrameRendered);
+                } catch (e) {}
+              });
+              video.addEventListener('playing', function() {
+                try {
+                  video.requestVideoFrameCallback(onFrameRendered);
+                } catch (e) {}
+              });
+              video.addEventListener('seeked', function() {
+                try {
+                  video.requestVideoFrameCallback(onFrameRendered);
+                } catch (e) {}
+              });
+              try {
+                video.requestVideoFrameCallback(onFrameRendered);
+              } catch (e) {}
+            }
           }
 
           try {
@@ -1514,9 +1532,11 @@ class WebMediaEventTracker {
       }
 
       // Grace period after seeking completes: allow hardware decoder time to pre-roll
-      // and synchronize audio-video clocks for large videos before counting frozen ticks
+      // and synchronize audio-video clocks for large videos before counting frozen ticks.
+      // Shortened from 6s to 2s on iOS Safari to rapidly catch desynchronized video frame stalls.
+      final int seekGraceSec = isSafariOrIos() ? 2 : 4;
       if (_lastSeekCompletionTime != null &&
-          DateTime.now().difference(_lastSeekCompletionTime!).inSeconds < 6) {
+          DateTime.now().difference(_lastSeekCompletionTime!).inSeconds < seekGraceSec) {
         _frozenTickCount = 0;
         _frameStallTickCount = 0;
         _watchdogLastTime = curSec;
@@ -1591,8 +1611,8 @@ class WebMediaEventTracker {
           '– triggering safe resync',
         );
         _frameStallTickCount = 0;
-        // On iOS Safari / WebKit: perform safe play resynchronization without altering playback position
-        resyncPlayback();
+        // On iOS Safari / WebKit: perform safe play resynchronization with video pipeline nudge
+        resyncPlayback(isFrameStall: true);
       }
 
       // Decoder clock freeze threshold: allow adequate pre-roll margin for large videos on mobile Safari (8s vs 4s)
@@ -2114,10 +2134,25 @@ class WebMediaEventTracker {
   }
 
   /// Safely resynchronizes playback without resetting the pipeline or aborting byte ranges.
-  /// On iOS Safari / WebKit, calling pause() disrupts hardware decoding; a safe play nudge
-  /// resumes playback without teardown.
-  void resyncPlayback() {
+  /// On iOS Safari / WebKit:
+  /// - Calling pause() disrupts hardware decoding.
+  /// - Calling video.play() on an already playing element is a no-op that does not unwedge
+  ///   a desynchronized AVPlayer video decoder.
+  /// - A non-destructive micro-adjustment (+0.001s) on currentTime forces WebKit's video
+  ///   pipeline to refresh its presentation timestamp and decode the current frame without
+  ///   dropping audio or restarting network sockets.
+  void resyncPlayback({bool isFrameStall = false}) {
     if (_isSeekingInProgress || _isElementSeeking()) return;
+
+    if (isSafariOrIos() && isFrameStall && !isPaused()) {
+      try {
+        final currentSec = _getCurrentTimeSec();
+        if (currentSec.isFinite && currentSec >= 0) {
+          _setCurrentTimeSec(currentSec + 0.001);
+        }
+      } catch (_) {}
+    }
+
     _safePlay();
   }
 

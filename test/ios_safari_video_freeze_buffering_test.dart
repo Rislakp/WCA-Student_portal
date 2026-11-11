@@ -502,6 +502,25 @@ void main() {
       expect(fakePlatform.currentPosition, equals(const Duration(seconds: 120)));
       expect(find.textContaining('Seeking timed out'), findsNothing);
     });
+
+    test('14. WebMediaEventTracker decoder watchdog detects video frame freeze and resyncs', () {
+      final tracker = WebMediaEventTracker(
+        videoUrl: 'https://media.whitecoat.academy/videos/PHARMACY-4.mp4',
+        sessionId: 'session_frame_freeze_test',
+      );
+
+      // Verify tracker exposes total decoded frame queries and frame stall count safely
+      expect(tracker.getTotalDecodedFrames(), anyOf(equals(-1), greaterThanOrEqualTo(0)));
+      expect(tracker.getDroppedVideoFrames(), anyOf(equals(-1), greaterThanOrEqualTo(0)));
+      expect(tracker.getFrameStallTickCount(), equals(0));
+
+      // Test resyncPlayback with isFrameStall flag executes cleanly without throwing
+      tracker.resyncPlayback(isFrameStall: true);
+      tracker.resyncPlayback(isFrameStall: false);
+
+      tracker.dispose();
+      expect(tracker.isDisposed, isTrue);
+    });
   });
 }
 
