@@ -848,13 +848,40 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
               if (!mounted || initId != _activeInitId) return;
               await _webTracker?.waitForAttachment(timeout: const Duration(seconds: 3));
               if (mounted && initId == _activeInitId) {
-                debugPrint('[VideoPlayerModal][$_sessionId] Seeking to resume position ${resumePos.inSeconds}s after element mount');
-                await _seekTo(resumePos);
+                // Ensure media metadata and duration are ready before seeking on reopening
+                if ((_webTracker?.readyState ?? 0) < 1) {
+                  final deadline = DateTime.now().add(const Duration(seconds: 4));
+                  while (mounted &&
+                      initId == _activeInitId &&
+                      (_webTracker?.readyState ?? 0) < 1 &&
+                      DateTime.now().isBefore(deadline)) {
+                    await Future.delayed(const Duration(milliseconds: 50));
+                  }
+                }
+                if (mounted && initId == _activeInitId) {
+                  debugPrint('[VideoPlayerModal][$_sessionId] Seeking to resume position ${resumePos.inSeconds}s after element mount and metadata readiness');
+                  await _seekTo(resumePos);
+                }
               }
             });
           } else {
-            debugPrint('[VideoPlayerModal][$_sessionId] Seeking to resume position ${resumePos.inSeconds}s on native controller');
-            await _seekTo(resumePos);
+            WidgetsBinding.instance.addPostFrameCallback((_) async {
+              if (!mounted || initId != _activeInitId) return;
+              if (_controller != null && (_controller!.value.duration <= Duration.zero)) {
+                final deadline = DateTime.now().add(const Duration(seconds: 4));
+                while (mounted &&
+                    initId == _activeInitId &&
+                    _controller != null &&
+                    (_controller!.value.duration <= Duration.zero) &&
+                    DateTime.now().isBefore(deadline)) {
+                  await Future.delayed(const Duration(milliseconds: 50));
+                }
+              }
+              if (mounted && initId == _activeInitId && _controller != null) {
+                debugPrint('[VideoPlayerModal][$_sessionId] Seeking to resume position ${resumePos.inSeconds}s on native controller');
+                await _seekTo(resumePos);
+              }
+            });
           }
         }
 
@@ -1483,7 +1510,9 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   Future<void> _performSkip(Duration Function(Duration current) calculateTarget) async {
     if (_controller == null || !_isInitialized) return;
 
-    final baseMs = _pendingSeekTargetMs ?? _getCurrentPosition().inMilliseconds.toDouble();
+    final baseMs = _pendingSeekTargetMs ??
+        _pendingSkipTarget?.inMilliseconds.toDouble() ??
+        _getCurrentPosition().inMilliseconds.toDouble();
     final current = Duration(milliseconds: baseMs.round());
     final target = calculateTarget(current);
     final wasPlaying = _skipWasPlaying ?? (_isPlaying || (_controller != null && _controller!.value.isPlaying));
@@ -1491,8 +1520,10 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     _pendingSkipTarget = target;
 
     await _handleSeek(target.inMilliseconds.toDouble(), playAfterSeek: wasPlaying);
-    _skipWasPlaying = null;
-    _pendingSkipTarget = null;
+    if (_pendingSeekTargetMs == null) {
+      _skipWasPlaying = null;
+      _pendingSkipTarget = null;
+    }
   }
 
   Future<void> _seekBackward10() async {
@@ -1573,6 +1604,8 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       }
     } finally {
       _isSeekExecuting = false;
+      _skipWasPlaying = null;
+      _pendingSkipTarget = null;
     }
   }
 
@@ -1632,7 +1665,7 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
       } else {
         _settlingSeekTargetMs = clampedMs;
         _nativeSeekSettleTimer?.cancel();
-        _nativeSeekSettleTimer = Timer(const Duration(seconds: 4), () {
+        _nativeSeekSettleTimer = Timer(const Duration(seconds: 10), () {
           if (mounted && _activeSeekId == seekId) {
             _settlingSeekTargetMs = null;
             if (_isSeeking) {
@@ -1676,55 +1709,58 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
           }
         }
 
-        if (seekSuccess) {
-          setState(() {
-            if (kIsWeb) {
-              _isSeeking = false;
-            }
-            _isBuffering = false;
-            _seekErrorMessage = null;
-            if (!shouldPlay) {
-              _isPlaying = false;
-            }
-          });
+        // Only finalize playback state if no newer seek was queued
+        if (_pendingSeekTargetMs == null) {
+          if (seekSuccess) {
+            setState(() {
+              if (kIsWeb) {
+                _isSeeking = false;
+              }
+              _isBuffering = false;
+              _seekErrorMessage = null;
+              if (!shouldPlay) {
+                _isPlaying = false;
+              }
+            });
 
-          if (shouldPlay) {
-            final isAtEnd = MediaDurationFormatter.isValidDuration(_controller!.value.duration) &&
-                _controller!.value.duration > Duration.zero &&
-                _position >= _controller!.value.duration;
-            // On Web, seekAndPlay() already triggered play() safely on the HTML5 element.
-            // Avoid duplicate _controller.play() calls on Web which trigger WebKit AbortError
-            // and interrupt in-flight media loading on iOS Safari.
-            if (!isAtEnd) {
+            if (shouldPlay) {
+              final isAtEnd = MediaDurationFormatter.isValidDuration(_controller!.value.duration) &&
+                  _controller!.value.duration > Duration.zero &&
+                  _position >= _controller!.value.duration;
+              // On Web, seekAndPlay() already triggered play() safely on the HTML5 element.
+              // Avoid duplicate _controller.play() calls on Web which trigger WebKit AbortError
+              // and interrupt in-flight media loading on iOS Safari.
+              if (!isAtEnd) {
+                if (!kIsWeb) {
+                  await _controller?.play();
+                }
+              }
+              if (mounted) setState(() => _isPlaying = !isAtEnd);
+            } else {
+              // Paused case – seekAndPlay() already called pause() on the tracker.
+              // Mirror state to native controller for consistency.
               if (!kIsWeb) {
-                await _controller?.play();
+                await _controller?.pause();
+              } else {
+                _controller?.pause().catchError((_) {});
+              }
+              if (mounted) {
+                setState(() {
+                  _isPlaying = false;
+                  _isBuffering = false;
+                });
+                _triggerCenterControls();
               }
             }
-            if (mounted) setState(() => _isPlaying = !isAtEnd);
           } else {
-            // Paused case – seekAndPlay() already called pause() on the tracker.
-            // Mirror state to native controller for consistency.
-            if (!kIsWeb) {
-              await _controller?.pause();
-            } else {
-              _controller?.pause().catchError((_) {});
-            }
-            if (mounted) {
-              setState(() {
-                _isPlaying = false;
-                _isBuffering = false;
-              });
-              _triggerCenterControls();
-            }
+            // Seek failed or timed out: never mask failure as a successful seek
+            setState(() {
+              _isSeeking = false;
+              _isBuffering = false;
+              _seekErrorMessage = 'Seeking timed out. Tap Retry to reconnect.';
+              _lastAttemptedSeekMs = clampedMs;
+            });
           }
-        } else {
-          // Seek failed or timed out: never mask failure as a successful seek
-          setState(() {
-            _isSeeking = false;
-            _isBuffering = false;
-            _seekErrorMessage = 'Seeking timed out. Tap Retry to reconnect.';
-            _lastAttemptedSeekMs = clampedMs;
-          });
         }
       }
     }

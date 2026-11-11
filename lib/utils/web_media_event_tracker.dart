@@ -1752,8 +1752,34 @@ class WebMediaEventTracker {
         debugPrint('[WebMediaEventTracker][${sessionId ?? "default"}] seekTo failed: no attached media element found');
         finish(false);
       } else {
+        // Ensure metadata is loaded before mutating currentTime to prevent WebKit InvalidStateError
+        if (_getReadyState() < 1 && !_isDisposed) {
+          debugPrint('[WebMediaEventTracker][${sessionId ?? "default"}] seekTo: waiting for metadata readiness before setting currentTime...');
+          final metaCompleter = Completer<void>();
+          StreamSubscription? metaSub;
+          Timer? metaPoll;
+          if (_attachedElement != null) {
+            metaSub = _attachedElement!.on['loadedmetadata'].listen((_) {
+              if (!metaCompleter.isCompleted) metaCompleter.complete();
+            });
+          }
+          metaPoll = Timer.periodic(const Duration(milliseconds: 50), (t) {
+            if (_isDisposed || metaCompleter.isCompleted || _getReadyState() >= 1) {
+              t.cancel();
+              if (!metaCompleter.isCompleted) metaCompleter.complete();
+            }
+          });
+          await metaCompleter.future.timeout(
+            const Duration(seconds: 4),
+            onTimeout: () {},
+          );
+          metaSub?.cancel();
+          metaPoll.cancel();
+        }
+
         final String elId = _getAttachedElementId() ?? 'unknown';
         debugPrint('[WebMediaEventTracker][${sessionId ?? "default"}] seek_start targetMs=$targetMs targetSec=$targetSec element=$elId rs=${_getReadyState()}');
+        bool seekStarted = false;
         void checkFrameReady() {
           if (seekGen != _activeSeekGeneration) {
             finish(false);
@@ -1763,22 +1789,32 @@ class WebMediaEventTracker {
           final isSeeking = _isElementSeeking();
           final currentSec = getCurrentTimeSec();
           final targetDelta = (currentSec - targetSec).abs();
+          final elapsedMs = DateTime.now().difference(seekStartTime).inMilliseconds;
 
-          // Frame is ready when the element is no longer seeking and
-          // either readyState >= 2 (HAVE_CURRENT_DATA) or data is available for playback
-          if (!isSeeking && (rs >= 2 || isDataAvailableForPlayback())) {
+          if (isSeeking) {
+            seekStarted = true;
+          }
+
+          // A seek must not resolve at 0ms before the browser has even registered the currentTime change.
+          // Wait until either seeking has been reported or at least 80ms has elapsed.
+          if (!seekStarted && elapsedMs < 80 && !isSeeking) {
+            return;
+          }
+
+          // Target reached: position is close to target timestamp
+          final bool isPositionNearTarget = targetDelta <= 1.5 ||
+              (targetSec <= 1.0 && currentSec <= 1.5) ||
+              (targetSec >= (_knownDuration?.inSeconds ?? 999999) - 1.0);
+
+          // Frame is ready when the element is no longer seeking,
+          // currentTime has arrived near target, and decodable data or metadata is present
+          if (!isSeeking && isPositionNearTarget && (rs >= 2 || isDataAvailableForPlayback() || rs >= 1)) {
             finish(true);
             return;
           }
-          // iOS Safari / WebKit or paused condition:
-          if (!isSeeking && (isPaused() || isSafariOrIos()) && (rs >= 1 || targetDelta <= 2.0)) {
-            finish(true);
-            return;
-          }
-          // Safari WebKit quirk: paused element might maintain seeking == true while currentTime
-          // is accurately placed at targetSec and metadata is present.
-          if (isSafariOrIos() && isPaused() && targetDelta <= 1.0 && rs >= 1 &&
-              DateTime.now().difference(seekStartTime).inMilliseconds >= 400) {
+
+          // Paused element in Safari WebKit:
+          if (isSafariOrIos() && isPaused() && isPositionNearTarget && rs >= 1 && elapsedMs >= 200) {
             finish(true);
             return;
           }
@@ -1796,9 +1832,6 @@ class WebMediaEventTracker {
 
         // Apply currentTime to active element safely across direct DOM & JS wrappers
         _setCurrentTimeSec(targetSec);
-
-        // Immediate check in case the target position is already in the buffered range
-        checkFrameReady();
 
         // Poll every 80ms to detect frame availability, buffer progress, and dynamic timeout
         pollTimer = Timer.periodic(const Duration(milliseconds: 80), (t) {
@@ -2094,6 +2127,7 @@ class WebMediaEventTracker {
 
   /// Exposes the current readyState of the underlying HTML5 video element.
   int getReadyState() => _getReadyState();
+  int get readyState => _getReadyState();
 
   /// Synchronous fallback for legacy seek calls
   bool seekToMilliseconds(double targetMs) {
