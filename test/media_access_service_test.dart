@@ -27,8 +27,8 @@ void main() {
   const videoKey =
       'videos/1790869459766-e523705a-Recording-2026-08-20-135459.mp4';
   const signedUrl =
-      'https://whitecoat-media-prod.s3.us-east-1.amazonaws.com/$videoKey'
-      '?X-Amz-Signature=test-signature&X-Amz-Expires=900';
+      'https://media.whitecoat.academy/$videoKey'
+      '?Expires=1794396000&Signature=test-sig&Key-Pair-Id=KTEST';
 
   test('requests an uncached signed URL for an S3 key', () async {
     late http.Request receivedRequest;
@@ -108,8 +108,8 @@ void main() {
         'https://whitecoat-media-prod.s3.us-east-1.amazonaws.com/$videoKey'
         '?X-Amz-Signature=old-sig&X-Amz-Expires=86400&X-Amz-Date=20261020T100000Z';
     const freshSignedUrl =
-        'https://whitecoat-media-prod.s3.us-east-1.amazonaws.com/$videoKey'
-        '?X-Amz-Signature=fresh-sig&X-Amz-Expires=900';
+        'https://media.whitecoat.academy/$videoKey'
+        '?Expires=1794396000&Signature=fresh-sig&Key-Pair-Id=KTEST';
 
     var backendRequestCount = 0;
     final service = MediaAccessService(

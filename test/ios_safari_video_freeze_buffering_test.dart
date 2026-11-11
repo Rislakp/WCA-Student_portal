@@ -419,6 +419,89 @@ void main() {
       tracker.dispose();
       expect(tracker.isDisposed, isTrue);
     });
+
+    testWidgets('12. Timeline seek forward across short, medium and long intervals never locks player',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://media.whitecoat.academy/videos/PHARMACY-4.mp4',
+              title: 'PHARMACY-4 Forward Seeking Reliability Test',
+              initialPosition: const Duration(seconds: 10), // 00:10
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final state = tester.state(find.byType(VideoPlayerModal)) as dynamic;
+
+      // 1. Short seek: 00:10 -> 01:00 (60s = 60000ms)
+      await state.handleSeekForTest(60000.0, playAfterSeek: true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(fakePlatform.currentPosition, equals(const Duration(seconds: 60)));
+      expect(find.textContaining('Seeking timed out'), findsNothing);
+
+      // 2. Medium seek: 01:00 -> 10:00 (600s = 600000ms)
+      await state.handleSeekForTest(600000.0, playAfterSeek: true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(fakePlatform.currentPosition, equals(const Duration(seconds: 600)));
+      expect(find.textContaining('Seeking timed out'), findsNothing);
+
+      // 3. Long seek: 10:00 -> 30:00 (1800s = 1800000ms)
+      await state.handleSeekForTest(1800000.0, playAfterSeek: true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(fakePlatform.currentPosition, equals(const Duration(seconds: 1800)));
+      expect(find.textContaining('Seeking timed out'), findsNothing);
+
+      // 4. Backward seek: 30:00 -> 05:00 (300s = 300000ms)
+      await state.handleSeekForTest(300000.0, playAfterSeek: true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(fakePlatform.currentPosition, equals(const Duration(seconds: 300)));
+      expect(find.textContaining('Seeking timed out'), findsNothing);
+    });
+
+    testWidgets('13. Rapid timeline drag simulation preserves final target position',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://media.whitecoat.academy/videos/PHARMACY-4.mp4',
+              title: 'PHARMACY-4 Timeline Scrubbing Coalescing Test',
+              initialPosition: const Duration(seconds: 5),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final state = tester.state(find.byType(VideoPlayerModal)) as dynamic;
+
+      // Simulate user rapidly dragging thumb across multiple timestamps and settling on 120s
+      state.handleSeekForTest(30000.0, playAfterSeek: true);
+      state.handleSeekForTest(60000.0, playAfterSeek: true);
+      state.handleSeekForTest(90000.0, playAfterSeek: true);
+      state.handleSeekForTest(120000.0, playAfterSeek: true);
+
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      // Final target 120s must be the settled position
+      expect(fakePlatform.currentPosition, equals(const Duration(seconds: 120)));
+      expect(find.textContaining('Seeking timed out'), findsNothing);
+    });
   });
 }
 

@@ -1814,7 +1814,12 @@ class WebMediaEventTracker {
           }
 
           // Paused element in Safari WebKit:
-          if (isSafariOrIos() && isPaused() && isPositionNearTarget && rs >= 1 && elapsedMs >= 200) {
+          // In Safari WebKit, when an element is paused, readyState may remain at 1 until
+          // either decodable data is available or the user triggers playback.
+          // However, we must ensure seeking is NOT marked complete before the element stops seeking,
+          // and either decodable data is verified (readyState >= 2 or isDataAvailableForPlayback)
+          // or elapsed time has given the network enough time (>= 400ms) with currentTime at target.
+          if (isSafariOrIos() && isPaused() && !isSeeking && isPositionNearTarget && (rs >= 2 || isDataAvailableForPlayback() || (rs >= 1 && elapsedMs >= 400))) {
             finish(true);
             return;
           }
@@ -1961,10 +1966,50 @@ class WebMediaEventTracker {
     // 3. Trigger playback
     _safePlay();
 
-    // 4. On iOS Safari and WebKit, native HLS playback and frame decoding are
-    // managed directly by AVPlayer once play() is initiated.
-    // Do not disrupt AVPlayer preroll with artificial pause/play cycles or frame polling.
+    // 4. On iOS Safari and WebKit, native HLS and MP4 playback are managed by AVPlayer.
+    // However, when seeking on large MP4 files across HTTP 206 ranges, AVPlayer may need a brief
+    // moment to receive the first byte-range slice before playback actively transitions to playing.
+    // If the element remains paused after seeking, register a one-time listener to canplay/playing/timeupdate
+    // to nudge _safePlay() as soon as data arrives, ensuring the player never gets stuck in a paused state.
     if (isSafariOrIos()) {
+      if (isPaused() && !isEnded()) {
+        StreamSubscription? canPlaySub;
+        StreamSubscription? playingSub;
+        StreamSubscription? timeUpdateSub;
+        Timer? nudgeTimer;
+
+        void onDataReadyAndPlay() {
+          canPlaySub?.cancel();
+          playingSub?.cancel();
+          timeUpdateSub?.cancel();
+          nudgeTimer?.cancel();
+          if (!_isDisposed && isPaused() && !isEnded()) {
+            _safePlay();
+          }
+        }
+
+        if (_attachedElement != null) {
+          canPlaySub = _attachedElement!.onCanPlay.listen((_) => onDataReadyAndPlay());
+          playingSub = _attachedElement!.onPlaying.listen((_) {
+            canPlaySub?.cancel();
+            playingSub?.cancel();
+            timeUpdateSub?.cancel();
+            nudgeTimer?.cancel();
+          });
+          timeUpdateSub = _attachedElement!.onTimeUpdate.listen((_) {
+            if (_getReadyState() >= 2 || isDataAvailableForPlayback()) {
+              onDataReadyAndPlay();
+            }
+          });
+        }
+
+        // Failsafe timer (1.5s): nudge play if element is still paused with readyState >= 1
+        nudgeTimer = Timer(const Duration(milliseconds: 1500), () {
+          if (!_isDisposed && isPaused() && !isEnded()) {
+            _safePlay();
+          }
+        });
+      }
       return true;
     } else {
       // For desktop browsers (Chrome/Firefox/Edge), wait for canplay / playing (max 8s) then play.

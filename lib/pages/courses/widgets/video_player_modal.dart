@@ -1362,14 +1362,12 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
     if (!_isDragging) {
       _wasPlayingBeforeDrag = _isPlaying || (_controller != null && _controller!.value.isPlaying);
     }
-    // Pause playback while scrubbing so the decoder and network pipeline do not waste
-    // bandwidth and decoding threads streaming the old position during drag
-    if (_wasPlayingBeforeDrag) {
-      if (kIsWeb && _webTracker != null) {
-        _webTracker?.pause();
-      } else {
-        _controller?.pause();
-      }
+    // Note on iOS Safari / Web: DO NOT call pause() on seek start if the video is playing.
+    // Calling pause() inside touch gesture loses transient user activation (gesture token)
+    // and causes Safari's autoplay/gesture gate to reject subsequent play() calls upon seek completion.
+    // On non-Web platforms, pause playback while scrubbing so decoding does not waste bandwidth.
+    if (_wasPlayingBeforeDrag && !kIsWeb) {
+      _controller?.pause();
     }
     setState(() {
       _isDragging = true;
@@ -1727,12 +1725,15 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
               final isAtEnd = MediaDurationFormatter.isValidDuration(_controller!.value.duration) &&
                   _controller!.value.duration > Duration.zero &&
                   _position >= _controller!.value.duration;
-              // On Web, seekAndPlay() already triggered play() safely on the HTML5 element.
-              // Avoid duplicate _controller.play() calls on Web which trigger WebKit AbortError
+              // On Web, seekAndPlay() initiates play() safely on the HTML5 element once decodable data is ready.
+              // Avoid duplicate synchronous _controller.play() calls on Web which trigger WebKit AbortError
               // and interrupt in-flight media loading on iOS Safari.
               if (!isAtEnd) {
                 if (!kIsWeb) {
                   await _controller?.play();
+                } else if (_isPlaying != true) {
+                  // Ensure webTracker / controller state consistency if needed
+                  _webTracker?.play();
                 }
               }
               if (mounted) setState(() => _isPlaying = !isAtEnd);
