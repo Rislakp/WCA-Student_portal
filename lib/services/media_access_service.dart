@@ -495,7 +495,7 @@ class MediaAccessService {
 
   static String get cloudFrontBaseUrl => ApiConstants.mediaBaseUrl;
 
-  /// Maps an S3 key or direct S3 URL to CloudFront (https://media.whitecoat.academy/<key>).
+  /// Maps an S3 key or direct S3 URL to CloudFront (`https://media.whitecoat.academy/<key>`).
   /// Preserves existing CloudFront URLs and non-S3 URLs (e.g. Cloudinary).
   /// Guards against double prefixing.
   static String mapToCloudFront(String urlOrKey) {

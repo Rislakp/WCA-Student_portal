@@ -1805,6 +1805,15 @@ class _VideoPlayerModalState extends State<VideoPlayerModal>
   @visibleForTesting
   double? get pendingSeekTargetMs => _pendingSeekTargetMs;
 
+  @visibleForTesting
+  bool get isSeeking => _isSeeking;
+
+  @visibleForTesting
+  bool get isBuffering => _isBuffering;
+
+  @visibleForTesting
+  bool get isPlaying => _isPlaying;
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);

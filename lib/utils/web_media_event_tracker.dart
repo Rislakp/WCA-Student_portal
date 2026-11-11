@@ -83,6 +83,7 @@ class WebMediaEventTracker {
   int _frameStallRecoveryAttempts = 0;
   DateTime? _lastFrameRecoveryAttempt;
   bool _listenersAttached = false;
+  bool _isInternalMicroSeek = false;
 
   int _getTotalDecodedFrames() {
     if (_attachedElement != null) {
@@ -154,6 +155,8 @@ class WebMediaEventTracker {
   int getTotalDecodedFrames() => _getTotalDecodedFrames();
   int getDroppedVideoFrames() => _getDroppedVideoFrames();
   int getFrameStallTickCount() => _frameStallTickCount;
+  int getFrameStallRecoveryAttempts() => _frameStallRecoveryAttempts;
+  bool get isInternalMicroSeek => _isInternalMicroSeek;
   int getActiveSubscriptionCount() => _subscriptions.length;
 
   void _emitBuffering(bool buffering) {
@@ -773,10 +776,14 @@ class WebMediaEventTracker {
       }
     }));
     _subscriptions.add(el.onSeeking.listen((_) {
-      if (!_isDisposed) onSeekStateChanged?.call(true);
+      if (!_isDisposed && !_isInternalMicroSeek) onSeekStateChanged?.call(true);
     }));
     _subscriptions.add(el.onSeeked.listen((_) {
       if (!_isDisposed) {
+        if (_isInternalMicroSeek) {
+          _isInternalMicroSeek = false;
+          return;
+        }
         _recordNetworkProgress();
         _notifyActiveSeekFrameReady(force: true);
         if (!_isSeekingInProgress) {
@@ -865,9 +872,13 @@ class WebMediaEventTracker {
             _emitBuffering(false);
             break;
           case 'seeking':
-            onSeekStateChanged?.call(true);
+            if (!_isInternalMicroSeek) onSeekStateChanged?.call(true);
             break;
           case 'seeked':
+            if (_isInternalMicroSeek) {
+              _isInternalMicroSeek = false;
+              break;
+            }
             _recordNetworkProgress();
             _notifyActiveSeekFrameReady(force: true);
             if (!_isSeekingInProgress) {
@@ -1588,12 +1599,12 @@ class WebMediaEventTracker {
 
       final hasDecodableData = isDataAvailableForPlayback(minForwardSec: 0.5);
       final now = DateTime.now();
-      final recoveryCooldownMs = isSafariOrIos() ? 8000 : 3000;
+      final recoveryCooldownMs = isSafariOrIos() ? 4000 : 3000;
 
       // Video frame freeze recovery (Audio playing, video frame rendering frozen):
       // On Safari / iOS HLS, GOP intervals can be up to 2s-6s and frame counts update on vsync/intervals;
-      // use a threshold of 5 ticks to avoid false-positive recoveries during normal AVPlayer preroll.
-      final int frameFreezeThreshold = isSafariOrIos() ? 5 : 4;
+      // use a threshold of 3 ticks on iOS Safari (3s audio with 0 frames rendered) to rapidly restore playback.
+      final int frameFreezeThreshold = isSafariOrIos() ? 3 : 4;
       final canAttemptFrameRecovery = _lastFrameRecoveryAttempt == null ||
           now.difference(_lastFrameRecoveryAttempt!).inMilliseconds >= recoveryCooldownMs;
 
@@ -1827,8 +1838,8 @@ class WebMediaEventTracker {
               (targetSec >= (_knownDuration?.inSeconds ?? 999999) - 1.0);
 
           // Frame is ready when the element is no longer seeking,
-          // currentTime has arrived near target, and decodable data or metadata is present
-          if (!isSeeking && isPositionNearTarget && (rs >= 2 || isDataAvailableForPlayback() || rs >= 1)) {
+          // currentTime has arrived near target, and decodable data is present (HAVE_CURRENT_DATA)
+          if (!isSeeking && isPositionNearTarget && (rs >= 2 || isDataAvailableForPlayback())) {
             finish(true);
             return;
           }
@@ -2148,9 +2159,15 @@ class WebMediaEventTracker {
       try {
         final currentSec = _getCurrentTimeSec();
         if (currentSec.isFinite && currentSec >= 0) {
+          _isInternalMicroSeek = true;
           _setCurrentTimeSec(currentSec + 0.001);
+          Timer(const Duration(milliseconds: 200), () {
+            _isInternalMicroSeek = false;
+          });
         }
-      } catch (_) {}
+      } catch (_) {
+        _isInternalMicroSeek = false;
+      }
     }
 
     _safePlay();

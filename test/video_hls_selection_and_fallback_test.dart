@@ -87,9 +87,7 @@ void main() {
 
     test('3. Video selection hierarchy safely falls back to M4V/MP4 when HLS status is processing or failed', () {
       const videoUrl = 'https://whitecoat-media-prod.s3.amazonaws.com/videos/pharma-4.mp4';
-      const s3Key = 'videos/pharma-4.mp4';
       const iosM4vVideoUrl = 'https://whitecoat-media-prod.s3.amazonaws.com/videos/pharma-4.m4v';
-      const iosM4vS3Key = 'videos/pharma-4.m4v';
       const m4vConversionStatus = 'completed';
 
       // Case A: HLS is processing

@@ -9,14 +9,13 @@ import 'package:video_player_platform_interface/video_player_platform_interface.
 import 'package:student_frontend/core/constants/api_constants.dart';
 import 'package:student_frontend/pages/courses/widgets/video_player_modal.dart';
 import 'package:student_frontend/services/auth_service.dart';
-import 'package:student_frontend/services/authenticated_http_client.dart';
 import 'package:student_frontend/services/http_client_factory.dart';
 import 'package:student_frontend/services/media_access_service.dart';
 import 'package:student_frontend/utils/web_media_event_tracker.dart';
 
 class _FakeAuthService extends AuthService {
   final String? token;
-  _FakeAuthService({this.token = 'test-jwt-token-123'});
+  _FakeAuthService({String? customToken}) : token = customToken ?? 'test-jwt-token-123';
 
   @override
   Future<String?> getToken() async => token;

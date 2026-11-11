@@ -513,6 +513,7 @@ void main() {
       expect(tracker.getTotalDecodedFrames(), anyOf(equals(-1), greaterThanOrEqualTo(0)));
       expect(tracker.getDroppedVideoFrames(), anyOf(equals(-1), greaterThanOrEqualTo(0)));
       expect(tracker.getFrameStallTickCount(), equals(0));
+      expect(tracker.getFrameStallRecoveryAttempts(), equals(0));
 
       // Test resyncPlayback with isFrameStall flag executes cleanly without throwing
       tracker.resyncPlayback(isFrameStall: true);
@@ -520,6 +521,57 @@ void main() {
 
       tracker.dispose();
       expect(tracker.isDisposed, isTrue);
+    });
+
+    test('15. Frame stall micro-seek isolates seek events from Flutter UI', () {
+      bool seekStateChangedEmitted = false;
+      final tracker = WebMediaEventTracker(
+        videoUrl: 'https://media.whitecoat.academy/videos/PHARMACY-4.mp4',
+        sessionId: 'session_micro_seek_isolation_test',
+        onSeekStateChanged: (seeking) {
+          seekStateChangedEmitted = true;
+        },
+      );
+
+      // Initially not in micro-seek
+      expect(tracker.isInternalMicroSeek, isFalse);
+
+      // Normal resync should not trigger a user-facing seek event
+      tracker.resyncPlayback(isFrameStall: true);
+      expect(seekStateChangedEmitted, isFalse);
+
+      tracker.dispose();
+    });
+
+    testWidgets('16. Video player modal maintains playback state during seek lifecycle',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: VideoPlayerModal(
+              videoUrl: 'https://media.whitecoat.academy/videos/PHARMACY-4.mp4',
+              title: 'PHARMACY-4 Seek Lifecycle State Test',
+              initialPosition: const Duration(seconds: 10),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final state = tester.state(find.byType(VideoPlayerModal)) as dynamic;
+      expect(state.isSeeking, isFalse);
+      expect(state.isBuffering, isFalse);
+
+      // Simulate seek to 300s
+      await state.handleSeekForTest(300000.0, playAfterSeek: true);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(fakePlatform.currentPosition, equals(const Duration(seconds: 300)));
+      expect(state.isPlaying, isTrue);
+      expect(state.isSeeking, isFalse);
+      expect(state.isBuffering, isFalse);
     });
   });
 }

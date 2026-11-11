@@ -41,8 +41,18 @@
         video.__wcaEnhanced = true;
 
         try {
-          video.setAttribute('playsinline', 'true');
-          video.setAttribute('webkit-playsinline', 'true');
+          if (video.crossOrigin !== 'anonymous') {
+            video.crossOrigin = 'anonymous';
+          }
+          if (video.getAttribute('crossorigin') !== 'anonymous') {
+            video.setAttribute('crossorigin', 'anonymous');
+          }
+          if (video.getAttribute('playsinline') !== 'true') {
+            video.setAttribute('playsinline', 'true');
+          }
+          if (video.getAttribute('webkit-playsinline') !== 'true') {
+            video.setAttribute('webkit-playsinline', 'true');
+          }
           video.playsInline = true;
           video.webkitPlaysInline = true;
           if (!video.preload || video.preload === 'none') {
@@ -55,20 +65,37 @@
           canPlayFired = true;
         });
 
-        // iOS Safari AVPlayer parses moov on loadedmetadata.
-        // If canplay is delayed awaiting user gesture, bridge canplay
-        // so video_player_web's _onVideoElementInitialization resolves promptly.
-        video.addEventListener('loadedmetadata', function() {
-          if (!canPlayFired && video.readyState >= 1) {
-            setTimeout(function() {
-              if (!canPlayFired && video.readyState >= 1) {
-                try {
-                  video.dispatchEvent(new Event('canplay'));
-                } catch (e) {}
-              }
-            }, 100);
+        // Modern iOS Safari (iOS 15.4+) support for requestVideoFrameCallback:
+        // Tracks actual decoded and rendered video frames presented to the compositor.
+        if (typeof video.requestVideoFrameCallback === 'function') {
+          video.__wca_rvfc_count = 0;
+          function onFrameRendered(now, metadata) {
+            video.__wca_rvfc_count = (video.__wca_rvfc_count || 0) + 1;
+            if (!video.paused && !video.ended) {
+              try {
+                video.requestVideoFrameCallback(onFrameRendered);
+              } catch (e) {}
+            }
           }
-        });
+          video.addEventListener('play', function() {
+            try {
+              video.requestVideoFrameCallback(onFrameRendered);
+            } catch (e) {}
+          });
+          video.addEventListener('playing', function() {
+            try {
+              video.requestVideoFrameCallback(onFrameRendered);
+            } catch (e) {}
+          });
+          video.addEventListener('seeked', function() {
+            try {
+              video.requestVideoFrameCallback(onFrameRendered);
+            } catch (e) {}
+          });
+          try {
+            video.requestVideoFrameCallback(onFrameRendered);
+          } catch (e) {}
+        }
       }
 
       try {
