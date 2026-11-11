@@ -413,8 +413,9 @@ class MediaAccessService {
       return resolved;
     } catch (err) {
       if (isSignedUrlActive(reference)) {
-        debugPrint('[MediaAccessService] Backend media access fetch error ($err), safely falling back to active media reference');
-        return reference;
+        final safeRef = mapToCloudFront(reference);
+        debugPrint('[MediaAccessService] Backend media access fetch error ($err), safely falling back to active media reference: $safeRef');
+        return safeRef;
       }
       rethrow;
     } finally {
@@ -459,7 +460,11 @@ class MediaAccessService {
     if (decoded is! Map<String, dynamic> || decoded['success'] != true) {
       throw Exception('The server could not authorize this media.');
     }
-    final signedUrl = (decoded['url'] ?? '').toString().trim();
+    final rawSignedUrl = (decoded['url'] ?? '').toString().trim();
+    final parsedUri = Uri.tryParse(rawSignedUrl);
+    final String signedUrl = (parsedUri != null && _isS3Host(parsedUri.host))
+        ? mapToCloudFront(rawSignedUrl)
+        : rawSignedUrl;
     final playbackType = (decoded['playbackType'] ?? '').toString().toLowerCase();
     if (playbackType == 'hls' || signedUrl.toLowerCase().contains('.m3u8')) {
       debugPrint('[MediaAccessService] HLS adaptive bitrate stream selected: $signedUrl');
@@ -486,6 +491,37 @@ class MediaAccessService {
       );
     }
     return signedUrl;
+  }
+
+  static String get cloudFrontBaseUrl => ApiConstants.mediaBaseUrl;
+
+  /// Maps an S3 key or direct S3 URL to CloudFront (https://media.whitecoat.academy/<key>).
+  /// Preserves existing CloudFront URLs and non-S3 URLs (e.g. Cloudinary).
+  /// Guards against double prefixing.
+  static String mapToCloudFront(String urlOrKey) {
+    final trimmed = urlOrKey.trim();
+    if (trimmed.isEmpty) return '';
+
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null && uri.hasScheme) {
+      if (_isCloudFrontHost(uri.host)) {
+        return trimmed;
+      }
+      if (trimmed.contains('cloudinary.com')) {
+        return trimmed;
+      }
+    }
+
+    final key = _resolveS3Key(trimmed);
+    if (key != null && key.isNotEmpty) {
+      final cleanKey = key
+          .replaceFirst(RegExp(r'^https?://[^/]+/', caseSensitive: false), '')
+          .replaceFirst(RegExp(r'^media\.whitecoat\.academy/', caseSensitive: false), '')
+          .replaceFirst(RegExp(r'^/+'), '');
+      return '$cloudFrontBaseUrl/$cleanKey';
+    }
+
+    return trimmed;
   }
 
   static const _s3MediaPrefixes = <String>[

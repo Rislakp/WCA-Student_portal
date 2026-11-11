@@ -29,6 +29,19 @@ class ApiConstants {
     return prodBaseUrl;
   }
 
+  static const String prodMediaDomain = 'media.whitecoat.academy';
+  static const String _configuredMediaDomain =
+      String.fromEnvironment('MEDIA_CLOUDFRONT_DOMAIN', defaultValue: prodMediaDomain);
+
+  /// Media CDN Base URL (CloudFront) for student video and HLS streaming
+  static String get mediaBaseUrl {
+    final domain = _configuredMediaDomain
+        .trim()
+        .replaceFirst(RegExp(r'^https?://'), '')
+        .replaceFirst(RegExp(r'/+$'), '');
+    return 'https://${domain.isNotEmpty ? domain : prodMediaDomain}';
+  }
+
   /// Auth Endpoints
   static String get login => '$baseUrl/auth/login';
   static String get studentLogin => '$baseUrl/auth/student/login';

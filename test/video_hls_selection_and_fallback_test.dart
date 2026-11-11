@@ -166,7 +166,7 @@ void main() {
       expect(resolved.endsWith('.m3u8'), isTrue);
     });
 
-    test('6. MediaAccessService falls back safely to active MP4 reference when backend media-access endpoint fails', () async {
+    test('6. MediaAccessService falls back safely to CloudFront MP4 reference when backend media-access endpoint fails', () async {
       const s3Key = 'videos/pharma-fallback.mp4';
       final nowEpoch = (DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000) + 3600;
       final activeMp4SignedUrl = 'https://whitecoat-media-prod.s3.amazonaws.com/$s3Key'
@@ -183,8 +183,38 @@ void main() {
         courseId: 'CRS-FAIL-TEST',
       );
 
-      // Successfully fell back to active signed MP4 instead of throwing unhandled exception
-      expect(resolved, equals(activeMp4SignedUrl));
+      // Successfully fell back to CloudFront-routed MP4 instead of exposing direct S3 URL
+      expect(resolved, equals('https://media.whitecoat.academy/videos/pharma-fallback.mp4'));
+      expect(resolved.contains('.amazonaws.com'), isFalse);
+    });
+
+    test('7. MediaAccessService.mapToCloudFront safely maps legacy S3 URLs and keys to CloudFront', () {
+      expect(
+        MediaAccessService.mapToCloudFront('videos/pharmacy-5.mp4'),
+        equals('https://media.whitecoat.academy/videos/pharmacy-5.mp4'),
+      );
+      expect(
+        MediaAccessService.mapToCloudFront('https://whitecoat-media-prod.s3.us-east-1.amazonaws.com/videos/pharmacy-5.mp4?X-Amz-Signature=xyz'),
+        equals('https://media.whitecoat.academy/videos/pharmacy-5.mp4'),
+      );
+      expect(
+        MediaAccessService.mapToCloudFront('https://s3.amazonaws.com/whitecoat-media-prod/live_records/live-101.mp4'),
+        equals('https://media.whitecoat.academy/live_records/live-101.mp4'),
+      );
+    });
+
+    test('8. MediaAccessService.mapToCloudFront does not alter CloudFront or external URLs', () {
+      const existingCf = 'https://media.whitecoat.academy/hls/PHARMACY-4/master.m3u8';
+      expect(MediaAccessService.mapToCloudFront(existingCf), equals(existingCf));
+
+      const cloudinaryUrl = 'https://res.cloudinary.com/vadgpisw/video/upload/v1789644455/homeopathy-media/videos/video1.mp4';
+      expect(MediaAccessService.mapToCloudFront(cloudinaryUrl), equals(cloudinaryUrl));
+
+      // Guard against double prefixing
+      expect(
+        MediaAccessService.mapToCloudFront('media.whitecoat.academy/videos/pharmacy-5.mp4'),
+        equals('https://media.whitecoat.academy/videos/pharmacy-5.mp4'),
+      );
     });
   });
 }
