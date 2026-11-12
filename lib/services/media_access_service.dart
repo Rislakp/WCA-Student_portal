@@ -413,7 +413,9 @@ class MediaAccessService {
       return resolved;
     } catch (err) {
       if (isSignedUrlActive(reference)) {
-        final safeRef = mapToCloudFront(reference);
+        final bool isVideoMedia = _isVideoExtension(reference) ||
+            (reference.contains('/videos/') || reference.contains('/hls/') || reference.contains('/live_records/'));
+        final safeRef = isVideoMedia ? mapToCloudFront(reference) : reference;
         debugPrint('[MediaAccessService] Backend media access fetch error ($err), safely falling back to active media reference: $safeRef');
         return safeRef;
       }
@@ -462,7 +464,10 @@ class MediaAccessService {
     }
     final rawSignedUrl = (decoded['url'] ?? '').toString().trim();
     final parsedUri = Uri.tryParse(rawSignedUrl);
-    final String signedUrl = (parsedUri != null && _isS3Host(parsedUri.host))
+    final bool isVideoMedia = _isVideoExtension(key) ||
+        (key.contains('/videos/') || key.contains('/hls/') || key.contains('/live_records/')) ||
+        (decoded['playbackType'] ?? '').toString().toLowerCase() == 'hls';
+    final String signedUrl = (parsedUri != null && _isS3Host(parsedUri.host) && isVideoMedia)
         ? mapToCloudFront(rawSignedUrl)
         : rawSignedUrl;
     final playbackType = (decoded['playbackType'] ?? '').toString().toLowerCase();
