@@ -9,8 +9,10 @@ import 'package:student_frontend/models/faculty_model.dart';
 class FacultyService {
   /// GET `/api/student/faculty`
   /// Fetches faculty list dynamically without requiring JWT authentication.
-  Future<List<Faculty>> getFacultyList() async {
-    final Uri url = Uri.parse(ApiConstants.studentFaculty);
+  /// Uses limit=100 so all active faculty members (including newly added members) are returned.
+  Future<List<Faculty>> getFacultyList({int limit = 100}) async {
+    final String separator = ApiConstants.studentFaculty.contains('?') ? '&' : '?';
+    final Uri url = Uri.parse('${ApiConstants.studentFaculty}${separator}limit=$limit');
     debugPrint('FacultyService.getFacultyList → GET $url');
 
     final Map<String, String> headers = {
