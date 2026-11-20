@@ -159,6 +159,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   : _extractStudyTimeHours(progressData);
               _hydrateActivityLogs();
             });
+            _syncProgressWithProvider(parsedProgress);
           }
         } catch (progressErr) {
           debugPrint('Non-blocking progress error: $progressErr');
@@ -374,6 +375,9 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                   totalDurationMinutes: _apiProgress!.totalDurationMinutes,
                 );
               });
+              if (_apiProgress != null) {
+                _syncProgressWithProvider(_apiProgress!);
+              }
             }
           }
           _courseService
@@ -399,6 +403,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
                 ..addAll(_extractLessonProgress(freshProgress));
               _apiStudyTimeHours = parsed.studyTimeHours;
             });
+            _syncProgressWithProvider(parsed);
           }
         });
       }
@@ -470,6 +475,7 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
             ..addAll(_extractLessonProgress(progressData!));
           _apiStudyTimeHours = parsed.studyTimeHours;
         });
+        _syncProgressWithProvider(parsed);
       }
     } catch (e) {
       debugPrint('Error recording item progress: $e');
@@ -516,11 +522,26 @@ class _CourseDetailScreenState extends State<CourseDetailScreen> {
               ..addAll(_extractLessonProgress(freshProgress));
             _apiStudyTimeHours = parsed.studyTimeHours;
           });
+          _syncProgressWithProvider(parsed);
         }
       }
     } catch (e) {
       debugPrint('Error recording study time: $e');
     }
+  }
+
+  void _syncProgressWithProvider(CourseProgressModel progress) {
+    if (!mounted) return;
+    try {
+      final provider = Provider.of<CourseProvider>(context, listen: false);
+      provider.updateCourseProgress(
+        courseId: _course.courseId,
+        completedItems: progress.completedItems,
+        totalItems: progress.totalItems,
+        progressPercentage: progress.progressPercentage,
+        status: progress.status,
+      );
+    } catch (_) {}
   }
 
   void _recordActivity({

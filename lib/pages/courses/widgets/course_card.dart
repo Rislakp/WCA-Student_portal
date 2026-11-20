@@ -27,9 +27,54 @@ class _CourseCardState extends State<CourseCard> {
   Widget build(BuildContext context) {
     final course = widget.course;
     final provider = context.watch<CourseProvider>();
-    final bool isEnrolled = provider.isEnrolled(course);
+    final bool isEnrolled = provider.isEnrolled(course) ||
+        course.isEnrolledFromApi ||
+        course.completedItems > 0 ||
+        course.progressPercentage > 0 ||
+        const {'not started', 'in progress', 'completed'}
+            .contains(course.progressStatus.toLowerCase().trim()) ||
+        (course.status.isNotEmpty &&
+            const {'not started', 'in progress', 'completed'}
+                .contains(course.status.toLowerCase().trim()));
 
-    final isPublished = course.isPublished;
+    final String badgeLabel;
+    final Color badgeBg;
+    final Color badgeDot;
+    final Color badgeText;
+
+    if (isEnrolled) {
+      if (course.isCompleted) {
+        badgeLabel = 'Completed';
+        badgeBg = AppColors.successBg;
+        badgeDot = AppColors.success;
+        badgeText = AppColors.successText;
+      } else if (course.isInProgress) {
+        badgeLabel = 'In Progress';
+        badgeBg = const Color(0xFFEFF6FF);
+        badgeDot = const Color(0xFF2563EB);
+        badgeText = const Color(0xFF1D4ED8);
+      } else {
+        badgeLabel = 'Not Started';
+        badgeBg = AppColors.warningBg;
+        badgeDot = AppColors.warning;
+        badgeText = AppColors.warningText;
+      }
+    } else {
+      if (course.isPublished) {
+        badgeLabel = 'Published';
+        badgeBg = AppColors.successBg;
+        badgeDot = AppColors.success;
+        badgeText = AppColors.successText;
+      } else {
+        badgeLabel = course.publicationStatus.isNotEmpty
+            ? course.publicationStatus
+            : (course.status.isNotEmpty ? course.status : 'Published');
+        badgeBg = AppColors.warningBg;
+        badgeDot = AppColors.warning;
+        badgeText = AppColors.warningText;
+      }
+    }
+
     final priceStr =
         course.price > 0 ? '₹${course.price.toStringAsFixed(0)}' : 'Free';
 
@@ -53,7 +98,13 @@ class _CourseCardState extends State<CourseCard> {
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: () => CourseDetailScreen.navigate(context, course),
+          onTap: () async {
+            await CourseDetailScreen.navigate(context, course);
+            if (context.mounted) {
+              Provider.of<CourseProvider>(context, listen: false)
+                  .fetchCourses(forceRefresh: true);
+            }
+          },
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -110,9 +161,7 @@ class _CourseCardState extends State<CourseCard> {
                         vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: isPublished
-                            ? AppColors.successBg
-                            : AppColors.warningBg,
+                        color: badgeBg,
                         borderRadius: BorderRadius.circular(20),
                         boxShadow: [
                           BoxShadow(
@@ -128,21 +177,15 @@ class _CourseCardState extends State<CourseCard> {
                             width: 6,
                             height: 6,
                             decoration: BoxDecoration(
-                              color: isPublished
-                                  ? AppColors.success
-                                  : AppColors.warning,
+                              color: badgeDot,
                               shape: BoxShape.circle,
                             ),
                           ),
                           const SizedBox(width: 6),
                           Text(
-                            course.status.isNotEmpty
-                                ? course.status
-                                : 'Published',
+                            badgeLabel,
                             style: AppTextStyles.caption.copyWith(
-                              color: isPublished
-                                  ? AppColors.successText
-                                  : AppColors.warningText,
+                              color: badgeText,
                               fontWeight: FontWeight.w700,
                               fontSize: 11,
                             ),

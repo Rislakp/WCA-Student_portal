@@ -25,6 +25,11 @@ class CourseModel {
   final int? totalModules;
   final bool isEnrolledFromApi;
   final double? totalDurationMinutes;
+  final int completedItems;
+  final int totalItems;
+  final double progressPercentage;
+  final String progressStatus;
+  final String publicationStatus;
 
   int get moduleCount =>
       (modules.isNotEmpty ? modules.length : null) ?? totalModules ?? 0;
@@ -52,9 +57,31 @@ class CourseModel {
   String get courseId => canonicalCourseId.isNotEmpty ? canonicalCourseId : id;
   String get faculty => instructor;
   bool get isFree => price <= 0;
-  bool get isPublished =>
-      status.trim().toLowerCase() == 'published' ||
-      status.trim().toLowerCase() == 'active';
+  bool get isPublished {
+    final pub = publicationStatus.trim().toLowerCase();
+    if (pub.isNotEmpty) {
+      return pub == 'published' || pub == 'active';
+    }
+    final s = status.trim().toLowerCase();
+    return s == 'published' || s == 'active';
+  }
+
+  bool get isCompleted {
+    final s = (progressStatus.isNotEmpty ? progressStatus : status).trim().toLowerCase();
+    return s == 'completed' ||
+        (totalItems > 0 && completedItems >= totalItems) ||
+        progressPercentage >= 100.0;
+  }
+
+  bool get isInProgress {
+    if (isCompleted) return false;
+    final s = (progressStatus.isNotEmpty ? progressStatus : status).trim().toLowerCase();
+    return s == 'in progress' ||
+        completedItems > 0 ||
+        progressPercentage > 0.0;
+  }
+
+  bool get isNotStarted => !isCompleted && !isInProgress;
 
   /// Parses duration input from backend (numeric minutes, string formats like '10 mins',
   /// '1.5 hrs', 'HH:MM:SS', etc.) into total minutes.
@@ -222,6 +249,11 @@ class CourseModel {
     this.totalModules,
     this.isEnrolledFromApi = false,
     this.totalDurationMinutes,
+    this.completedItems = 0,
+    this.totalItems = 0,
+    this.progressPercentage = 0.0,
+    this.progressStatus = '',
+    this.publicationStatus = '',
   }) : _courseBanner = courseBanner;
 
   CourseModel copyWith({
@@ -245,6 +277,11 @@ class CourseModel {
     int? totalModules,
     bool? isEnrolledFromApi,
     double? totalDurationMinutes,
+    int? completedItems,
+    int? totalItems,
+    double? progressPercentage,
+    String? progressStatus,
+    String? publicationStatus,
   }) {
     return CourseModel(
       id: id ?? this.id,
@@ -267,6 +304,11 @@ class CourseModel {
       totalModules: totalModules ?? this.totalModules,
       isEnrolledFromApi: isEnrolledFromApi ?? this.isEnrolledFromApi,
       totalDurationMinutes: totalDurationMinutes ?? this.totalDurationMinutes,
+      completedItems: completedItems ?? this.completedItems,
+      totalItems: totalItems ?? this.totalItems,
+      progressPercentage: progressPercentage ?? this.progressPercentage,
+      progressStatus: progressStatus ?? this.progressStatus,
+      publicationStatus: publicationStatus ?? this.publicationStatus,
     );
   }
 
@@ -294,6 +336,11 @@ class CourseModel {
       'modules': modules,
       'totalModules': moduleCount,
       'totalDurationMinutes': totalDurationMinutes ?? effectiveDurationMinutes,
+      'completedItems': completedItems,
+      'totalItems': totalItems,
+      'progressPercentage': progressPercentage,
+      'progressStatus': progressStatus,
+      'publicationStatus': publicationStatus,
     };
   }
 
@@ -462,6 +509,47 @@ class CourseModel {
         ? parseDurationToMinutes(rawTotalDuration)
         : null;
 
+    final int rawCompletedItems = parseInt(
+      json['completedItems'] ??
+          json['completedLessons'] ??
+          json['summary']?['completedItems'] ??
+          json['progressSummary']?['completedItems'],
+      0,
+    );
+
+    final int rawTotalItems = parseInt(
+      json['totalItems'] ??
+          json['totalLessons'] ??
+          json['summary']?['totalItems'] ??
+          json['progressSummary']?['totalItems'],
+      0,
+    );
+
+    final double rawProgressPercentage = parseDouble(
+      json['progressPercentage'] ??
+          json['completionPercentage'] ??
+          json['percentage'] ??
+          json['summary']?['progressPercentage'] ??
+          json['summary']?['completionPercentage'] ??
+          json['progressSummary']?['progressPercentage'],
+      0.0,
+    );
+
+    final String rawProgressStatus = parseString(
+      json['progressStatus'] ??
+          json['progress_status'] ??
+          json['summary']?['status'] ??
+          json['progressSummary']?['status'],
+      '',
+    );
+
+    final String rawPublicationStatus = parseString(
+      json['publicationStatus'] ??
+          json['publication_status'] ??
+          json['courseStatus'],
+      '',
+    );
+
     return CourseModel(
       // Student profiles use the Mongo/ObjectId reference. Keep the course
       // document identifier here as well; `courseId` can be a business code.
@@ -495,6 +583,11 @@ class CourseModel {
       totalModules: rawTotalModules,
       isEnrolledFromApi: apiEnrolled,
       totalDurationMinutes: parsedTotalDurationMinutes,
+      completedItems: rawCompletedItems,
+      totalItems: rawTotalItems,
+      progressPercentage: rawProgressPercentage,
+      progressStatus: rawProgressStatus,
+      publicationStatus: rawPublicationStatus,
     );
   }
 }

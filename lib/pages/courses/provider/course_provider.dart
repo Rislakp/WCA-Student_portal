@@ -296,6 +296,52 @@ class CourseProvider extends ChangeNotifier {
     }
   }
 
+  /// Updates the progress fields of a specific course in-memory for instant UI reactivity.
+  void updateCourseProgress({
+    required String courseId,
+    required int completedItems,
+    required int totalItems,
+    required double progressPercentage,
+    required String status,
+  }) {
+    final cleanId = courseId.trim().toLowerCase();
+    if (cleanId.isEmpty) return;
+
+    bool updated = false;
+    _allCourses = _allCourses.map((c) {
+      if (c.id.toLowerCase() == cleanId ||
+          c.canonicalCourseId.toLowerCase() == cleanId ||
+          c.enrollmentId.toLowerCase() == cleanId) {
+        updated = true;
+        return c.copyWith(
+          completedItems: completedItems,
+          totalItems: totalItems,
+          progressPercentage: progressPercentage,
+          progressStatus: status,
+          status: status,
+        );
+      }
+      return c;
+    }).toList();
+
+    if (updated) {
+      _enrolledCourseObjects = _resolveEnrolledCourses(_allCourses);
+      if (_registeredCourse != null &&
+          (_registeredCourse!.id.toLowerCase() == cleanId ||
+              _registeredCourse!.canonicalCourseId.toLowerCase() == cleanId ||
+              _registeredCourse!.enrollmentId.toLowerCase() == cleanId)) {
+        _registeredCourse = _registeredCourse!.copyWith(
+          completedItems: completedItems,
+          totalItems: totalItems,
+          progressPercentage: progressPercentage,
+          progressStatus: status,
+          status: status,
+        );
+      }
+      notifyListeners();
+    }
+  }
+
   void _syncUserEnrollments() {
     if (_currentUser == null) return;
 
