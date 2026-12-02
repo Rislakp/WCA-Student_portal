@@ -773,14 +773,12 @@ void main() {
           id: 'q_sq_1',
           questionText: 'Question with image model',
           options: {'A': 'Opt 1', 'B': 'Opt 2'},
-          correctAnswer: 'A',
           imageUrl: 'https://example.com/images/diagram.png',
         ),
         SanitizedQuestionModel(
           id: 'q_sq_2',
           questionText: 'Question without image model',
           options: {'A': 'Opt 1', 'B': 'Opt 2'},
-          correctAnswer: 'B',
           imageUrl: null,
         ),
       ];

@@ -103,6 +103,10 @@ class ApiConstants {
   static String get mediaRefreshCookiesV1 => '$baseUrl/v1/s3/media/refresh-cookies';
   static String studentAnswerKeyDownload(String examId) =>
       '$studentExams/$examId/answer-key/download';
+  static String studentAnswerKey(String examId, {String? resultId}) =>
+      resultId == null || resultId.isEmpty
+          ? '$studentExams/$examId/answer-key'
+          : '$studentExams/$examId/results/$resultId/answer-key';
 
   /// Student Endpoints
   static String get adminStudents => '$baseUrl/v1/admin/students';

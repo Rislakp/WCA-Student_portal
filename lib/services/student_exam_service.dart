@@ -806,4 +806,28 @@ class StudentExamService {
       rethrow;
     }
   }
+
+  /// Fetches the authenticated JSON answer key. Backend ownership and completed
+  /// attempt checks remain authoritative (403 is surfaced to the caller).
+  Future<Map<String, dynamic>> getAnswerKey(String examId, {String? resultId}) async {
+    final token = await _getAuthToken();
+    if (token == null || token.trim().isEmpty) {
+      throw Exception('Session expired. Please log in again.');
+    }
+    final uri = Uri.parse(ApiConstants.studentAnswerKey(examId, resultId: resultId));
+    final response = await _client.get(uri, headers: {'Authorization': 'Bearer $token'});
+    Map<String, dynamic> body = {};
+    if (response.body.isNotEmpty) {
+      final decoded = json.decode(response.body);
+      if (decoded is Map<String, dynamic>) body = decoded;
+    }
+    if (response.statusCode == 200 && body['success'] == true && body['data'] is Map) {
+      return Map<String, dynamic>.from(body['data'] as Map);
+    }
+    final message = body['message']?.toString() ??
+        (response.statusCode == 403
+            ? 'A completed attempt is required to view this answer key.'
+            : 'Failed to load answer key (Status: ${response.statusCode}).');
+    throw Exception(message);
+  }
 }

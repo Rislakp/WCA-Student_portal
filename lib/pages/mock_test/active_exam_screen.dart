@@ -4,6 +4,7 @@ import 'package:student_frontend/models/active_exam_model.dart';
 import 'package:student_frontend/models/test_result_model.dart';
 import 'package:student_frontend/services/student_exam_service.dart';
 import 'package:student_frontend/pages/mock_test/result_summary_screen.dart';
+import 'package:student_frontend/widgets/mock_test/structured_question_content.dart';
 
 /// Screen where students attempt an active exam, view questions, track remaining time,
 /// navigate questions, and submit responses for evaluation.
@@ -685,6 +686,12 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
         ?.toString()
         .trim();
     final bool hasImage = imageUrl != null && imageUrl.isNotEmpty;
+    final Map<String, dynamic> questionJson = question is SanitizedQuestionModel
+        ? question.toJson()
+        : question is Map ? Map<String, dynamic>.from(question) : <String, dynamic>{};
+    final structuredJson = Map<String, dynamic>.from(questionJson)..remove('imageUrl');
+    structuredJson.remove('imageCaption');
+    final displayQuestionNumber = questionJson['questionNumber'] ?? (_currentIndex + 1);
 
     // Temporary debug logging
     debugPrint('\n[QUESTION UI]');
@@ -698,7 +705,7 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
           children: [
             Expanded(
               child: Text(
-                'Q${_currentIndex + 1}. ${question.questionText}',
+                'Q$displayQuestionNumber. ${question.questionText}',
                 style: theme.textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.w700,
                   color: colorScheme.onSurface,
@@ -748,6 +755,7 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
             ),
           ],
         ),
+        StructuredQuestionContent(question: structuredJson),
         // Optional Question Image (rendered between question text and options)
         if (hasImage) ...[
           const SizedBox(height: 16),
@@ -827,6 +835,8 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
         ] else ...[
           const SizedBox(height: 24),
         ],
+        if (questionJson['imageCaption'] != null && questionJson['imageCaption'].toString().trim().isNotEmpty)
+          Padding(padding: const EdgeInsets.only(bottom: 16), child: Text(questionJson['imageCaption'].toString(), style: theme.textTheme.bodySmall)),
         // Guard: if the backend returned no parseable options, surface the issue
         if (question.options.isEmpty) ...[
           Container(
@@ -890,7 +900,9 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
                         ),
                         child: Center(
                           child: Text(
-                            key,
+                            question is SanitizedQuestionModel
+                                ? question.displayLabelFor(key)
+                                : key,
                             style: TextStyle(
                               fontWeight: FontWeight.bold,
                               color: isSelected
@@ -902,15 +914,16 @@ class _ActiveExamScreenState extends State<ActiveExamScreen> with WidgetsBinding
                       ),
                       const SizedBox(width: 14),
                       Expanded(
-                        child: Text(
-                          optionValue,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight:
-                                isSelected ? FontWeight.bold : FontWeight.normal,
-                            color: isSelected
-                                ? colorScheme.primary
-                                : colorScheme.onSurface,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(optionValue, style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+                              color: isSelected ? colorScheme.primary : colorScheme.onSurface,
+                            )),
+                            if (questionJson['optionImages'] is Map && (questionJson['optionImages'] as Map)[key] != null)
+                              OptionQuestionImage(image: (questionJson['optionImages'] as Map)[key]),
+                          ],
                         ),
                       ),
                     ],

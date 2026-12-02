@@ -45,6 +45,78 @@ class AnswerKeyPdfService {
     );
   }
 
+  /// Extracts human-readable structured lines for all 9 question formats
+  /// so statement-based PDF answer keys never omit statement content.
+  static List<String> buildStructuredPromptLines(AnswerKeyItem item) {
+    final lines = <String>[];
+    if (item.passage != null && item.passage!.trim().isNotEmpty) {
+      lines.add('Passage: ${item.passage!.trim()}');
+    }
+    final data = item.questionData ?? const <String, dynamic>{};
+    final qType = item.questionType.trim().toLowerCase();
+
+    if (qType == 'two_statement') {
+      final s1 = data['statement1']?.toString().trim() ?? '';
+      final s2 = data['statement2']?.toString().trim() ?? '';
+      if (s1.isNotEmpty) {
+        lines.add('${data['statement1Label'] ?? 'Statement I'}: $s1');
+      }
+      if (s2.isNotEmpty) {
+        lines.add('${data['statement2Label'] ?? 'Statement II'}: $s2');
+      }
+    } else if (qType == 'assertion_reason') {
+      final a = data['assertion']?.toString().trim() ?? '';
+      final r = data['reason']?.toString().trim() ?? '';
+      if (a.isNotEmpty) {
+        lines.add('${data['assertionLabel'] ?? 'Assertion (A)'}: $a');
+      }
+      if (r.isNotEmpty) {
+        lines.add('${data['reasonLabel'] ?? 'Reason (R)'}: $r');
+      }
+    } else if (qType == 'multiple_statement' && data['statements'] is List) {
+      for (final s in (data['statements'] as List)) {
+        if (s is Map && (s['text']?.toString().trim().isNotEmpty ?? false)) {
+          lines.add('${s['label'] ?? '•'}. ${s['text'].toString().trim()}');
+        }
+      }
+    } else if (qType == 'statement_assumption' ||
+        qType == 'statement_conclusion' ||
+        qType == 'statement_argument') {
+      final mainStmt = data['mainStatement']?.toString().trim() ?? '';
+      if (mainStmt.isNotEmpty) {
+        lines.add('Statement: $mainStmt');
+      }
+      final kind = qType == 'statement_assumption'
+          ? 'Assumptions'
+          : (qType == 'statement_conclusion' ? 'Conclusions' : 'Arguments');
+      if (data['subStatements'] is List &&
+          (data['subStatements'] as List).isNotEmpty) {
+        lines.add('$kind:');
+        for (final s in (data['subStatements'] as List)) {
+          if (s is Map && (s['text']?.toString().trim().isNotEmpty ?? false)) {
+            lines.add('  ${s['label'] ?? '•'}. ${s['text'].toString().trim()}');
+          }
+        }
+      }
+    } else if (qType == 'clinical_case') {
+      final desc = data['caseDescription']?.toString().trim() ?? '';
+      if (desc.isNotEmpty) {
+        lines.add('Clinical Case: $desc');
+      }
+      final meta = data['patientMeta'];
+      if (meta is Map && meta.isNotEmpty) {
+        final metaStr = meta.entries
+            .where((e) => e.value != null && e.value.toString().trim().isNotEmpty)
+            .map((e) => '${e.key}: ${e.value}')
+            .join(' | ');
+        if (metaStr.isNotEmpty) lines.add('Patient Info: $metaStr');
+      } else if (meta is String && meta.trim().isNotEmpty) {
+        lines.add('Patient Info: ${meta.trim()}');
+      }
+    }
+    return lines;
+  }
+
   /// Formats the option bracket label dynamically from index or key.
   /// Index 0 -> Option A
   /// Index 1 -> Option B
@@ -353,12 +425,26 @@ class AnswerKeyPdfService {
                         color: PdfColors.grey900,
                       ),
                     ),
-                    pw.SizedBox(height: 8),
+                    pw.SizedBox(height: 6),
 
-                    // Optional Question Image
+                    // Structured question content (statements, assertion/reason, clinical case, etc.)
+                    ...buildStructuredPromptLines(item).map(
+                      (line) => pw.Padding(
+                        padding: const pw.EdgeInsets.only(bottom: 3, left: 6),
+                        child: pw.Text(
+                          line,
+                          style: const pw.TextStyle(
+                            fontSize: 9.5,
+                            color: PdfColors.grey800,
+                          ),
+                        ),
+                      ),
+                    ),
+
+                    // Optional Question Image or Caption Placeholder
                     if (qImage != null) ...[
                       pw.Container(
-                        margin: const pw.EdgeInsets.only(bottom: 8),
+                        margin: const pw.EdgeInsets.only(bottom: 6),
                         constraints: const pw.BoxConstraints(
                           maxHeight: 180,
                           maxWidth: 380,
@@ -373,6 +459,33 @@ class AnswerKeyPdfService {
                           ),
                         ),
                       ),
+                      if (item.imageCaption != null &&
+                          item.imageCaption!.trim().isNotEmpty)
+                        pw.Padding(
+                          padding: const pw.EdgeInsets.only(bottom: 6),
+                          child: pw.Text(
+                            'Caption: ${item.imageCaption!.trim()}',
+                            style: pw.TextStyle(
+                              fontSize: 8.5,
+                              fontStyle: pw.FontStyle.italic,
+                              color: PdfColors.grey700,
+                            ),
+                          ),
+                        ),
+                    ] else if (item.questionType == 'image_based' ||
+                        (item.imageCaption != null &&
+                            item.imageCaption!.trim().isNotEmpty)) ...[
+                      pw.Padding(
+                        padding: const pw.EdgeInsets.only(bottom: 6),
+                        child: pw.Text(
+                          '[Image unavailable${(item.imageCaption != null && item.imageCaption!.trim().isNotEmpty) ? ' - ${item.imageCaption!.trim()}' : ''}]',
+                          style: pw.TextStyle(
+                            fontSize: 8.5,
+                            fontStyle: pw.FontStyle.italic,
+                            color: PdfColors.grey600,
+                          ),
+                        ),
+                      ),
                     ],
 
                     // Options List
@@ -384,13 +497,20 @@ class AnswerKeyPdfService {
                           optIdx < optEntries.length;
                           optIdx++) {
                         final entry = optEntries[optIdx];
-                        final label = formatOptionLabel(optIdx, entry.key);
+                        final displayedOptionKey =
+                            formatOptionKey(optIdx, entry.key)
+                                .trim()
+                                .toUpperCase();
+                        final customLabel =
+                            item.optionLabels?[displayedOptionKey]?.trim();
+                        final label =
+                            (customLabel != null && customLabel.isNotEmpty)
+                                ? customLabel
+                                : formatOptionLabel(optIdx, entry.key);
                         final cleanText =
                             cleanOptionText(entry.value, optIdx, entry.key);
 
                         final correctKey = item.correctOptionKey.trim().toUpperCase();
-                        final displayedOptionKey =
-                            formatOptionKey(optIdx, entry.key).trim().toUpperCase();
                         final rawKey = entry.key.trim().toUpperCase();
                         final bool isCorrect = correctKey.isNotEmpty &&
                             (displayedOptionKey == correctKey ||

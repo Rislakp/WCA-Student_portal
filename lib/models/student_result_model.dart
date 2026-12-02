@@ -681,8 +681,18 @@ class StudentAnswer {
   final String? correctAnswer;
   final bool isCorrect;
   final Map<String, String>? options;
+  final Map<String, String>? optionLabels;
+  final String? optionLabelStyle;
   final String? explanation;
   final String? imageUrl;
+  final String questionType;
+  final int? questionNumber;
+  final Map<String, dynamic>? questionData;
+  final String? passage;
+  final dynamic tableData;
+  final String? imageCaption;
+  final Map<String, dynamic>? optionImages;
+  final String? status;
 
   const StudentAnswer({
     required this.questionId,
@@ -691,9 +701,26 @@ class StudentAnswer {
     this.correctAnswer,
     required this.isCorrect,
     this.options,
+    this.optionLabels,
+    this.optionLabelStyle,
     this.explanation,
     this.imageUrl,
+    this.questionType = 'standard_mcq',
+    this.questionNumber,
+    this.questionData,
+    this.passage,
+    this.tableData,
+    this.imageCaption,
+    this.optionImages,
+    this.status,
   });
+
+  /// Returns the original display label for a canonical option key ('A'-'D').
+  String displayLabelFor(String key) {
+    final label = optionLabels?[key];
+    if (label != null && label.trim().isNotEmpty) return label.trim();
+    return key;
+  }
 
   factory StudentAnswer.fromJson(Map<String, dynamic> json) {
     String qId = '';
@@ -917,6 +944,15 @@ class StudentAnswer {
       parsedImageUrl = DocumentViewerUtils.resolveUrl(parsedImageUrl);
     }
 
+    final rawOptionLabels = json['optionLabels'] ?? qMap?['optionLabels'];
+    final Map<String, String>? parsedOptionLabels = rawOptionLabels is Map
+        ? rawOptionLabels.map(
+            (k, v) => MapEntry(k.toString(), v?.toString() ?? k.toString()),
+          )
+        : null;
+    final String? parsedOptionLabelStyle =
+        (json['optionLabelStyle'] ?? qMap?['optionLabelStyle'])?.toString();
+
     return StudentAnswer(
       questionId: qId,
       questionText: qText,
@@ -924,8 +960,24 @@ class StudentAnswer {
       correctAnswer: correctAns,
       isCorrect: correct,
       options: opts,
+      optionLabels: parsedOptionLabels,
+      optionLabelStyle: parsedOptionLabelStyle,
       explanation: expl,
       imageUrl: parsedImageUrl,
+      questionType: (json['questionType'] ?? qMap?['questionType'] ?? 'standard_mcq').toString(),
+      questionNumber: (json['questionNumber'] ?? qMap?['questionNumber']) is num
+          ? ((json['questionNumber'] ?? qMap?['questionNumber']) as num).toInt()
+          : int.tryParse((json['questionNumber'] ?? qMap?['questionNumber'])?.toString() ?? ''),
+      questionData: (json['questionData'] ?? qMap?['questionData']) is Map
+          ? Map<String, dynamic>.from((json['questionData'] ?? qMap?['questionData']) as Map)
+          : null,
+      passage: (json['passage'] ?? qMap?['passage'])?.toString(),
+      tableData: json['tableData'] ?? qMap?['tableData'],
+      imageCaption: (json['imageCaption'] ?? qMap?['imageCaption'])?.toString(),
+      optionImages: (json['optionImages'] ?? qMap?['optionImages']) is Map
+          ? Map<String, dynamic>.from((json['optionImages'] ?? qMap?['optionImages']) as Map)
+          : null,
+      status: json['status']?.toString(),
     );
   }
 
@@ -937,8 +989,18 @@ class StudentAnswer {
       if (correctAnswer != null) 'correctAnswer': correctAnswer,
       'isCorrect': isCorrect,
       if (options != null) 'options': options,
+      if (optionLabels != null) 'optionLabels': optionLabels,
+      if (optionLabelStyle != null) 'optionLabelStyle': optionLabelStyle,
       if (explanation != null) 'explanation': explanation,
       if (imageUrl != null) 'imageUrl': imageUrl,
+      'questionType': questionType,
+      if (questionNumber != null) 'questionNumber': questionNumber,
+      if (questionData != null) 'questionData': questionData,
+      if (passage != null) 'passage': passage,
+      if (tableData != null) 'tableData': tableData,
+      if (imageCaption != null) 'imageCaption': imageCaption,
+      if (optionImages != null) 'optionImages': optionImages,
+      if (status != null) 'status': status,
     };
   }
 }

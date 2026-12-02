@@ -5,6 +5,7 @@ import 'package:student_frontend/models/student_result_model.dart';
 import 'package:student_frontend/services/answer_key_pdf_service.dart';
 import 'package:student_frontend/services/student_exam_service.dart';
 import 'package:student_frontend/utils/document_viewer_utils.dart';
+import 'package:student_frontend/widgets/mock_test/structured_question_content.dart';
 
 /// Data structure representing resolved option key (e.g. "B") and corresponding option text (e.g. "Right coronary artery").
 class OptionResolution {
@@ -97,8 +98,7 @@ OptionResolution resolveOptionTextAndKey(
     if (entry.key.trim().toUpperCase() == upper) {
       final canonicalKey =
           AnswerKeyPdfService.formatOptionKey(directIdx, entry.key);
-      return OptionResolution(
-          key: canonicalKey, text: entry.value.trim());
+      return OptionResolution(key: canonicalKey, text: entry.value.trim());
     }
     directIdx++;
   }
@@ -109,8 +109,7 @@ OptionResolution resolveOptionTextAndKey(
     if (entry.value.trim().toLowerCase() == lower) {
       final canonicalKey =
           AnswerKeyPdfService.formatOptionKey(textIdx, entry.key);
-      return OptionResolution(
-          key: canonicalKey, text: entry.value.trim());
+      return OptionResolution(key: canonicalKey, text: entry.value.trim());
     }
     textIdx++;
   }
@@ -144,14 +143,12 @@ OptionResolution resolveOptionTextAndKey(
       final entry = options.entries.elementAt(numVal);
       final canonicalKey =
           AnswerKeyPdfService.formatOptionKey(numVal, entry.key);
-      return OptionResolution(
-          key: canonicalKey, text: entry.value.trim());
+      return OptionResolution(key: canonicalKey, text: entry.value.trim());
     } else if (numVal >= 1 && numVal <= options.length) {
       final entry = options.entries.elementAt(numVal - 1);
       final canonicalKey =
           AnswerKeyPdfService.formatOptionKey(numVal - 1, entry.key);
-      return OptionResolution(
-          key: canonicalKey, text: entry.value.trim());
+      return OptionResolution(key: canonicalKey, text: entry.value.trim());
     }
   }
 
@@ -164,8 +161,7 @@ OptionResolution resolveOptionTextAndKey(
           (val == lower || val.contains(lower) || lower.contains(val))) {
         final canonicalKey =
             AnswerKeyPdfService.formatOptionKey(subIdx, entry.key);
-        return OptionResolution(
-            key: canonicalKey, text: entry.value.trim());
+        return OptionResolution(key: canonicalKey, text: entry.value.trim());
       }
       subIdx++;
     }
@@ -187,8 +183,7 @@ OptionResolution resolveOptionTextAndKey(
       if (cleanVal.isNotEmpty && cleanVal == cleanStr) {
         final canonicalKey =
             AnswerKeyPdfService.formatOptionKey(cleanIdx, entry.key);
-        return OptionResolution(
-            key: canonicalKey, text: entry.value.trim());
+        return OptionResolution(key: canonicalKey, text: entry.value.trim());
       }
       cleanIdx++;
     }
@@ -301,8 +296,8 @@ String extractCorrectOptionFromMap(Map<String, dynamic>? map) {
       ]) {
         final nestedVal = raw[optionKey];
         if (nestedVal is Map) {
-          final res = extractCorrectOptionFromMap(
-              Map<String, dynamic>.from(nestedVal));
+          final res =
+              extractCorrectOptionFromMap(Map<String, dynamic>.from(nestedVal));
           if (res.isNotEmpty) return res;
         } else {
           final value = _usableCorrectAnswerValue(nestedVal);
@@ -372,10 +367,8 @@ String extractCorrectOptionFromMap(Map<String, dynamic>? map) {
               opt['isAnswer'] == true ||
               opt['is_answer'] == true ||
               opt['isRight'] == true)) {
-        final explicitKey = opt['key'] ??
-            opt['letter'] ??
-            opt['optionKey'] ??
-            entry.key;
+        final explicitKey =
+            opt['key'] ?? opt['letter'] ?? opt['optionKey'] ?? entry.key;
         final usable = _usableCorrectAnswerValue(explicitKey);
         if (usable.isNotEmpty) return usable;
         const letters = ['A', 'B', 'C', 'D'];
@@ -460,9 +453,8 @@ String normalizeCanonicalOptionKey(dynamic raw, Map<String, String> options) {
     }
 
     // 5. Standalone letter A-Z
-    final standalone =
-        RegExp(r'^\(?([A-Z])\)?[\.\)]*$', caseSensitive: false)
-            .firstMatch(effectiveUsable);
+    final standalone = RegExp(r'^\(?([A-Z])\)?[\.\)]*$', caseSensitive: false)
+        .firstMatch(effectiveUsable);
     if (standalone != null) {
       return standalone.group(1)!.toUpperCase();
     }
@@ -533,24 +525,44 @@ class AnswerKeyItem {
   final String questionId;
   final String questionText;
   final Map<String, String> options;
+  final Map<String, String>? optionLabels;
+  final String? optionLabelStyle;
   final String selectedOption;
   final String correctOption;
   final bool isCorrect;
   final bool isAnswered;
   final String? explanation;
   final String? imageUrl;
+  final String questionType;
+  final int? questionNumber;
+  final Map<String, dynamic>? questionData;
+  final String? passage;
+  final dynamic tableData;
+  final String? imageCaption;
+  final Map<String, dynamic>? optionImages;
+  final String? status;
 
   const AnswerKeyItem({
     required this.index,
     required this.questionId,
     required this.questionText,
     this.options = const {},
+    this.optionLabels,
+    this.optionLabelStyle,
     required this.selectedOption,
     required this.correctOption,
     required this.isCorrect,
     required this.isAnswered,
     this.explanation,
     this.imageUrl,
+    this.questionType = 'standard_mcq',
+    this.questionNumber,
+    this.questionData,
+    this.passage,
+    this.tableData,
+    this.imageCaption,
+    this.optionImages,
+    this.status,
   });
 
   bool get hasImage => imageUrl != null && imageUrl!.trim().isNotEmpty;
@@ -558,6 +570,14 @@ class AnswerKeyItem {
   /// Canonical option key shared by the on-screen key and PDF renderer.
   String get correctOptionKey =>
       normalizeCanonicalOptionKey(correctOption, options);
+
+  /// Returns the preserved original display label for a canonical option key.
+  String displayLabelFor(String key, [String? fallback]) {
+    final upper = key.trim().toUpperCase();
+    final label = optionLabels?[upper] ?? optionLabels?[key];
+    if (label != null && label.trim().isNotEmpty) return label.trim();
+    return fallback ?? (upper.isNotEmpty ? upper : key);
+  }
 
   /// Helper to get clean option text given an option key like 'A' or 'B' or full text
   String getOptionLabel(String key) {
@@ -615,14 +635,17 @@ List<AnswerKeyItem> buildAnswerKeyItems({
       if (result != null && result.exam.rawQuestions.isNotEmpty) {
         if (i < result.exam.rawQuestions.length) {
           final candidate = result.exam.rawQuestions[i];
-          final cId = (candidate['_id'] ?? candidate['id'] ?? candidate['questionId'])?.toString();
+          final cId =
+              (candidate['_id'] ?? candidate['id'] ?? candidate['questionId'])
+                  ?.toString();
           if (cId == question.id || cId == null || cId.isEmpty) {
             matchingRaw = candidate;
           }
         }
         if (matchingRaw == null) {
           for (final raw in result.exam.rawQuestions) {
-            final cId = (raw['_id'] ?? raw['id'] ?? raw['questionId'])?.toString();
+            final cId =
+                (raw['_id'] ?? raw['id'] ?? raw['questionId'])?.toString();
             if (cId == question.id) {
               matchingRaw = raw;
               break;
@@ -635,13 +658,22 @@ List<AnswerKeyItem> buildAnswerKeyItems({
         'id': question.id,
         'questionText': question.questionText,
         'options': question.options,
-        'correctAnswer': question.correctAnswer,
-        'explanation': question.explanation,
+        if (question.optionLabels != null)
+          'optionLabels': question.optionLabels,
+        if (question.optionLabelStyle != null)
+          'optionLabelStyle': question.optionLabelStyle,
         'imageUrl': question.imageUrl,
+        'questionType': question.questionType,
+        'questionNumber': question.questionNumber,
+        'questionData': question.questionData,
+        'passage': question.passage,
+        'tableData': question.tableData,
+        'imageCaption': question.imageCaption,
+        'optionImages': question.optionImages,
       };
 
       if (matchingRaw != null) {
-        if (_usableCorrectAnswerValue(question.correctAnswer).isEmpty) {
+        if (_usableCorrectAnswerValue(qMap['correctAnswer']).isEmpty) {
           final extracted = extractCorrectOptionFromMap(matchingRaw);
           if (extracted.isNotEmpty) {
             qMap['correctAnswer'] = extracted;
@@ -651,7 +683,9 @@ List<AnswerKeyItem> buildAnswerKeyItems({
           qMap['options'] = matchingRaw['options'];
         }
         matchingRaw.forEach((k, v) {
-          if (!qMap.containsKey(k) || qMap[k] == null || qMap[k].toString().trim().isEmpty) {
+          if (!qMap.containsKey(k) ||
+              qMap[k] == null ||
+              qMap[k].toString().trim().isEmpty) {
             qMap[k] = v;
           }
         });
@@ -743,7 +777,9 @@ List<AnswerKeyItem> buildAnswerKeyItems({
         if (rawItemImage is String && rawItemImage.trim().isNotEmpty) {
           itemImageUrl = rawItemImage.trim();
         } else if (rawItemImage is Map) {
-          final urlVal = rawItemImage['url'] ?? rawItemImage['secure_url'] ?? rawItemImage['secureUrl'];
+          final urlVal = rawItemImage['url'] ??
+              rawItemImage['secure_url'] ??
+              rawItemImage['secureUrl'];
           if (urlVal != null && urlVal.toString().trim().isNotEmpty) {
             itemImageUrl = urlVal.toString().trim();
           }
@@ -752,6 +788,21 @@ List<AnswerKeyItem> buildAnswerKeyItems({
       if (itemImageUrl != null && itemImageUrl.isNotEmpty) {
         itemImageUrl = DocumentViewerUtils.resolveUrl(itemImageUrl);
       }
+
+      Map<String, String>? itemOptionLabels;
+      final rawLabels = question['optionLabels'] ?? answer?.optionLabels;
+      if (rawLabels is Map) {
+        final parsed = <String, String>{};
+        rawLabels.forEach((k, v) {
+          final kStr = k.toString().trim().toUpperCase();
+          final vStr = v?.toString().trim() ?? '';
+          if (kStr.isNotEmpty && vStr.isNotEmpty) parsed[kStr] = vStr;
+        });
+        if (parsed.isNotEmpty) itemOptionLabels = parsed;
+      }
+      final itemOptionLabelStyle =
+          (question['optionLabelStyle'] ?? answer?.optionLabelStyle)
+              ?.toString();
 
       items.add(AnswerKeyItem(
         index: i + 1,
@@ -762,6 +813,8 @@ List<AnswerKeyItem> buildAnswerKeyItems({
                 'Question ${i + 1}')
             .toString(),
         options: options,
+        optionLabels: itemOptionLabels,
+        optionLabelStyle: itemOptionLabelStyle,
         selectedOption: selectedResolution.key.isNotEmpty
             ? selectedResolution.key
             : selected,
@@ -770,6 +823,20 @@ List<AnswerKeyItem> buildAnswerKeyItems({
         isAnswered: isAnswered,
         explanation: answer?.explanation ?? question['explanation']?.toString(),
         imageUrl: itemImageUrl,
+        questionType: question['questionType']?.toString() ?? 'standard_mcq',
+        questionNumber: question['questionNumber'] is num
+            ? (question['questionNumber'] as num).toInt()
+            : int.tryParse(question['questionNumber']?.toString() ?? ''),
+        questionData: question['questionData'] is Map
+            ? Map<String, dynamic>.from(question['questionData'] as Map)
+            : null,
+        passage: question['passage']?.toString(),
+        tableData: question['tableData'],
+        imageCaption: question['imageCaption']?.toString(),
+        optionImages: question['optionImages'] is Map
+            ? Map<String, dynamic>.from(question['optionImages'] as Map)
+            : null,
+        status: question['status']?.toString() ?? answer?.status,
       ));
     }
     return items;
@@ -795,6 +862,8 @@ List<AnswerKeyItem> buildAnswerKeyItems({
           ? answer.questionText
           : 'Question ${i + 1}',
       options: options,
+      optionLabels: answer.optionLabels,
+      optionLabelStyle: answer.optionLabelStyle,
       selectedOption: selectedResolution.key.isNotEmpty
           ? selectedResolution.key
           : answer.selectedOption,
@@ -826,6 +895,67 @@ List<AnswerKeyItem> buildAnswerKeyItems({
   }
 
   return items;
+}
+
+/// Maps the authorized backend JSON answer-key response without filling in
+/// fields the API omitted.
+List<AnswerKeyItem> buildAnswerKeyItemsFromJson(
+  Map<String, dynamic> payload, {
+  List<Map<String, dynamic>> rawQuestions = const [],
+}) {
+  final raw = payload['questions'];
+  if (raw is! List) return const [];
+  return raw.whereType<Map>().map((rawQuestion) {
+    final q = Map<String, dynamic>.from(rawQuestion);
+    final options = parseCanonicalOptions(q['options'], q);
+    final optionImages = q['optionImages'] is Map
+        ? Map<String, dynamic>.from(q['optionImages'] as Map)
+        : null;
+    final index = q['questionNumber'] is num
+        ? (q['questionNumber'] as num).toInt()
+        : int.tryParse(q['questionNumber']?.toString() ?? '') ?? 0;
+    final questionId =
+        extractCanonicalId(q['questionId'] ?? q['_id'] ?? q['id']);
+    final matchingPaperQuestion = questionId.isEmpty
+        ? null
+        : rawQuestions.cast<Map?>().firstWhere(
+              (candidate) =>
+                  candidate != null &&
+                  extractCanonicalId(candidate['_id'] ??
+                          candidate['id'] ??
+                          candidate['questionId']) ==
+                      questionId,
+              orElse: () => null,
+            );
+    final originalNumber = matchingPaperQuestion?['questionNumber'];
+    final displayNumber = originalNumber is num
+        ? originalNumber.toInt()
+        : int.tryParse(originalNumber?.toString() ?? '') ?? index;
+    return AnswerKeyItem(
+      index: index > 0 ? index : 1,
+      questionId: questionId,
+      questionText: q['questionText']?.toString() ?? '',
+      options: options,
+      selectedOption: q['selectedOption']?.toString() ?? '',
+      correctOption:
+          (q['correctOption'] ?? q['correctAnswer'])?.toString() ?? '',
+      isCorrect: q['isCorrect'] == true,
+      isAnswered: q['selectedOption'] != null &&
+          q['selectedOption'].toString().isNotEmpty,
+      explanation: q['explanation']?.toString(),
+      imageUrl: q['imageUrl']?.toString(),
+      questionType: q['questionType']?.toString() ?? 'standard_mcq',
+      questionNumber: displayNumber > 0 ? displayNumber : null,
+      questionData: q['questionData'] is Map
+          ? Map<String, dynamic>.from(q['questionData'] as Map)
+          : null,
+      passage: q['passage']?.toString(),
+      tableData: q['tableData'],
+      imageCaption: q['imageCaption']?.toString(),
+      optionImages: optionImages,
+      status: q['status']?.toString(),
+    );
+  }).toList();
 }
 
 /// Displays the Answer Key modal breakdown view as a responsive bottom sheet or dialog.
@@ -1472,14 +1602,13 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
           children: [
             // Row 1: Question Index
             Container(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
                 color: colorScheme.surfaceContainerHighest,
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Text(
-                'Question ${item.index}',
+                'Question ${item.questionNumber ?? item.index}',
                 style: theme.textTheme.labelMedium?.copyWith(
                   fontWeight: FontWeight.bold,
                   color: colorScheme.onSurface,
@@ -1497,6 +1626,19 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
                 height: 1.4,
               ),
             ),
+            StructuredQuestionContent(question: {
+              'questionType': item.questionType,
+              'questionData': item.questionData,
+              'passage': item.passage,
+              'tableData': item.tableData,
+              'imageCaption': item.imageCaption,
+            }),
+            if (item.status != null && item.status!.trim().isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text('Status: ${item.status}',
+                    style: theme.textTheme.labelMedium),
+              ),
 
             // Optional Question Image (rendered between question text and options)
             if (item.hasImage) ...[
@@ -1509,7 +1651,8 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
                     maxWidth: 550,
                   ),
                   decoration: BoxDecoration(
-                    color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.25),
+                    color: colorScheme.surfaceContainerHighest
+                        .withValues(alpha: 0.25),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
                       color: colorScheme.outlineVariant.withValues(alpha: 0.5),
@@ -1696,7 +1839,10 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
                                         color: Colors.white,
                                       )
                                     : Text(
-                                        displayedOptionKey,
+                                        item.displayLabelFor(
+                                          displayedOptionKey,
+                                          displayedOptionKey,
+                                        ),
                                         style: TextStyle(
                                           fontSize: 14,
                                           fontWeight: FontWeight.bold,
@@ -1709,15 +1855,18 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
                           ),
                           const SizedBox(width: 10),
                           Expanded(
-                            child: Text(
-                              optVal,
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: optTextColor,
-                                fontWeight: optWeight,
-                                fontSize: 15.5,
-                              ),
-                            ),
-                          ),
+                              child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                Text(optVal,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                        color: optTextColor,
+                                        fontWeight: optWeight,
+                                        fontSize: 15.5)),
+                                if (item.optionImages?[optKey] != null)
+                                  OptionQuestionImage(
+                                      image: item.optionImages![optKey]),
+                              ])),
                           if (trailingBadge != null) trailingBadge,
                         ],
                       ),

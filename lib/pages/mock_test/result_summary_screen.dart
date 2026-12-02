@@ -39,6 +39,40 @@ class ResultSummaryScreen extends StatefulWidget {
 class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
   bool _isDownloadingPdf = false;
 
+  Future<void> _openAuthorizedAnswerKey(
+      StudentResult? result, String examTitle) async {
+    final examId =
+        result?.exam.id ?? widget.examId ?? widget.result?.examId ?? '';
+    if (examId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Exam data not available.')));
+      return;
+    }
+    try {
+      final data = await StudentExamService()
+          .getAnswerKey(examId, resultId: result?.id ?? widget.resultId);
+      final items = buildAnswerKeyItemsFromJson(
+        data,
+        rawQuestions: result?.exam.rawQuestions ?? const [],
+      );
+      if (!mounted) return;
+      showAnswerKeyModal(
+        context: context,
+        examTitle: examTitle,
+        items: items,
+        totalCorrect: result?.totalCorrect,
+        totalWrong: result?.totalWrong,
+        examId: examId,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(error.toString().replaceFirst('Exception: ', '')),
+        behavior: SnackBarBehavior.floating,
+      ));
+    }
+  }
+
   @override
   void initState() {
     super.initState();
@@ -103,7 +137,8 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                 const Icon(Icons.check_circle_outline, color: Colors.white),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text('Watermarked answer key PDF downloaded ($fileName)'),
+                  child:
+                      Text('Watermarked answer key PDF downloaded ($fileName)'),
                 ),
               ],
             ),
@@ -138,13 +173,22 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
     }
   }
 
-
   String _formatDate(DateTime? dt) {
     if (dt == null) return '';
     final local = dt.toLocal();
     final months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec'
     ];
     final month = months[local.month - 1];
     final day = local.day;
@@ -174,7 +218,8 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
     final colorScheme = theme.colorScheme;
 
     return Scaffold(
-      backgroundColor: colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+      backgroundColor:
+          colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
       appBar: AppBar(
         title: const Text(
           'Exam Result Summary',
@@ -199,7 +244,9 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
           // ------------------------------------------------------------------
           // 1. LOADING STATE
           // ------------------------------------------------------------------
-          if (provider.isLoading && provider.results.isEmpty && widget.result == null) {
+          if (provider.isLoading &&
+              provider.results.isEmpty &&
+              widget.result == null) {
             return const Center(
               child: CircularProgressIndicator(),
             );
@@ -242,7 +289,8 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                     const SizedBox(height: 12),
                     TextButton(
                       onPressed: () {
-                        Navigator.of(context).popUntil((route) => route.isFirst);
+                        Navigator.of(context)
+                            .popUntil((route) => route.isFirst);
                       },
                       child: const Text('Back to Dashboard'),
                     ),
@@ -268,23 +316,33 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
             final fallback = widget.result!;
             final String fallbackType =
                 widget.testType ?? fallback.testType ?? 'grand_mock';
-            final bool isFallbackCourse = fallbackType.toLowerCase().contains('course');
+            final bool isFallbackCourse =
+                fallbackType.toLowerCase().contains('course');
 
-            final int resolvedTotalQ = (fallback.totalQuestions != null && fallback.totalQuestions! > 0)
+            final int resolvedTotalQ = (fallback.totalQuestions != null &&
+                    fallback.totalQuestions! > 0)
                 ? fallback.totalQuestions!
                 : (widget.questions != null && widget.questions!.isNotEmpty
                     ? widget.questions!.length
-                    : (widget.totalExamMarks != null && widget.totalExamMarks! > 0 && fallback.marksPerQuestion != null && fallback.marksPerQuestion! > 0
-                        ? (widget.totalExamMarks! / fallback.marksPerQuestion!).round()
+                    : (widget.totalExamMarks != null &&
+                            widget.totalExamMarks! > 0 &&
+                            fallback.marksPerQuestion != null &&
+                            fallback.marksPerQuestion! > 0
+                        ? (widget.totalExamMarks! / fallback.marksPerQuestion!)
+                            .round()
                         : fallback.totalAttempted));
 
-            final double resolvedMarksPerQ = (fallback.marksPerQuestion != null && fallback.marksPerQuestion! > 0)
-                ? fallback.marksPerQuestion!
-                : (widget.totalExamMarks != null && widget.totalExamMarks! > 0 && resolvedTotalQ > 0
-                    ? widget.totalExamMarks! / resolvedTotalQ
-                    : (fallback.totalMarks > 0 && resolvedTotalQ > 0
-                        ? fallback.totalMarks / resolvedTotalQ
-                        : 1.0));
+            final double resolvedMarksPerQ =
+                (fallback.marksPerQuestion != null &&
+                        fallback.marksPerQuestion! > 0)
+                    ? fallback.marksPerQuestion!
+                    : (widget.totalExamMarks != null &&
+                            widget.totalExamMarks! > 0 &&
+                            resolvedTotalQ > 0
+                        ? widget.totalExamMarks! / resolvedTotalQ
+                        : (fallback.totalMarks > 0 && resolvedTotalQ > 0
+                            ? fallback.totalMarks / resolvedTotalQ
+                            : 1.0));
 
             activeResult = StudentResult(
               id: fallback.resultId ?? '',
@@ -300,7 +358,9 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                 negativeMark: fallback.negativeMark,
                 durationMinutes: 0,
                 totalQuestions: resolvedTotalQ,
-                rawQuestions: widget.questions?.map((q) => q.toJson()).toList() ?? const [],
+                rawQuestions:
+                    widget.questions?.map((q) => q.toJson()).toList() ??
+                        const [],
               ),
               testType: fallbackType,
               score: fallback.score,
@@ -309,7 +369,9 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
               totalCorrect: fallback.totalCorrect,
               totalWrong: fallback.totalWrong,
               unansweredQuestions: fallback.unansweredQuestions ??
-                  (resolvedTotalQ > fallback.totalAttempted ? resolvedTotalQ - fallback.totalAttempted : null),
+                  (resolvedTotalQ > fallback.totalAttempted
+                      ? resolvedTotalQ - fallback.totalAttempted
+                      : null),
               status: fallback.status,
               negativeMark: fallback.negativeMark,
               penalty: fallback.penalty ?? fallback.calculatedPenalty,
@@ -368,7 +430,8 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                     const SizedBox(height: 24),
                     FilledButton(
                       onPressed: () {
-                        Navigator.of(context).popUntil((route) => route.isFirst);
+                        Navigator.of(context)
+                            .popUntil((route) => route.isFirst);
                       },
                       child: const Text('Back to Dashboard'),
                     ),
@@ -394,7 +457,7 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
 
           final bool isCompleted =
               activeResult.status.toLowerCase() == 'completed' ||
-              activeResult.status.toLowerCase() == 'submitted';
+                  activeResult.status.toLowerCase() == 'submitted';
 
           final String dateStr = _formatDate(activeResult.createdAt);
 
@@ -413,9 +476,12 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
           final int totalQuestions = activeResult.exam.totalQuestions > 0
               ? activeResult.exam.totalQuestions
               : (widget.questions?.length ??
-                  (widget.result?.totalQuestions != null && widget.result!.totalQuestions! > 0
+                  (widget.result?.totalQuestions != null &&
+                          widget.result!.totalQuestions! > 0
                       ? widget.result!.totalQuestions!
-                      : (activeResult.answers.isNotEmpty ? activeResult.answers.length : totalAttemptedCount)));
+                      : (activeResult.answers.isNotEmpty
+                          ? activeResult.answers.length
+                          : totalAttemptedCount)));
 
           final int totalMarks = activeResult.totalMarks > 0
               ? activeResult.totalMarks
@@ -423,7 +489,8 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
 
           final double marksPerQ = activeResult.exam.marksPerQuestion > 0
               ? activeResult.exam.marksPerQuestion.toDouble()
-              : (widget.result?.marksPerQuestion != null && widget.result!.marksPerQuestion! > 0
+              : (widget.result?.marksPerQuestion != null &&
+                      widget.result!.marksPerQuestion! > 0
                   ? widget.result!.marksPerQuestion!
                   : (totalMarks > 0 && totalQuestions > 0
                       ? totalMarks.toDouble() / totalQuestions
@@ -487,7 +554,8 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
 
                     // Test Type Tag
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
                         color: colorScheme.primary.withValues(alpha: 0.08),
                         borderRadius: BorderRadius.circular(20),
@@ -542,7 +610,8 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                     // Dynamic Main Score Box
                     Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+                      padding: const EdgeInsets.symmetric(
+                          vertical: 24, horizontal: 16),
                       decoration: BoxDecoration(
                         color: colorScheme.surfaceContainerHighest
                             .withValues(alpha: 0.3),
@@ -593,7 +662,8 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                                       negativeMarkRate > 0
                                           ? 'Penalty: ${_formatPenalty(penaltyDeducted)} ${penaltyDeducted == 1 ? 'mark' : 'marks'} (${_formatNumber(negativeMarkRate)} ${negativeMarkRate == 1 ? 'mark' : 'marks'}/wrong answer) applied'
                                           : 'Penalty: ${_formatPenalty(penaltyDeducted)} ${penaltyDeducted == 1 ? 'mark' : 'marks'} applied due to incorrect answers',
-                                      style: theme.textTheme.bodySmall?.copyWith(
+                                      style:
+                                          theme.textTheme.bodySmall?.copyWith(
                                         color: Colors.deepOrange.shade900,
                                         fontWeight: FontWeight.w600,
                                         fontSize: 14,
@@ -613,7 +683,8 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                     // Dynamic Stats Row (Attempted, Correct, Wrong, Penalty)
                     LayoutBuilder(
                       builder: (context, constraints) {
-                        final double spacing = constraints.maxWidth < 450 ? 6 : 10;
+                        final double spacing =
+                            constraints.maxWidth < 450 ? 6 : 10;
                         return Row(
                           children: [
                             Expanded(
@@ -686,35 +757,19 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                           shrinkWrap: true,
                           physics: const NeverScrollableScrollPhysics(),
                           itemCount: activeResult.answers.length,
-                          separatorBuilder: (context, index) =>
-                              Divider(height: 1, color: colorScheme.outlineVariant),
+                          separatorBuilder: (context, index) => Divider(
+                              height: 1, color: colorScheme.outlineVariant),
                           itemBuilder: (context, idx) {
                             final ans = activeResult!.answers[idx];
                             return InkWell(
-                              onTap: () {
-                                final items = buildAnswerKeyItems(
-                                  result: activeResult,
-                                  questions: widget.questions,
-                                  selectedAnswers: widget.selectedAnswers,
-                                );
-                                final targetId = activeResult?.exam.id ??
-                                    widget.examId ??
-                                    widget.resultId ??
-                                    widget.result?.examId ??
-                                    '';
-                                showAnswerKeyModal(
-                                  context: context,
-                                  examTitle: examTitle,
-                                  items: items,
-                                  totalCorrect: activeResult?.totalCorrect,
-                                  totalWrong: activeResult?.totalWrong,
-                                  examId: targetId,
-                                );
-                              },
+                              onTap: () => _openAuthorizedAnswerKey(
+                                  activeResult, examTitle),
                               borderRadius: idx == 0
-                                  ? const BorderRadius.vertical(top: Radius.circular(10))
+                                  ? const BorderRadius.vertical(
+                                      top: Radius.circular(10))
                                   : (idx == activeResult.answers.length - 1
-                                      ? const BorderRadius.vertical(bottom: Radius.circular(10))
+                                      ? const BorderRadius.vertical(
+                                          bottom: Radius.circular(10))
                                       : BorderRadius.zero),
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
@@ -736,7 +791,7 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                                       children: [
                                         Text(
                                           ans.selectedOption.isNotEmpty
-                                              ? 'Selected: ${ans.selectedOption}'
+                                              ? 'Selected: ${ans.displayLabelFor(ans.selectedOption)}'
                                               : 'Unanswered',
                                           style: TextStyle(
                                             fontSize: 15,
@@ -753,7 +808,8 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                                             color: ans.isCorrect
                                                 ? Colors.green.shade50
                                                 : Colors.red.shade50,
-                                            borderRadius: BorderRadius.circular(4),
+                                            borderRadius:
+                                                BorderRadius.circular(4),
                                           ),
                                           child: Text(
                                             ans.isCorrect ? 'Correct' : 'Wrong',
@@ -798,8 +854,10 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                                     widget.resultId ??
                                     widget.result?.examId ??
                                     '';
-                                if (targetId.isNotEmpty || activeResult != null) {
-                                  _handleDownloadPdf(targetId, examTitle, activeResult: activeResult);
+                                if (targetId.isNotEmpty ||
+                                    activeResult != null) {
+                                  _handleDownloadPdf(targetId, examTitle,
+                                      activeResult: activeResult);
                                 } else {
                                   ScaffoldMessenger.of(context).showSnackBar(
                                     const SnackBar(
@@ -819,7 +877,8 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                                   color: Colors.white,
                                 ),
                               )
-                            : const Icon(Icons.file_download_outlined, size: 20),
+                            : const Icon(Icons.file_download_outlined,
+                                size: 20),
                         label: Text(
                           _isDownloadingPdf
                               ? 'Downloading PDF...'
@@ -842,26 +901,8 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                       width: double.infinity,
                       height: 48,
                       child: OutlinedButton.icon(
-                        onPressed: () {
-                          final targetId = activeResult?.exam.id ??
-                              widget.examId ??
-                              widget.resultId ??
-                              widget.result?.examId ??
-                              '';
-                          final items = buildAnswerKeyItems(
-                            result: activeResult,
-                            questions: widget.questions,
-                            selectedAnswers: widget.selectedAnswers,
-                          );
-                          showAnswerKeyModal(
-                            context: context,
-                            examTitle: examTitle,
-                            items: items,
-                            totalCorrect: activeResult?.totalCorrect,
-                            totalWrong: activeResult?.totalWrong,
-                            examId: targetId,
-                          );
-                        },
+                        onPressed: () =>
+                            _openAuthorizedAnswerKey(activeResult, examTitle),
                         icon: const Icon(Icons.fact_check_outlined, size: 20),
                         label: const Text(
                           'Answer Key',
@@ -881,7 +922,6 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                     ),
                     const SizedBox(height: 12),
 
-
                     // Back to Dashboard Action Button
                     SizedBox(
                       width: double.infinity,
@@ -891,7 +931,8 @@ class _ResultSummaryScreenState extends State<ResultSummaryScreen> {
                           if (Navigator.of(context).canPop()) {
                             Navigator.of(context).pop(true);
                           } else {
-                            Navigator.of(context).popUntil((route) => route.isFirst);
+                            Navigator.of(context)
+                                .popUntil((route) => route.isFirst);
                           }
                         },
                         icon: const Icon(Icons.home_rounded, size: 20),

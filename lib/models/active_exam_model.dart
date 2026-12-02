@@ -89,8 +89,13 @@ Map<String, String> parseCanonicalOptions(
       if (item != null) {
         String key = i < standardKeys.length ? standardKeys[i] : 'OPT_${i + 1}';
         if (item is Map) {
-          final explicitKey = item['key'] ?? item['letter'] ?? item['optionKey'] ?? item['id'] ?? item['_id'];
-          if (explicitKey != null && explicitKey.toString().trim().length == 1) {
+          final explicitKey = item['key'] ??
+              item['letter'] ??
+              item['optionKey'] ??
+              item['id'] ??
+              item['_id'];
+          if (explicitKey != null &&
+              explicitKey.toString().trim().length == 1) {
             key = normalizeKey(explicitKey, i);
           }
         }
@@ -245,29 +250,79 @@ String? parseDartBufferString(String str) {
 /// provided to students during an active exam session.
 class SanitizedQuestionModel {
   final String id;
+  final String questionType;
   final String questionText;
+  final Map<String, dynamic>? questionData;
   final String? passage;
   final String? imageUrl;
+  final String? imageCaption;
+  final Map<String, dynamic>? optionImages;
   final dynamic tableData;
   final Map<String, String> options;
-  final String? correctAnswer;
-  final String? explanation;
+  final Map<String, String>? optionLabels;
+  final String? optionLabelStyle;
+  final int? questionNumber;
+  final Map<String, dynamic> additionalFields;
 
   const SanitizedQuestionModel({
     required this.id,
+    this.questionType = 'standard_mcq',
     required this.questionText,
+    this.questionData,
     this.passage,
     this.imageUrl,
+    this.imageCaption,
+    this.optionImages,
     this.tableData,
     required this.options,
-    this.correctAnswer,
-    this.explanation,
+    this.optionLabels,
+    this.optionLabelStyle,
+    this.questionNumber,
+    this.additionalFields = const {},
   });
+
+  /// Returns the original display label for a canonical option key ('A'-'D').
+  String displayLabelFor(String key) {
+    final label = optionLabels?[key];
+    if (label != null && label.trim().isNotEmpty) return label.trim();
+    return key;
+  }
 
   /// Factory constructor to parse a [SanitizedQuestionModel] from JSON.
   factory SanitizedQuestionModel.fromJson(Map<String, dynamic> json) {
     final Map<String, String> parsedOptions =
         parseCanonicalOptions(json['options'], json);
+    final safeQuestionData = json['questionData'] is Map
+        ? _stripAnswerFields(json['questionData'])
+        : null;
+    final safeExtras = _stripAnswerFields(json);
+    const knownFields = {
+      '_id',
+      'id',
+      'questionId',
+      'questionType',
+      'type',
+      'questionText',
+      'question',
+      'questionData',
+      'passage',
+      'passageText',
+      'passage_text',
+      'imageUrl',
+      'image_url',
+      'image',
+      'questionImage',
+      'imagePath',
+      'diagramUrl',
+      'imageCaption',
+      'optionImages',
+      'tableData',
+      'table_data',
+      'options',
+      'optionLabels',
+      'optionLabelStyle',
+      'questionNumber'
+    };
 
     final String parsedId = extractCanonicalId(json['_id']).isNotEmpty
         ? extractCanonicalId(json['_id'])
@@ -286,7 +341,8 @@ class SanitizedQuestionModel {
       if (rawImage is String && rawImage.trim().isNotEmpty) {
         parsedImageUrl = rawImage.trim();
       } else if (rawImage is Map) {
-        final urlVal = rawImage['url'] ?? rawImage['secure_url'] ?? rawImage['secureUrl'];
+        final urlVal =
+            rawImage['url'] ?? rawImage['secure_url'] ?? rawImage['secureUrl'];
         if (urlVal != null && urlVal.toString().trim().isNotEmpty) {
           parsedImageUrl = urlVal.toString().trim();
         }
@@ -297,177 +353,168 @@ class SanitizedQuestionModel {
     }
     final String? imageUrl = parsedImageUrl;
 
-    final rawPassage = json['passage'] ?? json['passageText'] ?? json['passage_text'];
-    final String? passage = (rawPassage != null && rawPassage.toString().trim().isNotEmpty)
-        ? rawPassage.toString().trim()
-        : null;
-
-    final dynamic tableData = json['tableData'] ?? json['table_data'];
-
-    bool isPlaceholder(dynamic val) {
-      if (val == null || val is bool) return true;
-      final s = val.toString().trim().toLowerCase();
-      return s.isEmpty ||
-          s == 'not specified' ||
-          s == 'not specified.' ||
-          s == 'not answered' ||
-          s == 'not attempted' ||
-          s == 'unanswered' ||
-          s == 'n/a' ||
-          s == 'na' ||
-          s == 'null' ||
-          s == 'undefined' ||
-          s == 'none';
-    }
-
-    String? correct;
-    for (final field in const [
-      'correctOption',
-      'correctAnswer',
-      'correctOptionKey',
-      'correctAnswerKey',
-      'correctOptionId',
-      'correctAnswerId',
-      'correct_answer',
-      'correct_option',
-      'correct_option_id',
-      'correct_answer_id',
-      'correct_option_key',
-      'correct_answer_key',
-      'correct',
-      'answerKey',
-      'answer_key',
-      'answer',
-      'rightAnswer',
-      'right_answer',
-      'rightOption',
-      'right_option',
-      'correctVal',
-      'correct_val',
-      'expectedAnswer',
-      'expected_answer',
-      'expectedOption',
-      'expected_option',
-    ]) {
-      final rawVal = json[field];
-      if (rawVal == null) continue;
-      if (rawVal is Map) {
-        for (final k in const [
-          'key',
-          'option',
-          'letter',
-          'optionKey',
-          'correctOption',
-          'correctAnswer',
-          'correctOptionKey',
-          'correctAnswerKey',
-          'answerKey',
-          'answer',
-          'index',
-          'value',
-          'text',
-          'optionText',
-        ]) {
-          final nested = rawVal[k];
-          if (!isPlaceholder(nested)) {
-            correct = nested.toString().trim();
-            break;
-          }
-        }
-      } else if (!isPlaceholder(rawVal)) {
-        correct = rawVal.toString().trim();
-      }
-      if (correct != null && correct.isNotEmpty) break;
-    }
-
-    if (correct == null) {
-      final rawIndex = json['correctIndex'] ??
-          json['correct_index'] ??
-          json['correctAnswerIndex'] ??
-          json['correct_answer_index'] ??
-          json['correctOptionIndex'] ??
-          json['correct_option_index'];
-      if (rawIndex != null && !isPlaceholder(rawIndex)) {
-        final idx = int.tryParse(rawIndex.toString());
-        if (idx != null) {
-          const letters = ['A', 'B', 'C', 'D'];
-          if (idx >= 0 && idx < letters.length) {
-            correct = letters[idx];
-          } else if (idx >= 1 && idx <= letters.length) {
-            correct = letters[idx - 1];
-          }
-        }
-      }
-    }
-
-    // Check if any option object in raw options list has isCorrect == true
-    if (correct == null && json['options'] is List) {
-      final list = json['options'] as List;
-      for (int i = 0; i < list.length; i++) {
-        final opt = list[i];
-        if (opt is Map &&
-            (opt['isCorrect'] == true ||
-                opt['correct'] == true ||
-                opt['is_correct'] == true ||
-                opt['isAnswer'] == true ||
-                opt['is_answer'] == true ||
-                opt['isRight'] == true)) {
-          final explicitKey = opt['key'] ??
-              opt['letter'] ??
-              opt['optionKey'] ??
-              opt['id'] ??
-              opt['_id'];
-          if (explicitKey != null && !isPlaceholder(explicitKey)) {
-            correct = explicitKey.toString().trim();
-          } else {
-            const letters = ['A', 'B', 'C', 'D'];
-            correct = i < letters.length ? letters[i] : opt['text']?.toString();
-          }
-          break;
-        }
-      }
-    }
-
-    final rawExpl = json['explanation'] ??
-        json['rationale'] ??
-        json['solution'] ??
-        json['description'];
-    final String? explanation =
-        (rawExpl != null && rawExpl.toString().trim().isNotEmpty)
-            ? rawExpl.toString().trim()
+    final rawPassage =
+        json['passage'] ?? json['passageText'] ?? json['passage_text'];
+    final String? passage =
+        (rawPassage != null && rawPassage.toString().trim().isNotEmpty)
+            ? rawPassage.toString().trim()
             : null;
+
+    final dynamic tableData =
+        _sanitizeNested(json['tableData'] ?? json['table_data']);
+
+    final rawOptionImages = json['optionImages'];
+    final optionImages = rawOptionImages is Map
+        ? _sanitizeOptionImages(Map<String, dynamic>.from(rawOptionImages))
+        : null;
+    final rawNumber = json['questionNumber'];
 
     return SanitizedQuestionModel(
       id: parsedId,
-      questionText:
-          json['questionText']?.toString() ?? json['question']?.toString() ?? '',
+      questionType: json['questionType']?.toString().trim().isNotEmpty == true
+          ? json['questionType'].toString().trim()
+          : 'standard_mcq',
+      questionText: json['questionText']?.toString() ??
+          json['question']?.toString() ??
+          '',
+      questionData: safeQuestionData,
       passage: passage,
       imageUrl: imageUrl,
+      imageCaption: json['imageCaption']?.toString(),
+      optionImages: optionImages,
       tableData: tableData,
       options: parsedOptions,
-      correctAnswer: correct,
-      explanation: explanation,
+      optionLabels: json['optionLabels'] is Map
+          ? (json['optionLabels'] as Map).map(
+              (k, v) => MapEntry(k.toString(), v?.toString() ?? k.toString()),
+            )
+          : null,
+      optionLabelStyle: json['optionLabelStyle']?.toString(),
+      questionNumber: rawNumber is num
+          ? rawNumber.toInt()
+          : int.tryParse(rawNumber?.toString() ?? ''),
+      additionalFields: Map<String, dynamic>.fromEntries(
+        safeExtras.entries.where((entry) => !knownFields.contains(entry.key)),
+      ),
     );
   }
 
   /// Converts the model instance into a JSON map.
   Map<String, dynamic> toJson() {
-    return {
+    final json = <String, dynamic>{
       '_id': id,
+      'questionType': questionType,
       'questionText': questionText,
+      if (questionData != null) 'questionData': questionData,
       if (passage != null) 'passage': passage,
       if (imageUrl != null) 'imageUrl': imageUrl,
+      if (imageCaption != null) 'imageCaption': imageCaption,
+      if (optionImages != null) 'optionImages': optionImages,
       if (tableData != null) 'tableData': tableData,
       'options': options,
-      if (correctAnswer != null) 'correctAnswer': correctAnswer,
-      if (explanation != null) 'explanation': explanation,
+      if (questionNumber != null) 'questionNumber': questionNumber,
+      ...additionalFields,
     };
+    return _stripAnswerFields(json);
   }
 
   @override
   String toString() {
     return 'SanitizedQuestionModel(id: $id, questionText: $questionText, imageUrl: $imageUrl, optionsCount: ${options.length})';
   }
+}
+
+Map<String, dynamic> _stripAnswerFields(dynamic raw) {
+  const denied = {
+    'correctoption',
+    'correctanswer',
+    'correctoptiontext',
+    'correctanswertext',
+    'correct',
+    'isanswer',
+    'isright',
+    'explanation',
+    'rationale',
+    'solution',
+    'answer',
+    'answerkey',
+    'iscorrect',
+    'selectedanswer',
+    'selectedoption',
+    'selectedoptiontext',
+    'selectedanswertext',
+    'answerdata',
+    'answertext',
+    'answerid',
+    'answerindex',
+    'correctindex',
+    'correctoptionindex',
+    'extractionconfidence',
+    'extractionsessionid',
+    'extractedquestionid',
+    'needsreview',
+    'reviewreasons',
+    'uncertainfields',
+    'reviewedby',
+    'reviewedat',
+    'solutions',
+    'rightanswer',
+    'rightoption',
+    'expectedanswer',
+    'expectedoption',
+  };
+  if (raw is Map) {
+    return Map<String, dynamic>.fromEntries(raw.entries.where((e) {
+      final key = e.key
+          .toString()
+          .replaceAll(RegExp(r'[^a-zA-Z0-9]'), '')
+          .toLowerCase();
+      final isAnswerField = denied.contains(key) ||
+          (key.startsWith('correct') &&
+              (key.contains('answer') ||
+                  key.contains('option') ||
+                  key.contains('index'))) ||
+              key.startsWith('answer') ||
+          (key.startsWith('selected') &&
+              (key.contains('answer') || key.contains('option'))) ||
+          (key.startsWith('is') &&
+              (key.contains('correct') ||
+                  key.contains('answer') ||
+                  key.contains('right'))) ||
+          key.startsWith('explanation');
+      return !isAnswerField;
+    }).map((e) => MapEntry(e.key.toString(), _sanitizeNested(e.value))));
+  }
+  return {};
+}
+
+dynamic _sanitizeNested(dynamic value) {
+  if (value is Map) return _stripAnswerFields(value);
+  if (value is List) return value.map(_sanitizeNested).toList();
+  return value;
+}
+
+Map<String, dynamic> _sanitizeOptionImages(Map<String, dynamic> images) {
+  const answerKeys = {'A', 'B', 'C', 'D'};
+  final result = <String, dynamic>{};
+  for (final entry in images.entries) {
+    final key = entry.key.toUpperCase();
+    if (!answerKeys.contains(key)) continue;
+    final raw = entry.value;
+    if (raw is String) {
+      result[key] = {'url': raw};
+    } else if (raw is Map) {
+      final map = Map<String, dynamic>.from(raw);
+      final url =
+          map['url'] ?? map['imageUrl'] ?? map['image_url'] ?? map['src'];
+      if (url != null) {
+        final safeMetadata = _stripAnswerFields(map);
+        safeMetadata['url'] = url;
+        result[key] = safeMetadata;
+      }
+    }
+  }
+  return result;
 }
 
 /// Model representing an active exam session containing sanitized metadata and questions.
