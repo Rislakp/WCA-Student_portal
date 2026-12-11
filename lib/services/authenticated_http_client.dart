@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:student_frontend/core/constants/api_constants.dart';
@@ -117,22 +118,54 @@ class AuthenticatedHttpClient extends http.BaseClient {
     // 4. Send request through the inner client
     final streamedResponse = await _inner.send(request);
 
-    // 5. If not 401 Unauthorized, return response immediately (Requirement 7: Do not refresh on 403)
-    if (streamedResponse.statusCode != 401) {
+    // 5. Inspect 401 / 403 responses cleanly for 'ACCOUNT_REMOVED' before refresh or return
+    if (streamedResponse.statusCode != 401 &&
+        streamedResponse.statusCode != 403) {
       return streamedResponse;
+    }
+
+    final List<int> bodyBytes = await streamedResponse.stream.toBytes();
+    final String bodyStr = utf8.decode(bodyBytes, allowMalformed: true);
+    final SessionExpiredException? accountRemoved =
+        AuthService.parseAccountRemovedError(
+      streamedResponse.statusCode,
+      bodyStr,
+    );
+    if (accountRemoved != null) {
+      debugPrint(
+        '[AUTH CLIENT] ACCOUNT_REMOVED received for ${request.url}. Clearing session and redirecting to login.',
+      );
+      await _authService.handleAccountRemoved(message: accountRemoved.message);
+      throw accountRemoved;
+    }
+
+    http.StreamedResponse rebuildResponse(
+      http.StreamedResponse original,
+      List<int> bytes,
+    ) {
+      return http.StreamedResponse(
+        Stream<List<int>>.fromIterable(<List<int>>[bytes]),
+        original.statusCode,
+        contentLength: bytes.length,
+        request: original.request,
+        headers: original.headers,
+        isRedirect: original.isRedirect,
+        persistentConnection: original.persistentConnection,
+        reasonPhrase: original.reasonPhrase,
+      );
+    }
+
+    // Do not attempt token refresh on normal 403 Forbidden
+    if (streamedResponse.statusCode == 403) {
+      return rebuildResponse(streamedResponse, bodyBytes);
     }
 
     // 6. Check if this request was already retried
     final bool alreadyRetried = request.headers.containsKey(retryHeader);
     if (alreadyRetried || requestCopy == null) {
       debugPrint('[AUTH CLIENT] Request to ${request.url} failed with 401 after retry or cannot be retried.');
-      return streamedResponse;
+      return rebuildResponse(streamedResponse, bodyBytes);
     }
-
-    // 7. Drain the 401 response stream to prevent connection leaks
-    try {
-      await streamedResponse.stream.drain();
-    } catch (_) {}
 
     // 8. Refresh access token using shared in-flight refresh operation
     debugPrint('[AUTH CLIENT] 401 received for ${request.url}. Initiating token refresh...');
@@ -165,7 +198,22 @@ class AuthenticatedHttpClient extends http.BaseClient {
 
     // 10. Retry the original request exactly once
     debugPrint('[AUTH CLIENT] Retrying request to ${request.url} with rotated access token...');
-    return _inner.send(requestCopy);
+    final retriedResponse = await _inner.send(requestCopy);
+    if (retriedResponse.statusCode == 401 ||
+        retriedResponse.statusCode == 403) {
+      final retryBytes = await retriedResponse.stream.toBytes();
+      final retryBody = utf8.decode(retryBytes, allowMalformed: true);
+      final retryRemoved = AuthService.parseAccountRemovedError(
+        retriedResponse.statusCode,
+        retryBody,
+      );
+      if (retryRemoved != null) {
+        await _authService.handleAccountRemoved(message: retryRemoved.message);
+        throw retryRemoved;
+      }
+      return rebuildResponse(retriedResponse, retryBytes);
+    }
+    return retriedResponse;
   }
 
   @override

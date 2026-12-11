@@ -144,11 +144,20 @@ class StudentResultService {
         } else {
           return [];
         }
-      } else if (response.statusCode == 403) {
-        debugPrint(
-            'StudentResultService: /results returned HTTP 403 Forbidden. Results unavailable, returning empty list.');
-        return [];
-      } else if (response.statusCode == 401) {
+      } else if (response.statusCode == 401 || response.statusCode == 403) {
+        final removed = AuthService.parseAccountRemovedError(
+          response.statusCode,
+          response.body,
+        );
+        if (removed != null) {
+          await _authService.handleAccountRemoved(message: removed.message);
+          throw removed;
+        }
+        if (response.statusCode == 403) {
+          debugPrint(
+              'StudentResultService: /results returned HTTP 403 Forbidden. Results unavailable, returning empty list.');
+          return [];
+        }
         throw Exception('Session expired. Please login again.');
       } else if (response.statusCode >= 500) {
         throw Exception('Unable to load exam results. Please try again.');

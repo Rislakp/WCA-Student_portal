@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:http/http.dart' as http;
 import 'package:student_frontend/auth/widgets/custom_text_field.dart';
+import 'package:student_frontend/core/errors/session_expired_exception.dart';
 import 'package:student_frontend/pages/home/dashboard.dart';
 import 'package:student_frontend/services/auth_service.dart';
 import 'package:student_frontend/widgets/dashboard/appbar.dart';
@@ -40,6 +41,11 @@ class _StudentPortalLoginScreenState extends State<StudentPortalLoginScreen>
   @override
   void initState() {
     super.initState();
+    AuthService.isLoginScreenActive = true;
+    final pendingNotice = AuthService.pendingAuthNotice;
+    if (pendingNotice != null && pendingNotice.isNotEmpty) {
+      _errorMessage = pendingNotice;
+    }
     _fadeController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 600),
@@ -53,6 +59,7 @@ class _StudentPortalLoginScreenState extends State<StudentPortalLoginScreen>
 
   @override
   void dispose() {
+    AuthService.isLoginScreenActive = false;
     _emailController.dispose();
     _passwordController.dispose();
     _fadeController.dispose();
@@ -61,6 +68,7 @@ class _StudentPortalLoginScreenState extends State<StudentPortalLoginScreen>
 
   Future<void> _handleLogin() async {
     if (!_formKey.currentState!.validate()) return;
+    AuthService.clearPendingAuthNotice();
     final String email = _emailController.text.trim();
     final String password = _passwordController.text; // Do not trim password
     FocusScope.of(context).unfocus();
@@ -108,20 +116,26 @@ class _StudentPortalLoginScreenState extends State<StudentPortalLoginScreen>
       });
     } catch (e) {
       if (!mounted) return;
-      final String raw =
-          e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
-      final bool isRejectedError = raw.toLowerCase().contains('reject') ||
-          raw.toLowerCase().contains('forbidden') ||
-          raw.toLowerCase().contains('denied');
-      if (isRejectedError) {
-        _showRejectionDialog(
-            'Your account application has been rejected by the administrator.');
-      } else {
+      if (e is SessionExpiredException && e.isAccountRemoved) {
         setState(() {
-          _errorMessage = raw.isEmpty
-              ? 'Invalid email or password. Please try again.'
-              : raw;
+          _errorMessage = e.message;
         });
+      } else {
+        final String raw =
+            e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
+        final bool isRejectedError = raw.toLowerCase().contains('reject') ||
+            raw.toLowerCase().contains('forbidden') ||
+            raw.toLowerCase().contains('denied');
+        if (isRejectedError) {
+          _showRejectionDialog(
+              'Your account application has been rejected by the administrator.');
+        } else {
+          setState(() {
+            _errorMessage = raw.isEmpty
+                ? 'Invalid email or password. Please try again.'
+                : raw;
+          });
+        }
       }
       if (mounted) {
         setState(() {
