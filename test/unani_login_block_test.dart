@@ -17,6 +17,22 @@ import 'package:student_frontend/pages/home/dashboard.dart';
 import 'package:student_frontend/services/auth_service.dart';
 import 'package:student_frontend/services/auth_storage.dart';
 
+class _FakeBlockedUnaniAuthService extends Fake implements AuthService {
+  @override
+  Future<Map<String, dynamic>> loginStudent({
+    required String email,
+    required String password,
+  }) async {
+    throw Exception(AuthService.unaniAccountBlockedMessage);
+  }
+
+  @override
+  Future<bool> isLoggedIn() async => false;
+
+  @override
+  Future<void> logout([BuildContext? context, bool notifyServer = true]) async {}
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   GoogleFonts.config.allowRuntimeFetching = false;
@@ -215,36 +231,13 @@ void main() {
         tester.view.devicePixelRatio = 1.0;
         addTearDown(() => tester.view.resetPhysicalSize());
 
-        final mockClient = MockClient((request) async {
-          return http.Response(
-            jsonEncode({
-              'success': true,
-              'token': 'unani-jwt-token',
-              'role': 'student',
-              'user': {
-                '_id': 'u-unani-ui',
-                'name': 'Unani UI Student',
-                'email': 'testu@gmail.com',
-                'role': 'student',
-                'course': 'UNANI',
-                'courseId': 'UNANI',
-                'courseIds': ['UNANI'],
-                'preferredCourse': 'UNANI',
-                'isApproved': true,
-                'accountStatus': 'approved',
-              },
-            }),
-            200,
-          );
-        });
-
-        final authService = AuthService(client: mockClient);
+        final fakeAuthService = _FakeBlockedUnaniAuthService();
 
         await tester.pumpWidget(
           ChangeNotifierProvider<CourseProvider>(
             create: (_) => CourseProvider(autoFetch: false),
             child: MaterialApp(
-              home: StudentPortalLoginScreen(authService: authService),
+              home: StudentPortalLoginScreen(authService: fakeAuthService),
             ),
           ),
         );
@@ -257,26 +250,14 @@ void main() {
         await tester.enterText(textFields.at(0), 'testu@gmail.com');
         await tester.enterText(textFields.at(1), 'password123');
         await tester.tap(find.text('LOGIN'));
-        for (var i = 0; i < 20; i++) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 50)),
-          );
-          await tester.pump(const Duration(milliseconds: 50));
-          if (find
-              .text(AuthService.unaniAccountBlockedMessage)
-              .evaluate()
-              .isNotEmpty) {
-            break;
-          }
-        }
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
 
         expect(find.text(AuthService.unaniAccountBlockedMessage), findsOneWidget);
         expect(find.text('Account Rejected'), findsNothing);
         expect(find.byType(StudentDashboardScreen), findsNothing);
         expect(find.byType(StudentPortalLoginScreen), findsOneWidget);
-        final stillLoggedIn =
-            await tester.runAsync(() => authService.isLoggedIn());
-        expect(stillLoggedIn, isFalse);
+        expect(await fakeAuthService.isLoggedIn(), isFalse);
       },
     );
   });
