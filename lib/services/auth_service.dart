@@ -30,6 +30,9 @@ class AuthService {
   static const String defaultAccountRemovedMessage =
       'Your student account has been removed by the administrator. Please contact support or sign in with another account.';
 
+  static const String unaniAccountBlockedMessage =
+      'This is a Unani student account. Please log in through the Unani portal.';
+
   static final GlobalKey<NavigatorState> navigatorKey =
       GlobalKey<NavigatorState>();
   static bool isLoginScreenActive = false;
@@ -95,6 +98,66 @@ class AuthService {
       return null;
     }
   }
+  /// Returns true when a login or profile payload identifies a Unani student account.
+  static bool isUnaniAuthPayload(
+    Map<String, dynamic> responseData, {
+    UserModel? userModel,
+  }) {
+    if (userModel != null && userModel.isUnaniStudent) {
+      return true;
+    }
+
+    bool mapHasUnaniMarker(Map<dynamic, dynamic> map) {
+      if (map['isUnani'] == true ||
+          map['is_unani'] == true ||
+          map['isUnaniStudent'] == true) {
+        return true;
+      }
+      for (final key in const [
+        'course',
+        'courseId',
+        'course_id',
+        'registeredCourseId',
+        'courseRef',
+        'enrolledCourse',
+        'preferredCourse',
+        'preferred_course',
+        'program',
+        'stream',
+        'section',
+        'department',
+        'category',
+        'courseType',
+      ]) {
+        final raw = map[key]?.toString().trim().toLowerCase() ?? '';
+        if (raw.contains('unani') || raw == 'crs-000056') return true;
+      }
+      for (final listKey in const ['courseIds', 'registeredCourseIds']) {
+        final listVal = map[listKey];
+        if (listVal is List) {
+          for (final item in listVal) {
+            final lower = item?.toString().trim().toLowerCase() ?? '';
+            if (lower.contains('unani') || lower == 'crs-000056') return true;
+          }
+        }
+      }
+      return false;
+    }
+
+    if (mapHasUnaniMarker(responseData)) return true;
+    for (final nestedKey in const ['user', 'student', 'profile', 'data']) {
+      final nested = responseData[nestedKey];
+      if (nested is Map) {
+        if (mapHasUnaniMarker(nested)) return true;
+        for (final subKey in const ['user', 'student', 'profile']) {
+          final sub = nested[subKey];
+          if (sub is Map && mapHasUnaniMarker(sub)) return true;
+        }
+      }
+    }
+    return false;
+  }
+
   /// Internal core login implementation
   Future<Map<String, dynamic>> _performLogin({
     required String endpointUrl,
@@ -105,20 +168,33 @@ class AuthService {
     final Uri url = Uri.parse(endpointUrl);
 
     try {
-      final response = await http
-          .post(
-            url,
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-            },
-            body: json.encode({
-              'email': emailOrUsername.trim(),
-              'username': emailOrUsername.trim(),
-              'password': password,
-            }),
-          )
-          .timeout(loginRequestTimeout);
+      final localClient = _client;
+      final loginRequest = localClient != null
+          ? localClient.post(
+              url,
+              headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+              },
+              body: json.encode({
+                'email': emailOrUsername.trim(),
+                'username': emailOrUsername.trim(),
+                'password': password,
+              }),
+            )
+          : http.post(
+              url,
+              headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+              },
+              body: json.encode({
+                'email': emailOrUsername.trim(),
+                'username': emailOrUsername.trim(),
+                'password': password,
+              }),
+            );
+      final response = await loginRequest.timeout(loginRequestTimeout);
 
       dynamic decoded;
       try {
@@ -204,6 +280,14 @@ class AuthService {
           if (uMap.isNotEmpty) {
             userModel = UserModel.fromJson(uMap);
           }
+        }
+
+        // Block Unani student accounts from logging into the WCA Student Portal
+        if ((expectedRole == null || expectedRole.toLowerCase().trim() == 'student') &&
+            role == 'student' &&
+            isUnaniAuthPayload(responseData, userModel: userModel)) {
+          await _clearLocalSessionStorage();
+          throw Exception(unaniAccountBlockedMessage);
         }
 
         final String rawRespStatus = (userModel?.accountStatus ??
@@ -336,6 +420,24 @@ class AuthService {
         } else {
           errorMessage =
               'Login failed (Status ${response.statusCode}). Please check your credentials.';
+        }
+
+        final rawCode = (responseData['code'] ??
+                responseData['errorCode'] ??
+                (responseData['data'] is Map
+                    ? responseData['data']['code']
+                    : null) ??
+                '')
+            .toString()
+            .trim()
+            .toUpperCase();
+        if (rawCode == 'UNANI_PORTAL_ONLY') {
+          await _clearLocalSessionStorage();
+          throw Exception(
+            errorMessage.trim().isNotEmpty
+                ? errorMessage
+                : unaniAccountBlockedMessage,
+          );
         }
 
         if (response.statusCode == 403 &&
@@ -1532,7 +1634,15 @@ class AuthService {
             debugPrint('[PROFILE MODEL SUCCESS] Parsed UserModel:');
             debugPrint('  id: ${user.id}');
             debugPrint('[COURSE DEBUG] Profile courseIds: ${user.enrolledCourseIds}');
+            if (!user.isAdmin && user.isUnaniStudent) {
+              await handleAccountRemoved(message: unaniAccountBlockedMessage);
+              throw const SessionExpiredException(
+                unaniAccountBlockedMessage,
+                'UNANI_PORTAL_REQUIRED',
+              );
+            }
           } catch (modelErr, modelStack) {
+            if (modelErr is SessionExpiredException) rethrow;
             debugPrint('[PROFILE MODEL PARSE ERROR] UserModel.fromJson failed: $modelErr');
             debugPrint('Stack: $modelStack');
             throw FormatException('Error parsing student profile structure: $modelErr');
