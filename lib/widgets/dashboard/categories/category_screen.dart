@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
 import 'package:student_frontend/core/theme/app_colors.dart';
+import 'package:student_frontend/pages/courses/models/course_model.dart';
 import 'package:student_frontend/pages/courses/provider/course_provider.dart' as cp;
 import 'category_card.dart';
 import 'category_model.dart';
@@ -42,12 +43,17 @@ class CategoryScreenContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final courseProvider = Provider.of<cp.CourseProvider>(context);
-    final allCourses = courseProvider.allCourses;
+    final isCourseDeleted = courseProvider.isEnrolledCourseDeleted;
+    final List<CourseModel> visibleCourses = isCourseDeleted
+        ? const <CourseModel>[]
+        : (courseProvider.hasExplicitEnrollment
+            ? courseProvider.enrolledCourseObjects
+            : courseProvider.allCourses);
 
     final List<CategoryModel> categories = [];
     int idCounter = 0;
-    
-    for (var c in allCourses) {
+
+    for (var c in visibleCourses) {
       final title = c.title.trim();
       if (title.isEmpty) continue;
       
@@ -110,21 +116,109 @@ class CategoryScreenContent extends StatelessWidget {
                 ),
               ),
             ),
-            Wrap(
-              spacing: spacing,
-              runSpacing: spacing,
-              children: categories.map((cat) {
-                return SizedBox(
-                  width: itemWidth,
-                  child: CategoryCard(
-                    category: cat,
-                  ),
-                );
-              }).toList(),
-            ),
+            if (isCourseDeleted)
+              _buildDeletedCourseCard(context, courseProvider)
+            else
+              Wrap(
+                spacing: spacing,
+                runSpacing: spacing,
+                children: categories.map((cat) {
+                  return SizedBox(
+                    width: itemWidth,
+                    child: CategoryCard(
+                      category: cat,
+                    ),
+                  );
+                }).toList(),
+              ),
           ],
         );
       },
+    );
+  }
+
+  Widget _buildDeletedCourseCard(
+    BuildContext context,
+    cp.CourseProvider courseProvider,
+  ) {
+    final deletedName = courseProvider.deletedCourseName;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.danger.withValues(alpha: 0.25)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.03),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  color: AppColors.danger.withValues(alpha: 0.1),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.warning_amber_rounded,
+                  size: 26,
+                  color: AppColors.danger,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      cp.CourseProvider.deletedCourseMessage,
+                      style: GoogleFonts.inter(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      deletedName != null && deletedName.isNotEmpty
+                          ? 'Your enrolled course "$deletedName" has been removed.'
+                          : 'Your enrolled course is no longer available.',
+                      style: GoogleFonts.inter(
+                        fontSize: 14,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          OutlinedButton.icon(
+            onPressed: () => courseProvider.fetchCourses(forceRefresh: true),
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text('Refresh'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.primary,
+              side: const BorderSide(color: AppColors.primaryBorder),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

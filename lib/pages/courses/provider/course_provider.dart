@@ -124,24 +124,66 @@ class CourseProvider extends ChangeNotifier {
   int get totalCoursesCount => _allCourses.length;
   List<CourseModel> get allCourses => _allCourses;
 
+  static const String deletedCourseMessage =
+      'This course is deleted, contact your instructor.';
+
   // ── Multi-course getters ─────────────────────────────────────────────────
   /// The course ID currently selected for viewing. Defaults to primary course.
   String? get selectedCourseId => _selectedCourseId ?? _resolvedCourseId;
 
+  /// True when an authenticated student has explicit enrolled/assigned
+  /// course metadata in their profile.
+  bool get hasExplicitEnrollment {
+    final user = _currentUser;
+    if (user == null) return false;
+    final role = user.role.trim().toLowerCase();
+    if (role == 'admin' || role == 'superadmin') return false;
+    return user.enrolledCourseIds.any(_isValidCourseIdentifier) ||
+        _isValidCourseIdentifier(user.courseId) ||
+        _isValidCourseIdentifier(user.courseRef) ||
+        _isValidCourseIdentifier(user.course) ||
+        _isValidCourseIdentifier(user.enrolledCourse) ||
+        user.subscriptions.isNotEmpty ||
+        _enrolledCourseIds.any(_isValidCourseIdentifier) ||
+        _enrolledTitles.any(_isValidCourseIdentifier);
+  }
+
+  /// True when the student has an assigned/enrolled course in their profile,
+  /// loading has finished without error, and none of the active courses match.
+  bool get isEnrolledCourseDeleted {
+    if (_isLoading || _errorMessage != null) return false;
+    if (_currentUser == null || !hasExplicitEnrollment) return false;
+    return _enrolledCourseObjects.isEmpty;
+  }
+
+  /// Human-friendly deleted course name when available (never a raw Mongo ObjectId).
+  String? get deletedCourseName {
+    final name = _currentUser?.registeredCourseName?.trim();
+    if (name != null && _isValidCourseIdentifier(name)) return name;
+    final id = _resolvedCourseId?.trim();
+    if (id != null &&
+        _isValidCourseIdentifier(id) &&
+        !RegExp(r'^[a-fA-F0-9]{24}$').hasMatch(id)) {
+      return id;
+    }
+    return null;
+  }
+
   /// The CourseModel currently selected for viewing.
   CourseModel? get selectedCourse {
+    if (isEnrolledCourseDeleted) return null;
     final id = selectedCourseId;
     if (id == null) return _registeredCourse;
-    try {
-      return _enrolledCourseObjects.firstWhere(
-        (c) =>
-            c.canonicalCourseId.toLowerCase() == id.toLowerCase() ||
-            c.id.toLowerCase() == id.toLowerCase(),
-        orElse: () => _enrolledCourseObjects.first,
-      );
-    } catch (_) {
-      return _registeredCourse;
+    if (_enrolledCourseObjects.isEmpty) return _registeredCourse;
+    for (final c in _enrolledCourseObjects) {
+      if (c.canonicalCourseId.toLowerCase() == id.toLowerCase() ||
+          c.id.toLowerCase() == id.toLowerCase() ||
+          c.enrollmentId.toLowerCase() == id.toLowerCase() ||
+          c.title.toLowerCase() == id.toLowerCase()) {
+        return c;
+      }
     }
+    return _registeredCourse ?? _enrolledCourseObjects.first;
   }
 
   /// All CourseModel objects the student is enrolled in.
@@ -160,8 +202,9 @@ class CourseProvider extends ChangeNotifier {
   }
 
   List<String> get availableCategories {
+    final source = _currentUser == null ? _allCourses : _enrolledCourseObjects;
     final Set<String> categories = {'All Categories'};
-    for (final c in _allCourses) {
+    for (final c in source) {
       if (c.category.trim().isNotEmpty) {
         categories.add(c.category.trim());
       }
@@ -235,25 +278,44 @@ class CourseProvider extends ChangeNotifier {
 
       _currentUser = fetchedUser;
       _allCourses = fetchedCourses;
+      _enrolledCourseIds.clear();
+      _enrolledTitles.clear();
+      _syncUserEnrollments();
 
       final allEnrolledIds = _currentUser!.enrolledCourseIds;
       _resolvedCourseId = allEnrolledIds.isNotEmpty
           ? allEnrolledIds.first
           : _currentUser!.registeredCourseId;
 
-      if ((_resolvedCourseId == null || _resolvedCourseId!.isEmpty) &&
+      final explicitEnrollment = hasExplicitEnrollment;
+      if (!explicitEnrollment &&
+          (_resolvedCourseId == null || _resolvedCourseId!.isEmpty) &&
           fetchedCourses.isNotEmpty) {
         _resolvedCourseId = fetchedCourses.first.canonicalCourseId;
       }
 
-      _syncUserEnrollments();
+      // Multi-course: resolve enrolled CourseModel objects strictly when
+      // the student has explicit enrollment metadata so deleted courses
+      // never fall back to showing the entire catalog.
+      _enrolledCourseObjects = _resolveEnrolledCourses(fetchedCourses);
+      debugPrint(
+          '[COURSE PROVIDER] Enrolled course objects: ${_enrolledCourseObjects.map((c) => c.title).toList()}');
 
-      _registeredCourse = fetchedCourses.isEmpty
-          ? null
-          : fetchedCourses.firstWhere(
-              (course) => _courseMatchesEnrollment(course, _resolvedCourseId),
-              orElse: () => fetchedCourses.first,
-            );
+      CourseModel? matchedRegistered;
+      for (final course in fetchedCourses) {
+        if (_courseMatchesEnrollment(course, _resolvedCourseId)) {
+          matchedRegistered = course;
+          break;
+        }
+      }
+      if (matchedRegistered == null && _enrolledCourseObjects.isNotEmpty) {
+        matchedRegistered = _enrolledCourseObjects.first;
+      } else if (matchedRegistered == null &&
+          !explicitEnrollment &&
+          fetchedCourses.isNotEmpty) {
+        matchedRegistered = fetchedCourses.first;
+      }
+      _registeredCourse = matchedRegistered;
       _courseContextInitialized = _registeredCourse != null;
       debugPrint(
           '[COURSE PROVIDER] Course context initialized: $_courseContextInitialized');
@@ -261,11 +323,6 @@ class CourseProvider extends ChangeNotifier {
         debugPrint(
             '[COURSE PROVIDER] Resolved course: ${_registeredCourse!.title} (${_registeredCourse!.id})');
       }
-
-      // Multi-course: resolve enrolled CourseModel objects
-      _enrolledCourseObjects = _resolveEnrolledCourses(fetchedCourses);
-      debugPrint(
-          '[COURSE PROVIDER] Enrolled course objects: ${_enrolledCourseObjects.map((c) => c.title).toList()}');
 
       // Preserve selectedCourseId only when it still belongs to this student
       if (_selectedCourseId != null) {
@@ -432,40 +489,67 @@ class CourseProvider extends ChangeNotifier {
     }
   }
 
+  static bool _isValidCourseIdentifier(String? value) {
+    if (value == null) return false;
+    final lower = value.trim().toLowerCase();
+    return lower.isNotEmpty &&
+        lower != 'null' &&
+        lower != 'undefined' &&
+        lower != 'none' &&
+        lower != '[object object]';
+  }
+
+  bool _matchesExplicitCourseRecord(CourseModel course) {
+    final canonicalIds = _currentUser?.enrolledCourseIds ?? const <String>[];
+    final cId = course.canonicalCourseId.trim().toLowerCase();
+    final mongoId = course.id.trim().toLowerCase();
+    final enrollmentId = course.enrollmentId.trim().toLowerCase();
+    final cTitle = course.title.trim().toLowerCase();
+
+    final matchesCanonical = canonicalIds.any((id) {
+      final norm = id.trim().toLowerCase();
+      return _isValidCourseIdentifier(norm) &&
+          (norm == cId || norm == mongoId || norm == enrollmentId);
+    });
+    if (matchesCanonical) return true;
+
+    final matchesEnrolledSet = _enrolledCourseIds.any((id) {
+      final norm = id.trim().toLowerCase();
+      return _isValidCourseIdentifier(norm) &&
+          (norm == cId ||
+              norm == mongoId ||
+              norm == enrollmentId ||
+              norm == cTitle);
+    });
+    if (matchesEnrolledSet) return true;
+
+    if (cTitle.isNotEmpty &&
+        _enrolledTitles.any(
+          (t) => _isValidCourseIdentifier(t) && t.trim().toLowerCase() == cTitle,
+        )) {
+      return true;
+    }
+
+    return false;
+  }
+
   /// Resolves which CourseModel objects correspond to the student's enrolled
-  /// course IDs. Uses canonical enrolledCourseIds[], falls back to matching
-  /// course catalog via _enrolledCourseIds set.
+  /// course IDs. When the student profile specifies enrolled courses, never
+  /// fall back to unrelated catalog courses if the enrolled course was deleted.
   List<CourseModel> _resolveEnrolledCourses(List<CourseModel> catalog) {
     if (catalog.isEmpty) return [];
 
-    final user = _currentUser;
-    final canonicalIds = user?.enrolledCourseIds ?? [];
-
-    // Fast path: if there's only one course in catalog, return it
-    if (catalog.length == 1) return List<CourseModel>.from(catalog);
-
-    // Match catalog entries against canonical enrolled IDs
-    final matched = <CourseModel>[];
-    for (final course in catalog) {
-      final cId = course.canonicalCourseId.trim().toLowerCase();
-      final mongoId = course.id.trim().toLowerCase();
-      final cTitle = course.title.trim().toLowerCase();
-
-      final matchesCanonical = canonicalIds
-          .any((id) => id.toLowerCase() == cId || id.toLowerCase() == mongoId);
-      final matchesEnrolledSet = _enrolledCourseIds.any(
-        (id) =>
-            id.toLowerCase() == cId ||
-            id.toLowerCase() == mongoId ||
-            id.toLowerCase() == cTitle,
-      );
-
-      if (matchesCanonical || matchesEnrolledSet || course.isEnrolledFromApi) {
-        matched.add(course);
-      }
+    if (hasExplicitEnrollment) {
+      return catalog.where(_matchesExplicitCourseRecord).toList();
     }
 
-    // If no matches found, fall back to all catalog courses (single-course case)
+    // Legacy / staff path without explicit student course constraints
+    if (catalog.length == 1) return List<CourseModel>.from(catalog);
+    final matched = catalog
+        .where(
+          (course) => _matchesExplicitCourseRecord(course) || course.isEnrolledFromApi,
+        )
+        .toList();
     return matched.isEmpty ? List<CourseModel>.from(catalog) : matched;
   }
 
@@ -506,12 +590,18 @@ class CourseProvider extends ChangeNotifier {
     final normalizedIdentifier = identifier?.trim().toLowerCase() ?? '';
     return normalizedIdentifier.isNotEmpty &&
         (course.id.trim().toLowerCase() == normalizedIdentifier ||
+            course.canonicalCourseId.trim().toLowerCase() ==
+                normalizedIdentifier ||
             course.enrollmentId.trim().toLowerCase() == normalizedIdentifier ||
             course.title.trim().toLowerCase() == normalizedIdentifier);
   }
 
   /// Checks whether the logged-in student is enrolled/subscribed in the given course.
   bool isEnrolled(CourseModel course) {
+    if (hasExplicitEnrollment) {
+      return _matchesExplicitCourseRecord(course);
+    }
+
     // 1. Direct enrollment status provided by API course object
     if (course.isEnrolledFromApi) return true;
 
