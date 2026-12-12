@@ -17,10 +17,6 @@ class UserModel {
   final String? enrolledCourse;
   final List<dynamic> subscriptions;
   final List<String> registeredCourseIds;
-  final String? preferredCourse;
-  final String? program;
-  final String? stream;
-  final bool isUnani;
 
   const UserModel({
     required this.id,
@@ -41,10 +37,6 @@ class UserModel {
     this.enrolledCourse,
     this.subscriptions = const [],
     this.registeredCourseIds = const [],
-    this.preferredCourse,
-    this.program,
-    this.stream,
-    this.isUnani = false,
   });
 
   bool get isAdmin =>
@@ -141,46 +133,20 @@ class UserModel {
     return name?.trim().isNotEmpty == true ? name!.trim() : null;
   }
 
-  /// Helper to determine if the student belongs to the separate Unani section
+  /// Helper to determine if the student is registered/enrolled in a Unani course or stream
   bool get isUnaniStudent {
-    if (isAdmin) return false;
-    if (isUnani) return true;
+    final cName = (registeredCourseName ?? course ?? enrolledCourse ?? '').toLowerCase().trim();
+    if (cName.contains('unani')) return true;
 
-    bool hasUnaniToken(String? value) {
-      if (value == null) return false;
-      final lower = value.toLowerCase().trim();
-      return lower.contains('unani');
-    }
-
-    bool isUnaniIdentifier(String? value) {
-      if (value == null) return false;
-      final lower = value.toLowerCase().trim();
-      return lower.contains('unani') || lower == 'crs-000056';
-    }
-
-    if (hasUnaniToken(registeredCourseName) ||
-        hasUnaniToken(course) ||
-        hasUnaniToken(enrolledCourse) ||
-        hasUnaniToken(preferredCourse) ||
-        hasUnaniToken(program) ||
-        hasUnaniToken(stream)) {
-      return true;
-    }
-
-    if (isUnaniIdentifier(registeredCourseId) ||
-        isUnaniIdentifier(courseId) ||
-        isUnaniIdentifier(courseRef)) {
-      return true;
-    }
+    final cId = (registeredCourseId ?? courseId ?? courseRef ?? '').toLowerCase().trim();
+    if (cId.contains('unani')) return true;
 
     for (final sub in subscriptions) {
-      if (isUnaniIdentifier(sub?.toString())) return true;
+      final s = sub.toString().toLowerCase();
+      if (s.contains('unani')) return true;
     }
     for (final id in enrolledCourseIds) {
-      if (isUnaniIdentifier(id)) return true;
-    }
-    for (final id in registeredCourseIds) {
-      if (isUnaniIdentifier(id)) return true;
+      if (id.toLowerCase().contains('unani')) return true;
     }
 
     return false;
@@ -327,12 +293,6 @@ class UserModel {
       subscriptions: _extractSubscriptionsList(targetJson),
       courseIds: uniqueCourseIds,
       registeredCourseIds: uniqueRegisteredCourseIds,
-      preferredCourse: (targetJson['preferredCourse'] ?? targetJson['preferred_course'])?.toString(),
-      program: (targetJson['program'] ?? targetJson['department'] ?? targetJson['category'])?.toString(),
-      stream: (targetJson['stream'] ?? targetJson['courseType'])?.toString(),
-      isUnani: targetJson['isUnani'] == true ||
-          targetJson['is_unani'] == true ||
-          targetJson['isUnaniStudent'] == true,
     );
   }
 
@@ -390,10 +350,6 @@ class UserModel {
       if (subscriptions.isNotEmpty) 'subscriptions': subscriptions,
       if (courseIds.isNotEmpty) 'courseIds': courseIds,
       if (registeredCourseIds.isNotEmpty) 'registeredCourseIds': registeredCourseIds,
-      if (preferredCourse != null) 'preferredCourse': preferredCourse,
-      if (program != null) 'program': program,
-      if (stream != null) 'stream': stream,
-      if (isUnani) 'isUnani': true,
     };
   }
 }

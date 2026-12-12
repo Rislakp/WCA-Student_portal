@@ -37,18 +37,7 @@ class _AuthWrapperState extends State<AuthWrapper> {
 
   Future<void> _checkAuthState() async {
     try {
-      var loggedIn = await _authService.isLoggedIn();
-      if (loggedIn) {
-        final currentUser = await _authService.getCurrentUser();
-        if (currentUser != null &&
-            !currentUser.isAdmin &&
-            currentUser.isUnaniStudent) {
-          await _authService.handleAccountRemoved(
-            message: AuthService.unaniAccountBlockedMessage,
-          );
-          loggedIn = false;
-        }
-      }
+      final loggedIn = await _authService.isLoggedIn();
 
       if (mounted) {
         setState(() {

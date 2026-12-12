@@ -10,9 +10,7 @@ import 'package:student_frontend/services/auth_service.dart';
 import 'package:student_frontend/widgets/dashboard/appbar.dart';
 
 class StudentPortalLoginScreen extends StatefulWidget {
-  final AuthService? authService;
-
-  const StudentPortalLoginScreen({super.key, this.authService});
+  const StudentPortalLoginScreen({super.key});
 
   @override
   State<StudentPortalLoginScreen> createState() =>
@@ -31,7 +29,7 @@ class _StudentPortalLoginScreenState extends State<StudentPortalLoginScreen>
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   final TextEditingController _emailController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
-  late final AuthService _authService;
+  final AuthService _authService = AuthService();
   late AnimationController _fadeController;
   late Animation<double> _fadeAnimation;
 
@@ -43,7 +41,6 @@ class _StudentPortalLoginScreenState extends State<StudentPortalLoginScreen>
   @override
   void initState() {
     super.initState();
-    _authService = widget.authService ?? AuthService();
     AuthService.isLoginScreenActive = true;
     final pendingNotice = AuthService.pendingAuthNotice;
     if (pendingNotice != null && pendingNotice.isNotEmpty) {
