@@ -91,9 +91,6 @@ class CourseGrid extends StatelessWidget {
         final displayedCourses = courses ?? provider.courses;
 
         if (displayedCourses.isEmpty) {
-          if (courses == null && provider.isEnrolledCourseDeleted) {
-            return _buildDeletedCourseNotice(context, provider);
-          }
           return const Padding(
             padding: EdgeInsets.only(top: 20.0, bottom: 40.0),
             child: EmptyState(),
@@ -134,79 +131,6 @@ class CourseGrid extends StatelessWidget {
           },
         );
       },
-    );
-  }
-
-  Widget _buildDeletedCourseNotice(
-    BuildContext context,
-    CourseProvider provider,
-  ) {
-    final deletedName = provider.deletedCourseName;
-    return Padding(
-      padding: const EdgeInsets.only(top: 20.0, bottom: 40.0),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(36),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: AppColors.danger.withValues(alpha: 0.25)),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 64,
-              height: 64,
-              decoration: BoxDecoration(
-                color: AppColors.danger.withValues(alpha: 0.1),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.menu_book_rounded,
-                size: 32,
-                color: AppColors.danger,
-              ),
-            ),
-            const SizedBox(height: 16),
-            Text(
-              CourseProvider.deletedCourseMessage,
-              style: AppTextStyles.headlineSmall.copyWith(
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              deletedName != null && deletedName.isNotEmpty
-                  ? 'The assigned course "$deletedName" is no longer available in the catalog.'
-                  : 'Your assigned course is no longer available in the catalog.',
-              style: AppTextStyles.bodyMedium.copyWith(
-                color: AppColors.textSecondary,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 20),
-            OutlinedButton.icon(
-              onPressed: () => provider.fetchCourses(forceRefresh: true),
-              icon: const Icon(Icons.refresh_rounded, size: 18),
-              label: const Text('Refresh'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: AppColors.primary,
-                side: const BorderSide(color: AppColors.primaryBorder),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 12,
-                ),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
