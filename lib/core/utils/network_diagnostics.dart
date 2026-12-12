@@ -88,14 +88,10 @@ class NetworkDiagnostics {
     int? statusCode,
   }) {
     if (error is SessionExpiredException || statusCode == 401) {
-      final isRemoved =
-          error is SessionExpiredException && error.isAccountRemoved;
       return CategorizedNetworkError(
         category: NetworkErrorCategory.sessionExpired,
-        statusCode: statusCode ?? 401,
-        userMessage: isRemoved
-            ? error.message
-            : 'Your session has expired. Please log in again.',
+        statusCode: 401,
+        userMessage: 'Your session has expired. Please log in again.',
         originalError: error,
       );
     }

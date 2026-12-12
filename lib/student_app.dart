@@ -6,7 +6,6 @@ import 'package:student_frontend/auth/pending_approval_screen.dart';
 import 'package:student_frontend/auth/student_portal_login_screen.dart';
 import 'package:student_frontend/core/theme/app_theme.dart';
 import 'package:student_frontend/pages/home/dashboard.dart';
-import 'package:student_frontend/services/auth_service.dart';
 
 import 'package:student_frontend/provider/faculty_provider.dart';
 import 'package:student_frontend/provider/journey_provider.dart';
@@ -38,7 +37,6 @@ class WhiteCoatStudentPortal extends StatelessWidget {
         ChangeNotifierProvider<StudentResultProvider>(create: (_) => StudentResultProvider()),
       ],
       child: MaterialApp(
-        navigatorKey: AuthService.navigatorKey,
         debugShowCheckedModeBanner: false,
         title: 'White Coat Academy',
         theme: AppTheme.studentTheme,

@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:student_frontend/core/errors/session_expired_exception.dart';
 import 'package:student_frontend/core/utils/network_diagnostics.dart';
 import 'package:student_frontend/models/auth_model.dart';
 import 'package:student_frontend/services/auth_service.dart';
@@ -66,17 +65,7 @@ class CourseProvider extends ChangeNotifier {
   }
 
   void _handleAuthChanged() {
-    Future<void>.microtask(() async {
-      try {
-        final loggedIn = await _authService.isLoggedIn();
-        if (!loggedIn) {
-          if (isSessionExpired && !hasUsableData) return;
-          clearSession();
-          return;
-        }
-      } catch (_) {}
-      await fetchCourses(forceRefresh: true);
-    });
+    fetchCourses(forceRefresh: true);
   }
 
   /// Drops the in-memory course context immediately when the student logs out.
@@ -346,19 +335,7 @@ class CourseProvider extends ChangeNotifier {
       _lastErrorCategory = categorized.category;
       final displayError = categorized.userMessage;
 
-      if (error is SessionExpiredException) {
-        _allCourses = [];
-        _enrolledCourseObjects = [];
-        _currentUser = null;
-        _registeredCourse = null;
-        _resolvedCourseId = null;
-        _selectedCourseId = null;
-        _courseContextInitialized = false;
-        _enrolledCourseIds.clear();
-        _enrolledTitles.clear();
-        _refreshErrorMessage = null;
-        _errorMessage = displayError;
-      } else if (isBackgroundRefresh) {
+      if (isBackgroundRefresh) {
         _refreshErrorMessage = displayError;
       } else {
         _errorMessage = displayError;
