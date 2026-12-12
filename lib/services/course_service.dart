@@ -484,10 +484,19 @@ class CourseService {
         debugPrint(
             '[COURSE DEBUG] Student courses: ${courses.map((c) => '${c.canonicalCourseId}/${c.title}').toList()}');
         return courses;
-      } else if (response.statusCode == 401) {
-        debugPrint('CourseService.getActiveCourses HTTP 401');
-        throw const SessionExpiredException('Session expired. Please log in again.');
-      } else if (response.statusCode == 403) {
+      } else if (response.statusCode == 401 || response.statusCode == 403) {
+        final removed = AuthService.parseAccountRemovedError(
+          response.statusCode,
+          response.body,
+        );
+        if (removed != null) {
+          await _authService.handleAccountRemoved(message: removed.message);
+          throw removed;
+        }
+        if (response.statusCode == 401) {
+          debugPrint('CourseService.getActiveCourses HTTP 401');
+          throw const SessionExpiredException('Session expired. Please log in again.');
+        }
         debugPrint('CourseService.getActiveCourses HTTP 403');
         throw Exception('Access denied while loading your course.');
       } else if (response.statusCode >= 500 && response.statusCode < 600) {
@@ -790,9 +799,18 @@ class CourseService {
         } else if (response.statusCode == 404) {
           // Fall through to next candidate URL
           continue;
-        } else if (response.statusCode == 401) {
-          throw Exception('Authentication required. Please log in again.');
-        } else if (response.statusCode == 403) {
+        } else if (response.statusCode == 401 || response.statusCode == 403) {
+          final removed = AuthService.parseAccountRemovedError(
+            response.statusCode,
+            response.body,
+          );
+          if (removed != null) {
+            await _authService.handleAccountRemoved(message: removed.message);
+            throw removed;
+          }
+          if (response.statusCode == 401) {
+            throw Exception('Authentication required. Please log in again.');
+          }
           throw Exception('You do not have access to this course content.');
         } else if (!isLastCandidate) {
           debugPrint(
@@ -806,9 +824,10 @@ class CourseService {
           throw Exception(message);
         }
       } catch (e) {
-        if (e is Exception &&
-            (e.toString().contains('Authentication required') ||
-                e.toString().contains('do not have access'))) {
+        if (e is SessionExpiredException ||
+            (e is Exception &&
+                (e.toString().contains('Authentication required') ||
+                    e.toString().contains('do not have access')))) {
           rethrow;
         }
         debugPrint('CourseService.getCourseById request error for $url: $e');
