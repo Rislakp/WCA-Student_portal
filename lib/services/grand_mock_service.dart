@@ -100,6 +100,14 @@ class GrandMockService {
       }
 
       if (response.statusCode == 401 || response.statusCode == 403) {
+        final removed = AuthService.parseAccountRemovedError(
+          response.statusCode,
+          response.body,
+        );
+        if (removed != null) {
+          await AuthService().handleAccountRemoved(message: removed.message);
+          throw removed;
+        }
         throw Exception('Session expired or unauthorized. Please log in again.');
       }
 

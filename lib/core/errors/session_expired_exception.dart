@@ -8,6 +8,9 @@ class SessionExpiredException implements Exception {
     this.code,
   ]);
 
+  bool get isAccountRemoved =>
+      code?.trim().toUpperCase() == 'ACCOUNT_REMOVED';
+
   @override
   String toString() => message;
 }
