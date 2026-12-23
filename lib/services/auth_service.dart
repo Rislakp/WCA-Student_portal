@@ -26,75 +26,6 @@ class AuthService {
   static const String _userRoleKey = 'user_role';
   static const String _userDataKey = 'user_data';
   static const String _lastLoginTimestampKey = 'last_login_timestamp';
-
-  static const String defaultAccountRemovedMessage =
-      'Your student account has been removed by the administrator. Please contact support or sign in with another account.';
-
-  static final GlobalKey<NavigatorState> navigatorKey =
-      GlobalKey<NavigatorState>();
-  static bool isLoginScreenActive = false;
-  static String? _pendingAuthNotice;
-  static Future<void>? _inFlightForcedLogout;
-  static bool _isRedirectingToLogin = false;
-
-  static void setPendingAuthNotice(String message) {
-    final trimmed = message.trim();
-    if (trimmed.isNotEmpty) {
-      _pendingAuthNotice = trimmed;
-    }
-  }
-
-  static String? get pendingAuthNotice => _pendingAuthNotice;
-
-  static void clearPendingAuthNotice() {
-    _pendingAuthNotice = null;
-  }
-
-  static String? consumePendingAuthNotice() {
-    final msg = _pendingAuthNotice;
-    _pendingAuthNotice = null;
-    return msg;
-  }
-
-  @visibleForTesting
-  static void resetSessionGuards() {
-    isLoginScreenActive = false;
-    _pendingAuthNotice = null;
-    _inFlightForcedLogout = null;
-    _isRedirectingToLogin = false;
-  }
-
-  /// Parses an HTTP 401/403 response body for the backend `'ACCOUNT_REMOVED'` code.
-  static SessionExpiredException? parseAccountRemovedError(
-    int statusCode,
-    String body,
-  ) {
-    if (statusCode != 401 && statusCode != 403) return null;
-    if (body.trim().isEmpty) return null;
-    try {
-      final decoded = json.decode(body);
-      if (decoded is! Map) return null;
-      final rawCode = (decoded['code'] ??
-              decoded['errorCode'] ??
-              (decoded['data'] is Map ? decoded['data']['code'] : null) ??
-              '')
-          .toString()
-          .trim()
-          .toUpperCase();
-      if (rawCode != 'ACCOUNT_REMOVED') return null;
-
-      final serverMsg =
-          (decoded['message'] ?? decoded['error'] ?? decoded['msg'] ?? '')
-              .toString()
-              .trim();
-      return SessionExpiredException(
-        serverMsg.isNotEmpty ? serverMsg : defaultAccountRemovedMessage,
-        'ACCOUNT_REMOVED',
-      );
-    } catch (_) {
-      return null;
-    }
-  }
   /// Internal core login implementation
   Future<Map<String, dynamic>> _performLogin({
     required String endpointUrl,
@@ -142,7 +73,6 @@ class AuthService {
       debugPrint('==================================================');
 
       if (isSuccessStatus && isSuccessFlag) {
-        clearPendingAuthNotice();
         final String? token = responseData['token'] ??
             responseData['accessToken'] ??
             responseData['data']?['token'] ??
@@ -304,14 +234,6 @@ class AuthService {
           'raw': responseData,
         };
       } else {
-        // Check specifically for removed/deleted student account before generic errors
-        final removed =
-            parseAccountRemovedError(response.statusCode, response.body);
-        if (removed != null) {
-          await _clearLocalSessionStorage();
-          throw removed;
-        }
-
         // Handle Error status codes (401 Unauthorized, 403 Forbidden, 400, 500)
         String errorMessage;
         if (responseData['message'] != null &&
@@ -467,7 +389,6 @@ class AuthService {
           responseData['success'] == true || responseData['success'] == null;
 
       if (isSuccessStatus && isSuccessFlag) {
-        clearPendingAuthNotice();
         final String? token = responseData['token'] ??
             responseData['accessToken'] ??
             responseData['data']?['token'] ??
@@ -839,79 +760,6 @@ class AuthService {
     }
   }
 
-  Future<void> _clearLocalSessionStorage() async {
-    await AuthStorage.clear();
-
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_authTokenKey);
-    await prefs.remove(_refreshTokenKey);
-    await prefs.remove(_userRoleKey);
-    await prefs.remove(_userDataKey);
-    await prefs.remove(_lastLoginTimestampKey);
-    await prefs.remove('isApproved');
-    await prefs.remove('accountStatus');
-    await prefs.remove('userEmail');
-    await prefs.remove('studentId');
-  }
-
-  /// Idempotently clears all locally stored session state and redirects once
-  /// to the Login screen when a student account has been removed/deleted.
-  Future<void> handleAccountRemoved({
-    String? message,
-    BuildContext? context,
-  }) async {
-    if (_inFlightForcedLogout != null) {
-      return _inFlightForcedLogout!;
-    }
-    final future = _performAccountRemovedCleanup(
-      message: message,
-      context: context,
-    );
-    _inFlightForcedLogout = future;
-    try {
-      await future;
-    } finally {
-      _inFlightForcedLogout = null;
-    }
-  }
-
-  Future<void> _performAccountRemovedCleanup({
-    String? message,
-    BuildContext? context,
-  }) async {
-    final hadSession = await isLoggedIn();
-    final effectiveMsg = (message != null && message.trim().isNotEmpty)
-        ? message.trim()
-        : defaultAccountRemovedMessage;
-    if (hadSession || _pendingAuthNotice == null) {
-      _pendingAuthNotice = effectiveMsg;
-    }
-
-    await _clearLocalSessionStorage();
-
-    if (hadSession) {
-      CustomAppBar.authNotifier.value++;
-    }
-
-    final NavigatorState? nav = (context != null && context.mounted)
-        ? Navigator.of(context)
-        : navigatorKey.currentState;
-    if (nav != null && !_isRedirectingToLogin && !isLoginScreenActive) {
-      _isRedirectingToLogin = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        try {
-          if (!isLoginScreenActive) {
-            nav.pushNamedAndRemoveUntil('/login', (route) => false);
-          }
-        } catch (e) {
-          debugPrint('AuthService.handleAccountRemoved navigation error: $e');
-        } finally {
-          _isRedirectingToLogin = false;
-        }
-      });
-    }
-  }
-
   /// Clears saved session data from Hive & SharedPreferences and logs out.
   Future<void> logout([BuildContext? context, bool notifyServer = true]) async {
     try {
@@ -932,7 +780,18 @@ class AuthService {
         }
       }
 
-      await _clearLocalSessionStorage();
+      await AuthStorage.clear();
+
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_authTokenKey);
+      await prefs.remove(_refreshTokenKey);
+      await prefs.remove(_userRoleKey);
+      await prefs.remove(_userDataKey);
+      await prefs.remove(_lastLoginTimestampKey);
+      await prefs.remove('isApproved');
+      await prefs.remove('accountStatus');
+      await prefs.remove('userEmail');
+      await prefs.remove('studentId');
 
       // Trigger app-wide reactive state updates
       CustomAppBar.authNotifier.value++;
@@ -1197,10 +1056,6 @@ class AuthService {
             'Your session has expired. Please log in again.';
 
         debugPrint('[AUTH REFRESH ERROR] Status ${response.statusCode}, Code: $code');
-        if (code.trim().toUpperCase() == 'ACCOUNT_REMOVED') {
-          await handleAccountRemoved(message: message);
-          throw SessionExpiredException(message, 'ACCOUNT_REMOVED');
-        }
         await logout(null, false);
         throw SessionExpiredException(message, code);
       }
@@ -1394,16 +1249,6 @@ class AuthService {
           rethrow;
         }
         debugPrint('[PROFILE RESPONSE] Fallback endpoint: $profileEndpoint | HTTP status: ${response.statusCode}');
-      }
-
-      if (response.statusCode == 401 || response.statusCode == 403) {
-        final removed =
-            parseAccountRemovedError(response.statusCode, response.body);
-        if (removed != null) {
-          debugPrint('[PROFILE AUTH ERROR] ACCOUNT_REMOVED received. Clearing session.');
-          await handleAccountRemoved(message: removed.message);
-          throw removed;
-        }
       }
 
       if (response.statusCode == 401) {

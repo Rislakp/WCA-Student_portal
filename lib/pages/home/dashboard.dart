@@ -43,14 +43,9 @@ class StudentDashboardScreenState extends State<StudentDashboardScreen> {
         final error = courseProvider.errorMessage;
         if (error != null && !courseProvider.hasUsableData) {
           final isExpired = courseProvider.isSessionExpired;
-          final isRemoved = error.toLowerCase().contains('removed');
           return _buildErrorScaffold(
             context,
-            title: isRemoved
-                ? 'Account Removed'
-                : (isExpired
-                    ? 'Session Expired'
-                    : 'Unable to Load Student Profile'),
+            title: isExpired ? 'Session Expired' : 'Unable to Load Student Profile',
             message: error,
             courseProvider: courseProvider,
           );

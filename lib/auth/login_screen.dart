@@ -5,7 +5,6 @@ import 'package:flutter/gestures.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:student_frontend/auth/pending_approval_screen.dart';
 import 'package:student_frontend/auth/widgets/custom_text_field.dart';
-import 'package:student_frontend/core/errors/session_expired_exception.dart';
 import 'package:student_frontend/services/auth_service.dart';
 import 'package:student_frontend/pages/home/dashboard.dart';
 import 'package:student_frontend/widgets/dashboard/appbar.dart';
@@ -218,30 +217,26 @@ class _LoginModalCardState extends State<LoginModalCard> {
     } catch (e) {
       if (!mounted) return;
 
-      if (e is SessionExpiredException && e.isAccountRemoved) {
-        _showSnackBar(message: e.message, isError: true);
+      final String errorMessage =
+          e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
+
+      final bool isRejectedError =
+          errorMessage.toLowerCase().contains('reject') ||
+              errorMessage.toLowerCase().contains('403') ||
+              errorMessage.toLowerCase().contains('forbidden') ||
+              errorMessage.toLowerCase().contains('denied');
+
+      if (isRejectedError) {
+        _showRejectionDialog(
+          'Your account has been rejected by the admin. You cannot log in.',
+        );
       } else {
-        final String errorMessage =
-            e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
-
-        final bool isRejectedError =
-            errorMessage.toLowerCase().contains('reject') ||
-                errorMessage.toLowerCase().contains('403') ||
-                errorMessage.toLowerCase().contains('forbidden') ||
-                errorMessage.toLowerCase().contains('denied');
-
-        if (isRejectedError) {
-          _showRejectionDialog(
-            'Your account has been rejected by the admin. You cannot log in.',
-          );
-        } else {
-          _showSnackBar(
-            message: errorMessage.isEmpty
-                ? 'Sign in failed. Please check your credentials.'
-                : errorMessage,
-            isError: true,
-          );
-        }
+        _showSnackBar(
+          message: errorMessage.isEmpty
+              ? 'Sign in failed. Please check your credentials.'
+              : errorMessage,
+          isError: true,
+        );
       }
     } finally {
       wakeUpTimer.cancel();
