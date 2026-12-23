@@ -255,6 +255,15 @@ class StudentResult {
                 matchedQ['questionImage'] ??
                 matchedQ['imagePath'] ??
                 matchedQ['diagramUrl'];
+            merged['questionType'] ??= matchedQ['questionType'] ?? matchedQ['type'];
+            merged['questionNumber'] ??= matchedQ['questionNumber'];
+            merged['questionData'] ??= matchedQ['questionData'];
+            merged['passage'] ??= matchedQ['passage'];
+            merged['tableData'] ??= matchedQ['tableData'];
+            merged['imageCaption'] ??= matchedQ['imageCaption'];
+            merged['optionImages'] ??= matchedQ['optionImages'];
+            merged['optionLabels'] ??= matchedQ['optionLabels'];
+            merged['optionLabelStyle'] ??= matchedQ['optionLabelStyle'];
           }
           parsedAnswers.add(StudentAnswer.fromJson(merged));
         }

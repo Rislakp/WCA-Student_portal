@@ -1,5 +1,232 @@
 import 'package:student_frontend/utils/document_viewer_utils.dart';
 
+/// Normalizes questionType aliases (e.g. "Assertion & Reason", "assertion-reason")
+/// into canonical backend snake_case identifiers.
+String normalizeQuestionType(String? rawType) {
+  final clean = (rawType ?? '')
+      .trim()
+      .toLowerCase()
+      .replaceAll('&', 'and')
+      .replaceAll(RegExp(r'[\s\-]+'), '_')
+      .replaceAll(RegExp(r'_+'), '_');
+  switch (clean) {
+    case 'assertion_reason':
+    case 'assertion_and_reason':
+      return 'assertion_reason';
+    case 'two_statement':
+    case 'two_statements':
+      return 'two_statement';
+    case 'multiple_statement':
+    case 'multiple_statements':
+      return 'multiple_statement';
+    case 'statement_assumption':
+    case 'statement_and_assumption':
+    case 'statement_assumptions':
+      return 'statement_assumption';
+    case 'statement_conclusion':
+    case 'statement_and_conclusion':
+    case 'statement_conclusions':
+      return 'statement_conclusion';
+    case 'statement_argument':
+    case 'statement_and_argument':
+    case 'statement_arguments':
+      return 'statement_argument';
+    case 'clinical_case':
+    case 'case_study':
+      return 'clinical_case';
+    case 'image_based':
+    case 'image':
+      return 'image_based';
+    case 'standard_mcq':
+    case 'mcq':
+    case '':
+      return 'standard_mcq';
+    default:
+      return clean;
+  }
+}
+
+/// Extracts Statement I & Statement II from inline/multi-line text when
+/// `questionData` omits them.
+Map<String, String?> extractTwoStatementFromText(String rawText) {
+  final text = rawText.replaceAll('\r\n', '\n').trim();
+  if (text.isEmpty) return const {'s1': null, 's2': null, 'prompt': ''};
+  final s1Re = RegExp(
+    r'(?:^|\n|\s)(?:[•\-*]\s*)?Statement\s*(?:I|1)\s*[:\-\.\)]\s*([\s\S]+?)(?=(?:\n|\s)(?:[•\-*]\s*)?Statement\s*(?:II|2)\s*[:\-\.\)])',
+    caseSensitive: false,
+  );
+  final s2Re = RegExp(
+    r'(?:^|\n|\s)(?:[•\-*]\s*)?Statement\s*(?:II|2)\s*[:\-\.\)]\s*([\s\S]+)$',
+    caseSensitive: false,
+  );
+  final m1 = s1Re.firstMatch(text);
+  final m2 = s2Re.firstMatch(text);
+  final promptBefore = (m1 != null && m1.start > 0)
+      ? text.substring(0, m1.start).trim()
+      : '';
+  return {
+    's1': m1?.group(1)?.replaceAll(RegExp(r'\s+'), ' ').trim(),
+    's2': m2?.group(1)?.replaceAll(RegExp(r'\s+'), ' ').trim(),
+    'prompt': promptBefore,
+  };
+}
+
+/// Extracts mainStatement + subStatements for assumption/conclusion/argument
+/// questions when `questionData` omits them.
+Map<String, dynamic> extractSubStatementFromText(String rawText) {
+  final text = rawText.replaceAll('\r\n', '\n').trim();
+  if (text.isEmpty) return const {'mainStatement': null, 'subStatements': []};
+  final mainRe = RegExp(
+    r'(?:^|\n)\s*(?:[•\-*]\s*)?Statement\s*[:\-]\s*([\s\S]+?)(?=\n\s*(?:Assumptions?|Conclusions?|Arguments?)(?:\s+(?:I|II|III|IV|1|2|3|4))?\s*[:\-])',
+    caseSensitive: false,
+  );
+  final mm = mainRe.firstMatch(text);
+  if (mm == null) return const {'mainStatement': null, 'subStatements': []};
+  final mainStmt = mm.group(1)?.replaceAll(RegExp(r'\s+'), ' ').trim();
+  final tail = text.substring(mm.end);
+  final subItems = <Map<String, String>>[];
+  final itemRe = RegExp(
+    r'(?:^|\n)\s*(?:(?:Assumptions?|Conclusions?|Arguments?)\s+)?(I{1,3}|IV|V|[1-5])\s*[:\.\)]\s*([^\n]+)',
+    caseSensitive: false,
+  );
+  for (final m in itemRe.allMatches(tail)) {
+    final t = m.group(2)?.trim() ?? '';
+    if (t.isNotEmpty) {
+      subItems.add({'label': m.group(1)!.toUpperCase(), 'text': t});
+    }
+  }
+  return {'mainStatement': mainStmt, 'subStatements': subItems};
+}
+
+/// Extracts Assertion (A) and Reason (R) statements from inline or multi-line
+/// question text when dedicated `questionData` fields are missing or blank.
+Map<String, String?> extractAssertionReasonFromText(String rawText) {
+  final text = rawText.replaceAll('\r\n', '\n').trim();
+  if (text.isEmpty) {
+    return const {'assertion': null, 'reason': null, 'prompt': ''};
+  }
+
+  final assertRe = RegExp(
+    r'(?:^|\n|\s)(?:[•\-*]\s*)?(?:Assertion\s*(?:\(?\s*A\s*\)?)?|A)\s*[:\-]\s*([\s\S]+?)(?=(?:\n|\s)(?:[•\-*]\s*)?(?:Reason\s*(?:\(?\s*R\s*\)?)?|R)\s*[:\-])',
+    caseSensitive: false,
+  );
+  final reasonRe = RegExp(
+    r'(?:^|\n|\s)(?:[•\-*]\s*)?(?:Reason\s*(?:\(?\s*R\s*\)?)?|R)\s*[:\-]\s*([\s\S]+)$',
+    caseSensitive: false,
+  );
+
+  final am = assertRe.firstMatch(text);
+  final rm = reasonRe.firstMatch(text);
+  if (am == null && rm == null) {
+    return {'assertion': null, 'reason': null, 'prompt': text};
+  }
+
+  final assertion = am?.group(1)?.replaceAll(RegExp(r'\s+'), ' ').trim();
+  final reason = rm?.group(1)?.replaceAll(RegExp(r'\s+'), ' ').trim();
+  final cutIndex = am != null ? am.start : rm!.start;
+  final promptBefore = cutIndex > 0 ? text.substring(0, cutIndex).trim() : '';
+
+  return {
+    'assertion': (assertion != null && assertion.isNotEmpty) ? assertion : null,
+    'reason': (reason != null && reason.isNotEmpty) ? reason : null,
+    'prompt': promptBefore.isNotEmpty
+        ? promptBefore
+        : 'Given below are two statements: Assertion (A) and Reason (R).',
+  };
+}
+
+/// Normalizes match-the-following options (e.g. `A-I, B-II,C-III D-IV` or `A–I; B–II; C–III; D–IV`)
+/// into canonical `A-I, B-II, C-III, D-IV` format while preserving normal text options.
+String formatMatchPairOption(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return trimmed;
+  if (!RegExp(r'^[A-FIVJL1,.;:\-\u2013\u2014\s]+$', caseSensitive: false)
+      .hasMatch(trimmed)) {
+    return trimmed;
+  }
+
+  final chunks = trimmed
+      .split(RegExp(r'[,.;\s]+'))
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+  if (chunks.length < 3) return trimmed;
+
+  final parsed = <Map<String, dynamic>>[];
+  final usedRomans = <String>{};
+
+  for (var chunk in chunks) {
+    chunk = chunk.replaceAll(RegExp(r'[\u2013\u2014:]'), '-');
+    chunk = chunk.replaceFirstMapped(
+      RegExp(r'^AA(I{1,3}|IV|VI?)$', caseSensitive: false),
+      (m) => 'A-${m.group(1)}',
+    );
+    chunk = chunk.replaceFirst(
+      RegExp(r'^A-?(?:JL|J)$', caseSensitive: false),
+      'A-I',
+    );
+
+    if (RegExp(r'^[A-F]$', caseSensitive: false).hasMatch(chunk)) {
+      parsed.add({
+        'key': chunk.toUpperCase(),
+        'roman': null,
+        'ambiguousIL': false,
+      });
+      continue;
+    }
+
+    final m = RegExp(
+      r'^([A-F])\s*-?\s*([IVJL1]{1,4})$',
+      caseSensitive: false,
+    ).firstMatch(chunk);
+    if (m == null) return trimmed;
+    final key = m.group(1)!.toUpperCase();
+    var rawRom = m.group(2)!.toUpperCase();
+
+    if (rawRom == '1IV') {
+      rawRom = 'IV';
+    } else {
+      rawRom = rawRom.replaceAll('1', 'I').replaceAll('J', 'I');
+    }
+
+    final isAmbiguousIL = rawRom == 'IL';
+    if (isAmbiguousIL) {
+      rawRom = 'II';
+    } else {
+      rawRom = rawRom.replaceAll('L', 'I');
+    }
+
+    if (!RegExp(r'^(?:I{1,3}|IV|VI?)$').hasMatch(rawRom)) return trimmed;
+    usedRomans.add(rawRom);
+    parsed.add({'key': key, 'roman': rawRom, 'ambiguousIL': isAmbiguousIL});
+  }
+
+  final romanPairCount = parsed.where((p) => p['roman'] != null).length;
+  if (romanPairCount < 2) return trimmed;
+
+  for (final item in parsed) {
+    if (item['ambiguousIL'] == true &&
+        usedRomans.contains('II') &&
+        !usedRomans.contains('III')) {
+      final otherHasII = parsed.any((p) => p != item && p['roman'] == 'II');
+      if (otherHasII) {
+        item['roman'] = 'III';
+        usedRomans.add('III');
+      }
+    }
+    if (item['roman'] == null) {
+      item['roman'] = !usedRomans.contains('I')
+          ? 'I'
+          : (!usedRomans.contains('III') ? 'III' : 'I');
+      usedRomans.add(item['roman'] as String);
+    }
+  }
+
+  final distinctKeys = parsed.map((p) => p['key']).toSet();
+  if (parsed.length < 3 || distinctKeys.length < 3) return trimmed;
+  return parsed.map((p) => '${p['key']}-${p['roman']}').join(', ');
+}
+
 /// Helper function to parse and canonicalize options map/list/flat fields to standard uppercase keys ('A', 'B', 'C', 'D').
 Map<String, String> parseCanonicalOptions(
     dynamic rawOptions, Map<String, dynamic> json) {
@@ -131,7 +358,7 @@ Map<String, String> parseCanonicalOptions(
   final Map<String, String> canonicalMap = {};
   for (final key in standardKeys) {
     if (temp.containsKey(key)) {
-      canonicalMap[key] = temp[key]!;
+      canonicalMap[key] = formatMatchPairOption(temp[key]!);
     }
   }
 
@@ -369,15 +596,92 @@ class SanitizedQuestionModel {
         : null;
     final rawNumber = json['questionNumber'];
 
+    final String parsedType = normalizeQuestionType(
+      json['questionType']?.toString() ?? json['type']?.toString(),
+    );
+    String parsedQuestionText =
+        json['questionText']?.toString() ?? json['question']?.toString() ?? '';
+    Map<String, dynamic>? resolvedQuestionData = safeQuestionData;
+
+    if (parsedType == 'two_statement') {
+      String pickStatement(Map<String, dynamic>? data, List<String> keys, int listIdx) {
+        for (final k in keys) {
+          final v = data?[k]?.toString().trim() ?? '';
+          if (v.isNotEmpty) return v;
+          final top = json[k]?.toString().trim() ?? '';
+          if (top.isNotEmpty) return top;
+        }
+        final stmts = data?['statements'];
+        if (stmts is List && stmts.length > listIdx) {
+          final entry = stmts[listIdx];
+          final txt = entry is Map
+              ? entry['text']?.toString().trim() ?? ''
+              : entry?.toString().trim() ?? '';
+          if (txt.isNotEmpty) return txt;
+        }
+        return '';
+      }
+
+      var s1 = pickStatement(
+        resolvedQuestionData,
+        const ['statement1', 'statementI', 'statement_1', 's1'],
+        0,
+      );
+      var s2 = pickStatement(
+        resolvedQuestionData,
+        const ['statement2', 'statementII', 'statement_2', 's2'],
+        1,
+      );
+      final nextData =
+          Map<String, dynamic>.from(resolvedQuestionData ?? const {});
+      if (s1.isEmpty || s2.isEmpty) {
+        final extracted = extractTwoStatementFromText(parsedQuestionText);
+        if (s1.isEmpty && extracted['s1'] != null) s1 = extracted['s1']!;
+        if (s2.isEmpty && extracted['s2'] != null) s2 = extracted['s2']!;
+        if (extracted['s1'] != null || extracted['s2'] != null) {
+          final prompt = (extracted['prompt'] ?? '').trim();
+          parsedQuestionText =
+              prompt.isNotEmpty ? prompt : 'Given below are two statements:';
+        }
+      }
+      if (s1.isNotEmpty) {
+        nextData['statement1Label'] ??= 'Statement I';
+        nextData['statement1'] = s1;
+      }
+      if (s2.isNotEmpty) {
+        nextData['statement2Label'] ??= 'Statement II';
+        nextData['statement2'] = s2;
+      }
+      if (nextData.isNotEmpty) resolvedQuestionData = nextData;
+    } else if (parsedType == 'assertion_reason') {
+      final existingAssert =
+          resolvedQuestionData?['assertion']?.toString().trim() ?? '';
+      final existingReason =
+          resolvedQuestionData?['reason']?.toString().trim() ?? '';
+      if (existingAssert.isEmpty || existingReason.isEmpty) {
+        final extracted = extractAssertionReasonFromText(parsedQuestionText);
+        final nextData =
+            Map<String, dynamic>.from(resolvedQuestionData ?? const {});
+        if (existingAssert.isEmpty && extracted['assertion'] != null) {
+          nextData['assertionLabel'] ??= 'Assertion (A)';
+          nextData['assertion'] = extracted['assertion'];
+        }
+        if (existingReason.isEmpty && extracted['reason'] != null) {
+          nextData['reasonLabel'] ??= 'Reason (R)';
+          nextData['reason'] = extracted['reason'];
+        }
+        if (extracted['assertion'] != null || extracted['reason'] != null) {
+          parsedQuestionText = extracted['prompt'] ?? parsedQuestionText;
+        }
+        resolvedQuestionData = nextData.isNotEmpty ? nextData : resolvedQuestionData;
+      }
+    }
+
     return SanitizedQuestionModel(
       id: parsedId,
-      questionType: json['questionType']?.toString().trim().isNotEmpty == true
-          ? json['questionType'].toString().trim()
-          : 'standard_mcq',
-      questionText: json['questionText']?.toString() ??
-          json['question']?.toString() ??
-          '',
-      questionData: safeQuestionData,
+      questionType: parsedType,
+      questionText: parsedQuestionText,
+      questionData: resolvedQuestionData,
       passage: passage,
       imageUrl: imageUrl,
       imageCaption: json['imageCaption']?.toString(),

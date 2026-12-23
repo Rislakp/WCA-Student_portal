@@ -823,7 +823,9 @@ List<AnswerKeyItem> buildAnswerKeyItems({
         isAnswered: isAnswered,
         explanation: answer?.explanation ?? question['explanation']?.toString(),
         imageUrl: itemImageUrl,
-        questionType: question['questionType']?.toString() ?? 'standard_mcq',
+        questionType: normalizeQuestionType(
+          question['questionType']?.toString() ?? question['type']?.toString(),
+        ),
         questionNumber: question['questionNumber'] is num
             ? (question['questionNumber'] as num).toInt()
             : int.tryParse(question['questionNumber']?.toString() ?? ''),
@@ -874,6 +876,14 @@ List<AnswerKeyItem> buildAnswerKeyItems({
       isAnswered: answer.selectedOption.trim().isNotEmpty,
       explanation: answer.explanation,
       imageUrl: ansImg,
+      questionType: normalizeQuestionType(answer.questionType),
+      questionNumber: answer.questionNumber,
+      questionData: answer.questionData,
+      passage: answer.passage,
+      tableData: answer.tableData,
+      imageCaption: answer.imageCaption,
+      optionImages: answer.optionImages,
+      status: answer.status,
     ));
   }
   if (items.isNotEmpty) return items;
@@ -944,7 +954,9 @@ List<AnswerKeyItem> buildAnswerKeyItemsFromJson(
           q['selectedOption'].toString().isNotEmpty,
       explanation: q['explanation']?.toString(),
       imageUrl: q['imageUrl']?.toString(),
-      questionType: q['questionType']?.toString() ?? 'standard_mcq',
+      questionType: normalizeQuestionType(
+        q['questionType']?.toString() ?? q['type']?.toString(),
+      ),
       questionNumber: displayNumber > 0 ? displayNumber : null,
       questionData: q['questionData'] is Map
           ? Map<String, dynamic>.from(q['questionData'] as Map)
@@ -1628,6 +1640,7 @@ class _AnswerKeyDialogContentState extends State<AnswerKeyDialogContent> {
             ),
             StructuredQuestionContent(question: {
               'questionType': item.questionType,
+              'questionText': item.questionText,
               'questionData': item.questionData,
               'passage': item.passage,
               'tableData': item.tableData,
